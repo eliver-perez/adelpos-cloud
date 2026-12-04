@@ -79,7 +79,8 @@ Identidad y licencia:
                           --salida <archivo>        dónde guardarlo
 
 Conexión con la nube:
-  vincular              Vincula la instalación con una sucursal.
+  vincular              Vincula la instalación con una sucursal. Antes consulta el entorno
+                        de la nube: si es otro, lo dice y no presenta la clave.
                           --url https://cloud.sicrat.com   dirección de la nube
                           --clave CLD-…                    clave de vinculación
                           --entorno test                   test (por omisión) o production
@@ -88,7 +89,8 @@ Conexión con la nube:
   desvincular           Desvincula la instalación. La nube conserva los datos.
 
 Datos:
-  historial             Genera la base (si está vacía) y sube la carga inicial.
+  historial             Genera la base (si está vacía) y sube la carga inicial. Al terminar
+                        manda el corte de control posterior a la carga, que debe cuadrar.
                           --cuentas 200           cuentas ya cerradas de días anteriores
                           --legacy-ventas 2000    ventas del sistema anterior
                           --por-lote 5000         registros por lote, como máximo
@@ -99,7 +101,8 @@ Datos:
                           --cuentas 50            cuentas que se atienden
                           --cerrar-turno          cierra los turnos de caja al terminar
                           --gzip                  envía los lotes comprimidos
-  corte-control         Envía un corte de control y exige que cuadre.
+  corte-control         Envía el corte de control diario y exige que cuadre. Dice a qué
+                        hora lo mandaría AD-EL POS en esta instalación.
 
 Casos de prueba:
   repetir               Reenvía idéntico el último lote: la nube debe marcarlo «duplicate».
@@ -109,6 +112,19 @@ Casos de prueba:
   restaurar             Restaura un respaldo: época nueva y carga inicial otra vez.
                           --perder 5              pierde las últimas 5 cuentas
                           --desde <carpeta>       el respaldo es la base de otra instalación
+                          --por-lote 5000         registros por lote, como máximo
+                          --gzip                  envía los lotes comprimidos
+  epoca-nueva           Empieza una época nueva a propósito (cambia la semilla de la
+                        época) y sube la carga inicial otra vez, con la misma base.
+                          --por-lote 5000         registros por lote, como máximo
+                          --gzip                  envía los lotes comprimidos
+  legacy-importar       Importa el historial del sistema anterior con AD-EL POS ya
+                        instalado. Si ya había un lote, el nuevo lo reemplaza. Vinculada,
+                        empieza después una época nueva. Solo en una base sin operación
+                        propia (generada con «historial --cuentas 0»).
+                          --legacy-ventas 2000    ventas del lote nuevo
+                          --por-lote 5000         registros por lote, como máximo
+                          --gzip                  envía los lotes comprimidos
   copia                 Reenvía una secuencia ya enviada con otro contenido: la nube debe
                         rechazarla con «sequence_conflict».
   reloj                 Corre la hora del punto de venta y consulta el estado.
@@ -156,6 +172,8 @@ var commands = map[string]command{
 	"repetir":           repeat,
 	"sin-internet":      offline,
 	"restaurar":         restore,
+	"epoca-nueva":       purposeEpoch,
+	"legacy-importar":   legacyImport,
 	"copia":             copyBatch,
 	"reloj":             clockShift,
 }

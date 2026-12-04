@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_payments.schema.json",
   "title": "legacy_payments",
-  "description": "Pagos del sistema anterior. Copia la tabla app.legacy_payments de AD-EL POS (migraciones 0024; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <batch_id>:<legacy_id>.",
+  "description": "Pagos del sistema anterior. Copia la tabla app.legacy_payments de AD-EL POS (migraciones 0024; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <batch_id>:<legacy_id>.",
   "type": "object",
   "required": ["batch_id", "legacy_id", "legacy_sale_id", "method", "method_name", "reference", "amount", "paid_at", "sale_status", "flags"],
   "properties": {

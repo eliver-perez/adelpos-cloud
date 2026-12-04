@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/cash_movements.schema.json",
   "title": "cash_movements",
-  "description": "Movimientos de caja: uno por cada cobro, devolución, retiro, depósito o gasto. Copia la tabla app.cash_movements de AD-EL POS (migraciones 0006, 0007; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "Movimientos de caja: uno por cada cobro, devolución, retiro, depósito o gasto. Copia la tabla app.cash_movements de AD-EL POS (migraciones 0006, 0007; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "shift_id", "register_id", "kind", "method_id", "method_name", "is_cash", "sale_amount", "tip_amount", "net_amount", "cash_received", "change_given", "account_id", "actor_id", "device_id", "operation_id", "created_at"],
   "properties": {

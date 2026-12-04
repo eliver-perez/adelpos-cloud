@@ -136,6 +136,48 @@ func (pos *simulator) expectSameAccounts(folder string, branchID string) {
 	}
 }
 
+// postLoadMatch es lo que escribe el simulador cuando el corte de control posterior a la carga
+// inicial cuadra.
+const postLoadMatch = "El corte de control posterior a la carga inicial cuadra"
+
+// legacyLots devuelve los lotes del historial anterior que la nube conoce de una sucursal, en
+// el orden en que los conoció.
+func (cloud *testCloud) legacyLots(branchID string) []string {
+	cloud.t.Helper()
+	rows, err := cloud.database.Owner.Query(testContext(cloud.t),
+		"SELECT legacy_batch_id::text FROM ingest.legacy_batches WHERE branch_id = $1 ORDER BY first_seen_at, legacy_batch_id", branchID)
+	if err != nil {
+		cloud.t.Fatalf("no se pudieron leer los lotes del historial anterior: %v", err)
+	}
+	defer rows.Close()
+	var lots []string
+	for rows.Next() {
+		var lot string
+		if err := rows.Scan(&lot); err != nil {
+			cloud.t.Fatalf("no se pudo leer un lote del historial anterior: %v", err)
+		}
+		lots = append(lots, lot)
+	}
+	if err := rows.Err(); err != nil {
+		cloud.t.Fatalf("no se pudieron leer los lotes del historial anterior: %v", err)
+	}
+	return lots
+}
+
+// expectNoTrouble comprueba que en todo el recorrido ningún registro fue a cuarentena y ningún
+// corte de control dejó de cuadrar.
+func (pos *simulator) expectNoTrouble() {
+	pos.t.Helper()
+	if quarantined := pos.cloud.count("SELECT count(*) FROM facts.quarantine"); quarantined != 0 {
+		pos.t.Errorf("el simulador solo envía registros válidos y hay %d en cuarentena", quarantined)
+	}
+	for _, alertType := range []string{alerts.TypeControlMismatch, alerts.TypeRecordQuarantined, alerts.TypeRecordChangedSameVersion, alerts.TypeBatchIDConflict} {
+		if found := pos.cloud.alertCount(alertType); found != 0 {
+			pos.t.Errorf("no debía haber alertas «%s» y hay %d", alertType, found)
+		}
+	}
+}
+
 // TestSimulatorEndToEnd recorre con el simulador la vida de una sucursal: vinculación, carga
 // inicial, operación, cortes de control, lote repetido, copia del equipo, vencimiento de la
 // función «cloud», cuenta suspendida, restauración de un respaldo y transferencia a otra
@@ -155,13 +197,33 @@ func TestSimulatorEndToEnd(t *testing.T) {
 		t.Fatalf("la vinculación no dejó activa la función cloud:\n%s", output)
 	}
 
-	// La carga inicial en varios lotes, un rato de operación y un corte de control.
+	// La carga inicial en varios lotes. Al terminar, el simulador manda solo el corte de
+	// control posterior a la carga, que debe cuadrar. En la carga inicial todo viaja con
+	// versión 1, también los tipos que cambian.
+	const versionsQuery = "SELECT count(*) FROM facts.records WHERE branch_id = $1 AND type = 'restaurant_accounts' AND version > 1"
 	output := pos.ok("historial", "--carpeta", first, "--cuentas", "60", "--legacy-ventas", "120", "--por-lote", "400")
 	if !strings.Contains(output, "Carga inicial completa") || strings.Count(output, "lote history #") < 3 {
 		t.Fatalf("la carga inicial debía subir en varios lotes:\n%s", output)
 	}
+	if !strings.Contains(output, postLoadMatch) {
+		t.Errorf("al terminar la carga inicial debía mandarse su corte de control:\n%s", output)
+	}
+	if changed := cloud.count("SELECT count(*) FROM facts.records WHERE branch_id = $1 AND version <> 1", owner.BranchID); changed != 0 {
+		t.Errorf("en la carga inicial todos los registros debían viajar con versión 1 y hay %d con otra", changed)
+	}
+	if output := pos.ok("historial", "--carpeta", first); strings.Contains(output, "Corte de control") {
+		t.Errorf("el corte posterior a la carga inicial se manda una sola vez por época:\n%s", output)
+	}
+
+	// Un rato de operación y el corte de control diario. Lo que cambia por «live» lleva una
+	// versión mayor que la de la carga inicial.
 	pos.ok("operar", "--carpeta", first, "--cuentas", "12", "--gzip")
-	pos.ok("corte-control", "--carpeta", first)
+	if changed := cloud.count(versionsQuery, owner.BranchID); changed == 0 {
+		t.Error("las cuentas que cambiaron por «live» debían quedar con una versión mayor que 1")
+	}
+	if output := pos.ok("corte-control", "--carpeta", first); !strings.Contains(output, "AD-EL POS manda este corte una vez al día") {
+		t.Errorf("el corte diario debía decir cuándo lo manda AD-EL POS:\n%s", output)
+	}
 	pos.expectSameAccounts(first, owner.BranchID)
 
 	// El mismo lote dos veces no se aplica dos veces; la misma secuencia con otro contenido
@@ -219,6 +281,13 @@ func TestSimulatorEndToEnd(t *testing.T) {
 	if !strings.Contains(output, "sus filas no se reenvían") {
 		t.Errorf("el historial anterior no debía reenviarse: la nube ya lo tenía completo:\n%s", output)
 	}
+	if !strings.Contains(output, postLoadMatch) {
+		t.Errorf("la carga inicial de la época nueva debía terminar con su corte de control:\n%s", output)
+	}
+	// Las versiones solo se comparan dentro de una época: en la nueva, todo empieza en 1.
+	if changed := cloud.count(versionsQuery+" AND NOT missing_in_pos", owner.BranchID); changed != 0 {
+		t.Errorf("en la época nueva las cuentas debían quedar con versión 1 y hay %d con otra", changed)
+	}
 	restored := cloud.count(missingQuery, owner.BranchID)
 	lostAccounts := cloud.count(missingQuery+" AND type = 'restaurant_accounts'", owner.BranchID)
 	if restored == 0 || lostAccounts != 4 {
@@ -239,7 +308,9 @@ func TestSimulatorEndToEnd(t *testing.T) {
 	pos.ok("restaurar", "--carpeta", second, "--desde", first)
 	pos.ok("operar", "--carpeta", first, "--cuentas", "3")
 	pos.link(second, owner.BranchID)
-	pos.ok("historial", "--carpeta", second, "--por-lote", "400")
+	if output := pos.ok("historial", "--carpeta", second, "--por-lote", "400"); !strings.Contains(output, postLoadMatch) {
+		t.Errorf("la carga inicial de la computadora nueva debía terminar con su corte de control:\n%s", output)
+	}
 	if transferred := cloud.count(missingQuery, owner.BranchID); transferred <= restored {
 		t.Errorf("lo que vendió la computadora anterior después del respaldo debía quedar marcado: había %d y hay %d", restored, transferred)
 	}
@@ -257,14 +328,117 @@ func TestSimulatorEndToEnd(t *testing.T) {
 	}
 
 	// En todo el recorrido ningún registro fue a cuarentena y ningún corte dejó de cuadrar.
-	if quarantined := cloud.count("SELECT count(*) FROM facts.quarantine"); quarantined != 0 {
-		t.Errorf("el simulador solo envía registros válidos y hay %d en cuarentena", quarantined)
+	pos.expectNoTrouble()
+}
+
+// TestSimulatorReplacedHistoryAndEpochOnPurpose recorre con el simulador una instalación
+// limpia que importa el historial del sistema anterior, se vincula, lo importa otra vez (el
+// lote nuevo reemplaza al anterior, y el punto de venta empieza una época nueva) y, ya
+// operando, empieza otra época nueva a propósito. Cada carga inicial termina con su corte de
+// control, que debe cuadrar.
+func TestSimulatorReplacedHistoryAndEpochOnPurpose(t *testing.T) {
+	cloud := newLocalCloud(t, simulatorStart, httpapi.Limits{})
+	pos := newSimulator(t, cloud)
+	command := newCommandLine(t, cloud)
+	folder := filepath.Join(t.TempDir(), "sim-limpia")
+	const legacyRowsQuery = `SELECT count(*) FROM facts.records
+		WHERE branch_id = $1 AND type LIKE 'legacy\_%' AND type <> 'legacy_import_batches' AND data->>'batch_id' = $2`
+
+	pos.ok("identidad", "crear", "--carpeta", folder)
+	licenseID := outputField(t, pos.ok("licencia-dev", "--carpeta", folder), "license_id")
+	owner := cloud.createTenant("Restaurante con historial", licenseID)
+	pos.link(folder, owner.BranchID)
+
+	// La instalación limpia: los catálogos y el historial anterior, sin operación propia.
+	output := pos.ok("historial", "--carpeta", folder, "--cuentas", "0", "--legacy-ventas", "150", "--por-lote", "400")
+	expectText(t, "la carga inicial", output, "Carga inicial completa", postLoadMatch)
+	lots := cloud.legacyLots(owner.BranchID)
+	if len(lots) != 1 {
+		t.Fatalf("la nube debía conocer un lote del historial anterior y conoce %d", len(lots))
 	}
-	for _, alertType := range []string{alerts.TypeControlMismatch, alerts.TypeRecordQuarantined, alerts.TypeRecordChangedSameVersion, alerts.TypeBatchIDConflict} {
-		if found := cloud.alertCount(alertType); found != 0 {
-			t.Errorf("no debía haber alertas «%s» y hay %d", alertType, found)
-		}
+	lotA := lots[0]
+	cloud.expectLots("la primera importación", lotA, "vigente")
+	rowsA := cloud.count(legacyRowsQuery, owner.BranchID, lotA)
+	if rowsA == 0 {
+		t.Fatal("la nube debía tener las filas del primer lote")
 	}
+
+	// El restaurante importa el historial otra vez. El punto de venta deja el lote anterior
+	// como reemplazado y empieza una época nueva: el lote nuevo viaja por «history».
+	cloud.clock.Advance(time.Hour)
+	output = pos.ok("legacy-importar", "--carpeta", folder, "--legacy-ventas", "180", "--por-lote", "400")
+	expectText(t, "el historial importado otra vez", output,
+		"Reemplaza al lote "+lotA, "Época nueva a propósito", "Carga inicial completa", postLoadMatch)
+	lots = cloud.legacyLots(owner.BranchID)
+	if len(lots) != 2 || lots[0] != lotA {
+		t.Fatalf("la nube debía conocer dos lotes del historial anterior: %v", lots)
+	}
+	lotB := lots[1]
+	cloud.expectLots("el historial importado otra vez", lotA, alerts.LegacyReplacedByPOS, lotB, "vigente")
+	// La nube conserva las filas del lote reemplazado, y tiene las del nuevo.
+	if kept := cloud.count(legacyRowsQuery, owner.BranchID, lotA); kept != rowsA {
+		t.Errorf("la nube debía conservar las %d filas del lote reemplazado y tiene %d", rowsA, kept)
+	}
+	if rowsB := cloud.count(legacyRowsQuery, owner.BranchID, lotB); rowsB == 0 || rowsB == rowsA {
+		t.Errorf("la nube debía tener las filas del lote nuevo, que son otras: %d", rowsB)
+	}
+	if found := cloud.alertCount(alerts.TypeLegacyBatchReplaced); found != 1 {
+		t.Errorf("se esperaba una alerta de lote reemplazado y hay %d", found)
+	}
+	if found := cloud.alertCount(alerts.TypeDataRestored); found != 1 {
+		t.Errorf("la época nueva debía dejar una alerta y hay %d", found)
+	}
+	// La base del punto de venta es la misma: no se perdió nada.
+	const missingQuery = "SELECT count(*) FROM facts.records WHERE branch_id = $1 AND missing_in_pos"
+	if missing := cloud.count(missingQuery, owner.BranchID); missing != 0 {
+		t.Errorf("con la misma base no debía quedar marcado ningún registro y hay %d", missing)
+	}
+	// El estado informa solo el lote vigente, y la línea de comandos muestra los dos.
+	if output := pos.ok("estado", "--carpeta", folder); !strings.Contains(output, "completo (lote "+lotB+")") {
+		t.Errorf("el estado debía informar completo solo el lote nuevo:\n%s", output)
+	}
+	expectText(t, "los lotes en «admin registros»", command.ok("admin", "registros", "--sucursal", owner.BranchID),
+		lotA, lotB, "REEMPLAZADO: lo indicó el punto de venta", "vigente")
+
+	// Empieza la operación. El corte diario cuenta las tablas completas del historial: para
+	// que cuadre, la nube no debe contar las filas que conserva del lote reemplazado.
+	cloud.clock.Advance(30 * time.Minute)
+	pos.ok("operar", "--carpeta", folder, "--cuentas", "10")
+	expectText(t, "el corte diario", pos.ok("corte-control", "--carpeta", folder), "El corte de control cuadra")
+
+	// Una época nueva a propósito, con la misma base: la carga inicial se sube otra vez, sin
+	// las filas del historial (la nube ya tiene completo el lote vigente), y nada se pierde.
+	epochs := cloud.count("SELECT count(*) FROM ingest.epochs")
+	output = pos.ok("epoca-nueva", "--carpeta", folder, "--por-lote", "400")
+	expectText(t, "la época a propósito", output,
+		"Época nueva a propósito", "sus filas no se reenvían", "Carga inicial completa", postLoadMatch)
+	if after := cloud.count("SELECT count(*) FROM ingest.epochs"); after != epochs+1 {
+		t.Errorf("la nube debía conocer una época más: había %d y hay %d", epochs, after)
+	}
+	cloud.expectLots("la época a propósito", lotA, alerts.LegacyReplacedByPOS, lotB, "vigente")
+	if found := cloud.alertCount(alerts.TypeLegacyBatchReplaced); found != 1 {
+		t.Errorf("el lote ya reemplazado no debía dejar otra alerta: hay %d", found)
+	}
+	if found := cloud.alertCount(alerts.TypeDataRestored); found != 2 {
+		t.Errorf("cada época nueva debía dejar su alerta y hay %d", found)
+	}
+	if missing := cloud.count(missingQuery, owner.BranchID); missing != 0 {
+		t.Errorf("una época a propósito no pierde nada, y hay %d registros marcados", missing)
+	}
+	if found := cloud.alertCount(alerts.TypeRecordsMissingAfterRestore); found != 0 {
+		t.Errorf("no debía haber alertas de registros perdidos y hay %d", found)
+	}
+	// En la época nueva las versiones empiezan otra vez en 1.
+	if changed := cloud.count("SELECT count(*) FROM facts.records WHERE branch_id = $1 AND type = 'restaurant_accounts' AND version <> 1", owner.BranchID); changed != 0 {
+		t.Errorf("en la época nueva las cuentas debían quedar con versión 1 y hay %d con otra", changed)
+	}
+
+	// La operación sigue en la época nueva.
+	cloud.clock.Advance(30 * time.Minute)
+	pos.ok("operar", "--carpeta", folder, "--cuentas", "5", "--cerrar-turno")
+	pos.ok("corte-control", "--carpeta", folder)
+	pos.expectSameAccounts(folder, owner.BranchID)
+	pos.expectNoTrouble()
 }
 
 // --- Volumen ------------------------------------------------------------------------------
@@ -313,6 +487,10 @@ func average(durations []time.Duration) time.Duration {
 // haciendo más lentos conforme crece la tabla, y cuánto cuestan después un lote de operación
 // normal, un corte de control y una restauración con la tabla ya llena.
 //
+// Después de cada carga inicial el simulador manda solo, por live, el corte de control
+// posterior a la carga (contrato, sección 12.3). Ese lote se cuenta y se mide aparte: los
+// tiempos «por lote» son solo los de los lotes de la carga.
+//
 // Tarda varios minutos, así que solo corre cuando se pide:
 //
 //	ADELCLOUD_VOLUME=1 go test -timeout 60m -run TestVolume -v ./internal/integration/
@@ -346,21 +524,36 @@ func TestVolume(t *testing.T) {
 	owner := cloud.createTenant("Restaurante de volumen", licenseID)
 	pos.link(folder, owner.BranchID)
 
+	// liveBatches cuenta los lotes que la nube guardó por live. En esta prueba, entre un
+	// comando y otro, sirve para saber cuántos lotes de corte de control mandó el simulador.
+	const liveBatches = "SELECT count(*) FROM ingest.batches WHERE branch_id = $1 AND stream = 'live'"
+
 	// La carga inicial: los catálogos y el historial del sistema anterior, con gzip para que
-	// cada lote lleve sus 5000 registros.
+	// cada lote lleve sus 5000 registros. Al terminar, el simulador manda por live el corte
+	// de control posterior a la carga: es el último lote que envía, después del 200 del lote
+	// que la cierra.
 	started := time.Now()
 	output := pos.ok("historial", "--carpeta", folder, "--cuentas", "0", "--legacy-ventas", strconv.Itoa(sales), "--por-lote", "5000", "--gzip")
 	elapsed := time.Since(started)
 	times := timer.take()
 
-	records := cloud.count("SELECT count(*) FROM facts.records WHERE branch_id = $1", owner.BranchID)
+	// Los registros de la carga inicial: los que viajaron en los lotes de history. Una
+	// instalación nueva manda cada registro una sola vez.
+	records := cloud.count("SELECT coalesce(sum(records_total), 0) FROM ingest.batches WHERE branch_id = $1 AND stream = 'history'", owner.BranchID)
 	batches := cloud.count("SELECT count(*) FROM ingest.batches WHERE branch_id = $1 AND stream = 'history'", owner.BranchID)
+	checkpointBatches := cloud.count(liveBatches, owner.BranchID)
 	if !strings.Contains(output, "Carga inicial completa") || !strings.Contains(output, ": cuadra") {
 		t.Fatalf("la carga inicial no terminó con su corte de control cuadrado:\n%s", tail(output, 12))
 	}
-	if int(batches) != len(times) {
-		t.Errorf("la nube guardó %d lotes y se enviaron %d", batches, len(times))
+	if checkpointBatches != 1 {
+		t.Fatalf("la carga inicial debía terminar con un solo lote por live, el de su corte de control, y hay %d", checkpointBatches)
 	}
+	if int(batches+checkpointBatches) != len(times) {
+		t.Fatalf("la nube guardó %d lotes y se enviaron %d", batches+checkpointBatches, len(times))
+	}
+	// El último tiempo es el del lote del corte; los demás, los de la carga inicial.
+	checkpointTime := times[len(times)-1]
+	times = times[:len(times)-1]
 	if sales == fullSales && (batches < 400 || records < 2_000_000) {
 		t.Errorf("la prueba completa debía subir al menos 400 lotes y 2,000,000 de registros: fueron %d lotes y %d registros", batches, records)
 	}
@@ -379,6 +572,8 @@ func TestVolume(t *testing.T) {
 	t.Logf("  tiempo de la nube por lote: promedio %s; primeros %d lotes %s; últimos %d lotes %s; el más lento %s",
 		average(times).Round(time.Millisecond), edge, average(times[:edge]).Round(time.Millisecond),
 		edge, average(times[len(times)-edge:]).Round(time.Millisecond), slowest[0].Round(time.Millisecond))
+	t.Logf("  corte de control posterior a la carga inicial (un lote más, por live): la nube tardó %s",
+		checkpointTime.Round(time.Millisecond))
 	var tableSize, databaseSize string
 	if err := cloud.database.Owner.QueryRow(testContext(t),
 		"SELECT pg_size_pretty(pg_total_relation_size('facts.records')), pg_size_pretty(pg_database_size(current_database()))",
@@ -399,20 +594,75 @@ func TestVolume(t *testing.T) {
 
 	// Y una restauración: la carga inicial se sube otra vez (sin el historial anterior, que
 	// la nube ya tiene) y la nube recorre los registros de la sucursal para marcar lo perdido.
+	// También termina con su corte de control, por live.
+	checkpointBatches = cloud.count(liveBatches, owner.BranchID)
 	started = time.Now()
 	pos.ok("restaurar", "--carpeta", folder, "--perder", "5", "--gzip")
 	restoreTimes := timer.take()
-	if len(restoreTimes) == 0 {
-		t.Fatal("no se midió ningún lote de la restauración")
+	if added := cloud.count(liveBatches, owner.BranchID) - checkpointBatches; added != 1 {
+		t.Fatalf("la restauración debía terminar con un solo lote por live, el de su corte de control, y hubo %d", added)
 	}
+	if len(restoreTimes) < 2 {
+		t.Fatalf("la restauración debía mandar al menos un lote de carga y el de su corte, y se midieron %d", len(restoreTimes))
+	}
+	restoreCheckpoint := restoreTimes[len(restoreTimes)-1]
+	restoreTimes = restoreTimes[:len(restoreTimes)-1]
 	sort.Slice(restoreTimes, func(first int, second int) bool { return restoreTimes[first] > restoreTimes[second] })
 	missing := cloud.count("SELECT count(*) FROM facts.records WHERE branch_id = $1 AND missing_in_pos", owner.BranchID)
 	if missing == 0 {
 		t.Errorf("después de restaurar debía haber registros marcados como perdidos")
 	}
-	t.Logf("RESTAURACIÓN con la tabla llena: %s en %d lotes (el más lento, que cierra la carga y marca %d registros perdidos: %s)",
-		time.Since(started).Round(time.Millisecond), len(restoreTimes), missing, restoreTimes[0].Round(time.Millisecond))
+	t.Logf("RESTAURACIÓN con la tabla llena: %s. Lotes de carga: %d (el más lento, que cierra la carga y marca %d registros perdidos: %s). El lote de su corte de control: %s",
+		time.Since(started).Round(time.Millisecond), len(restoreTimes), missing, restoreTimes[0].Round(time.Millisecond),
+		restoreCheckpoint.Round(time.Millisecond))
 	pos.ok("corte-control", "--carpeta", folder)
+}
+
+// TestSimulatorChecksTheEnvironmentBeforeLinking comprueba lo que el contrato pide al punto de
+// venta antes de vincularse (sección 3.2): consulta GET /api/health y, si la nube es de otro
+// entorno, lo dice sin pedir un desafío y sin presentar la clave de conexión, que sigue
+// sirviendo.
+func TestSimulatorChecksTheEnvironmentBeforeLinking(t *testing.T) {
+	cloud := newLocalCloud(t, simulatorStart, httpapi.Limits{})
+	pos := newSimulator(t, cloud)
+	folder := filepath.Join(t.TempDir(), "sim-entorno")
+
+	pos.ok("identidad", "crear", "--carpeta", folder)
+	licenseID := outputField(t, pos.ok("licencia-dev", "--carpeta", folder), "license_id")
+	owner := cloud.createTenant("Restaurante de otro entorno", licenseID)
+	code, err := cloud.admin.GenerateLinkCode(testContext(t), owner.BranchID)
+	if err != nil {
+		t.Fatalf("no se pudo generar la clave de conexión: %v", err)
+	}
+
+	// La nube de la prueba es «test». Una instalación que firma para «production» no llega a
+	// vincular: ni pide el desafío ni presenta la clave.
+	output := pos.fails("esta dirección es de otro entorno",
+		"vincular", "--carpeta", folder, "--url", cloud.server.URL, "--clave", code.Code, "--entorno", "production")
+	if !strings.Contains(output, "la nube es «test» y esta instalación firma para «production»") {
+		t.Errorf("el aviso debía decir los dos entornos:\n%s", output)
+	}
+	if challenges := cloud.count("SELECT count(*) FROM core.challenges"); challenges != 0 {
+		t.Errorf("con otro entorno no debía pedirse ningún desafío y hay %d", challenges)
+	}
+	if used := cloud.count("SELECT count(*) FROM core.link_codes WHERE used_at IS NOT NULL"); used != 0 {
+		t.Errorf("la clave de conexión no debía gastarse y hay %d usadas", used)
+	}
+	if links := cloud.count("SELECT count(*) FROM core.links"); links != 0 {
+		t.Errorf("no debía quedar ninguna vinculación y hay %d", links)
+	}
+	if output := pos.ok("estado", "--carpeta", folder); outputField(t, output, "Vinculada") != "no" {
+		t.Errorf("la instalación no debía quedar vinculada ni con la dirección guardada:\n%s", output)
+	}
+
+	// Con el entorno correcto, la misma clave sirve.
+	output = pos.ok("vincular", "--carpeta", folder, "--url", cloud.server.URL, "--clave", code.Code, "--entorno", "test")
+	if outputField(t, output, "Función cloud") != "activa" {
+		t.Errorf("la vinculación no dejó activa la función cloud:\n%s", output)
+	}
+	if used := cloud.count("SELECT count(*) FROM core.link_codes WHERE used_at IS NOT NULL"); used != 1 {
+		t.Errorf("la clave de conexión debía quedar usada y hay %d usadas", used)
+	}
 }
 
 // tail devuelve los últimos renglones de un texto, para los mensajes de las pruebas.

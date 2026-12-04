@@ -214,6 +214,27 @@ func examples() []example {
 			"device_id": u("device-1"), "comment": "Revisado por el gerente",
 			"operation_id": u("operation-comment-1"), "created_at": at("23:45:00"),
 		}},
+		{"restaurant_item_versions", u("version-1"), map[string]any{
+			"id": u("version-1"), "item_id": u("order-item-1"), "version": 1,
+			// quote_line es el JSON de AD-EL POS tal cual: la nube lo guarda sin revisar qué
+			// trae. Este contenido es solo ilustrativo; el contrato no define sus claves.
+			"quote_line": map[string]any{
+				"name": "Tacos al pastor (orden)", "category_id": u("category-tacos"), "category_name": "Tacos",
+				"subtotal": "85.00", "promotion": "0.00", "total": "85.00",
+				"groups": []any{
+					map[string]any{"name": "Salsa", "options": []any{
+						map[string]any{"name": "Salsa verde", "quantity": 1, "price": "0.00"},
+					}},
+				},
+			},
+			"created_at": at("17:06:00"),
+		}},
+		{"cash_shift_reports", u("report-partial-1"), map[string]any{
+			"id": u("report-partial-1"), "shift_id": u("shift-1"), "kind": "partial", "sequence": 1,
+			"covered_from": at("14:00:00"), "covered_to": at("18:00:00"), "created_by": u("user-waiter"),
+			"device_id": u("device-1"), "operation_id": u("operation-partial-report-1"),
+			"created_at": at("18:00:05"),
+		}},
 
 		// ----- Inventario -----
 		{"inventory_warehouses", u("warehouse-1"), map[string]any{
@@ -328,6 +349,10 @@ func examples() []example {
 			"cancelled_at": at("17:40:00"), "event_kind": "item.cancelled", "reason": "El cliente cambió de opinión",
 			"author_id": u("user-waiter"), "authorized_by": u("user-manager"), "device_id": u("device-1"),
 			"released_to_kitchen": true,
+			// Los campos de la candidata 2: el evento, la partida y su versión, cuántas unidades
+			// tenía la partida y la mesa del momento. La cuenta no estaba en una unión.
+			"event_id": u("event-cancel-1"), "item_id": u("order-item-2"), "version_id": u("version-2"),
+			"quantity_before": 2, "table_id": u("table-4"), "table_name": "Mesa 4",
 		}},
 		{"open_accounts", "current", map[string]any{
 			"taken_at": at("19:45:00"),

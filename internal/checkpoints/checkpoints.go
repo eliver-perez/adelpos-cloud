@@ -57,6 +57,13 @@ const (
 // legacyPrefix es el prefijo de los tipos del historial del sistema anterior.
 const legacyPrefix = "legacy_"
 
+// legacyBatchesType es el tipo de los lotes de importación del historial anterior. Sus
+// renglones dicen qué lotes existen en el punto de venta y cuáles siguen vigentes.
+const legacyBatchesType = "legacy_import_batches"
+
+// batchColumn es la columna que dice a qué lote de importación pertenece una fila legacy_*.
+const batchColumn = "batch_id"
+
 // Scope dice de qué sucursal y época es el corte.
 type Scope struct {
 	AccountID string
@@ -217,9 +224,15 @@ func isWholeNumber(column *cloudcontract.Column) bool {
 
 // compareTable compara una tabla del corte con los registros de la nube.
 //
-//   - Una tabla del historial anterior («legacy_…») se compara siempre, con todos sus
-//     registros de la sucursal: ese historial no cambia y no se reenvía en cada época. El
-//     corte puede limitarse a un lote del historial con «batch_id».
+//   - Una tabla del historial anterior («legacy_…») se compara siempre, en los dos flujos,
+//     contra las filas de los lotes vigentes: los lotes de importación cuyo renglón llegó en
+//     la época vigente con status «completed». Esas filas cuentan aunque no se hayan reenviado
+//     en esta época (el historial no cambia), y las de un lote reemplazado no cuentan. Se usa
+//     lo que llegó en la época, y no el estado guardado del lote (ingest.legacy_batches),
+//     porque el corte del último lote de la carga inicial se compara antes de cerrarla.
+//   - Con «batch_id», el corte se limita a las filas de ese lote, sea cual sea su estado.
+//   - «legacy_import_batches» se compara contra los renglones que llegaron en la época
+//     vigente: el punto de venta los envía siempre.
 //   - Las demás tablas se comparan solo en el flujo «live» y con la carga inicial de la época
 //     ya completa, contra los registros que llegaron en la época vigente.
 func compareTable(ctx context.Context, tx pgx.Tx, scope Scope, entry *tableEntry) (TableOutcome, error) {
@@ -266,9 +279,9 @@ func compareTable(ctx context.Context, tx pgx.Tx, scope Scope, entry *tableEntry
 		}
 	}
 	if entry.BatchID != nil {
-		if recordType.Column("batch_id") == nil {
+		if recordType.Column(batchColumn) == nil {
 			outcome.Reason = ReasonUnknownColumn
-			outcome.Column = "batch_id"
+			outcome.Column = batchColumn
 			return outcome, nil
 		}
 		outcome.BatchID = *entry.BatchID
@@ -287,13 +300,25 @@ func compareTable(ctx context.Context, tx pgx.Tx, scope Scope, entry *tableEntry
 		query.WriteString(", coalesce(sum((data->>$" + strconv.Itoa(len(arguments)) + "::text)::numeric), 0)::text")
 	}
 	query.WriteString(" FROM facts.records WHERE branch_id = $1::uuid AND type = $2::text AND NOT deleted")
-	if !legacy {
+	switch {
+	case !legacy || recordType.Name == legacyBatchesType:
+		// Los registros que llegaron en la época vigente.
 		arguments = append(arguments, scope.EpochID)
 		query.WriteString(" AND last_epoch_id = $" + strconv.Itoa(len(arguments)) + "::uuid")
-	}
-	if entry.BatchID != nil {
+	case entry.BatchID != nil:
+		// Las filas del lote que indica el corte.
 		arguments = append(arguments, *entry.BatchID)
 		query.WriteString(" AND data->>'batch_id' = $" + strconv.Itoa(len(arguments)) + "::text")
+	case recordType.Column(batchColumn) != nil:
+		// Las filas de los lotes vigentes en esta época.
+		arguments = append(arguments, scope.EpochID, legacyBatchesType)
+		epochArgument := strconv.Itoa(len(arguments) - 1)
+		typeArgument := strconv.Itoa(len(arguments))
+		query.WriteString(" AND data->>'batch_id' IN (" +
+			"SELECT lot.record_id FROM facts.records lot" +
+			" WHERE lot.branch_id = $1::uuid AND lot.type = $" + typeArgument + "::text" +
+			" AND NOT lot.deleted AND lot.last_epoch_id = $" + epochArgument + "::uuid" +
+			" AND lot.data->>'status' = 'completed')")
 	}
 
 	var cloudRows int64

@@ -64,8 +64,16 @@ type State struct {
 	// SimulatedUntil es la hora de la última operación simulada: la siguiente continúa
 	// desde ahí, para que el tiempo de la base nunca retroceda.
 	SimulatedUntil string `json:"simulated_until,omitempty"`
-	// Epoch es la época de la base de datos: cambia al restaurar un respaldo.
+	// Epoch es la época de la base de datos: cambia al restaurar un respaldo y al empezar
+	// una época nueva a propósito.
 	Epoch string `json:"data_epoch"`
+	// EpochSeed, DatabaseOID y SystemIdentifier son las tres partes de las que sale la época
+	// (ver epochOf): la semilla propia que el punto de venta guarda en su base, el OID de la
+	// base y el identificador del clúster de PostgreSQL. Una carpeta de una versión anterior
+	// del simulador no las trae: conserva su época, y las recibe cuando necesita otra.
+	EpochSeed        string `json:"epoch_seed,omitempty"`
+	DatabaseOID      uint32 `json:"database_oid,omitempty"`
+	SystemIdentifier uint64 `json:"system_identifier,omitempty"`
 	// Legacy describe el historial del sistema anterior, si la base lo tiene.
 	Legacy *LegacyState `json:"legacy,omitempty"`
 	// History y Live son el avance de los dos flujos en la época vigente.
@@ -100,6 +108,9 @@ type HistoryState struct {
 	Sent  int64 `json:"sent_records"`
 	// LastSequence es la última secuencia armada del flujo.
 	LastSequence int64 `json:"last_sequence"`
+	// Checkpoint es el identificador del corte de control posterior a la carga inicial, una
+	// vez que está en el diario para enviarse. Vacío: la época todavía no lo tiene.
+	Checkpoint string `json:"checkpoint,omitempty"`
 }
 
 // LiveState es el avance del flujo de cambios.

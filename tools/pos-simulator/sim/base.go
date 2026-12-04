@@ -204,22 +204,33 @@ func isInternal(recordType string) bool {
 	return strings.HasPrefix(recordType, internalPrefix)
 }
 
-// versionOf devuelve la versión con que viaja una línea del diario: la posición del cambio
-// en los tipos que cambian, y siempre 1 en los que solo se agregan.
-func versionOf(entry *Entry) int64 {
+// versionOf devuelve la versión con que viaja una línea del diario, según el flujo
+// (contrato, secciones 8.2 y 8.5):
+//
+//   - un tipo que solo se agrega lleva siempre 1;
+//   - un tipo que cambia lleva 1 en la carga inicial («history») y, en «live», la posición
+//     del cambio en el diario más 1.
+//
+// Así, la versión de la carga inicial es siempre menor que la de cualquier cambio enviado
+// por «live», llegue primero el que llegue.
+func versionOf(entry *Entry, stream string) int64 {
 	known := cloudcontract.LookupRecordType(entry.Type)
 	if known != nil && !known.Mutable {
 		return 1
 	}
-	return entry.Position
+	if stream == cloudcontract.StreamHistory {
+		return 1
+	}
+	return entry.Position + 1
 }
 
-// recordOf arma el registro del contrato de una línea del diario.
-func recordOf(entry *Entry) map[string]any {
+// recordOf arma el registro del contrato de una línea del diario, con la versión que le
+// corresponde en el flujo en que va a viajar.
+func recordOf(entry *Entry, stream string) map[string]any {
 	record := map[string]any{
 		"type":    entry.Type,
 		"id":      entry.ID,
-		"version": versionOf(entry),
+		"version": versionOf(entry, stream),
 		"deleted": entry.Deleted,
 	}
 	if entry.Data != nil {

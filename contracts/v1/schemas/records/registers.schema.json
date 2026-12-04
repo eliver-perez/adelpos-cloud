@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/registers.schema.json",
   "title": "registers",
-  "description": "Cajas. Copia la tabla app.registers de AD-EL POS (migraciones 0002; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Cajas. Copia la tabla app.registers de AD-EL POS (migraciones 0002; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "description", "active", "created_at"],
   "properties": {

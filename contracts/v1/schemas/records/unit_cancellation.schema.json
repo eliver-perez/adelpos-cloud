@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/unit_cancellation.schema.json",
   "title": "unit_cancellation",
-  "description": "Una unidad cancelada, con su motivo y su autor, para el reporte «Productos cancelados». Registro que arma el punto de venta; no copia una tabla. Solo se agrega: version siempre 1 y no admite deleted. id: <unit_id>.",
+  "description": "Una unidad cancelada, con su motivo, su autor y la mesa del momento, para los reportes «Productos cancelados» y «Modificaciones de cantidades». Registro que arma el punto de venta; no copia una tabla. Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <unit_id>.",
   "type": "object",
   "required": ["unit_id", "account_id", "account_folio", "product_id", "product_name", "subtotal", "discount", "total", "cancelled_at", "event_kind", "author_id", "device_id", "released_to_kitchen"],
   "properties": {
@@ -99,6 +99,45 @@
     "released_to_kitchen": {
       "type": "boolean",
       "$comment": "boolean NOT NULL"
+    },
+    "event_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "item_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "version_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "quantity_before": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "table_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "table_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "table_union_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "table_union_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
     }
   },
   "additionalProperties": true,

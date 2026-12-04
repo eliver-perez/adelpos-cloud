@@ -318,6 +318,47 @@ func versionScenarios(fixtures *licenseFixtures) []any {
 		expectOK(batchResponse("live", 8, false, 1, 1, 0),
 			storedRecords(stored("roles", id, 6, false, false, object{{"name", "Capitán"}}))))
 
+	// Un registro puede llegar por los dos flujos: la carga inicial se lee por partes mientras
+	// el restaurante sigue operando (contrato, sección 8.2).
+	second := roleID(2)
+	both := newScenario("same_record_by_both_streams",
+		"El mismo registro llega por los dos flujos y no es un error. En la carga inicial los tipos que cambian llevan la versión 1; en live, la de su cambio. Queda siempre el más reciente, llegue primero el que llegue.", setup)
+	both.step("live: el registro cambió durante la carga inicial y llega primero por live, con la versión 7",
+		sendBatch(installationA, liveBatch("flujos-l1", 1, roleRecord(1, 7, "Mesero de salón"))),
+		expectOK(batchResponse("live", 1, false, 1, 0, 0),
+			storedRecords(stored("roles", id, 7, false, false, object{{"name", "Mesero de salón"}}))))
+	both.step("history: después llega en su parte de la carga inicial, con la versión 1: se ignora y queda la 7",
+		sendBatch(installationA, batchBody("flujos-h1", epochOne, "history", 1, historyProgress(4, 1, false),
+			roleRecord(1, 1, "Mesero"))),
+		expectOK(batchResponse("history", 1, false, 0, 1, 0), alerts(pair{"record_changed_same_version", 0}),
+			storedRecords(stored("roles", id, 7, false, false, object{{"name", "Mesero de salón"}}))))
+	both.step("history: otro registro llega primero en la carga inicial, con la versión 1",
+		sendBatch(installationA, batchBody("flujos-h2", epochOne, "history", 2, historyProgress(4, 2, false),
+			roleRecord(2, 1, "Cajero"))),
+		expectOK(batchResponse("history", 2, false, 1, 0, 0),
+			storedRecords(stored("roles", second, 1, false, false, object{{"name", "Cajero"}}))))
+	both.step("history: el mismo registro se lee otra vez en otra parte, ya cambiado: misma versión y otro contenido, sin alerta",
+		sendBatch(installationA, batchBody("flujos-h3", epochOne, "history", 3, historyProgress(4, 3, false),
+			roleRecord(2, 1, "Cajero de barra"))),
+		expectOK(batchResponse("history", 3, false, 0, 1, 0), alerts(pair{"record_changed_same_version", 0}),
+			storedRecords(stored("roles", second, 1, false, false, object{{"name", "Cajero"}}))))
+	both.step("live: ese cambio llega también por live, con una versión mayor, y es el que queda",
+		sendBatch(installationA, liveBatch("flujos-l2", 2, roleRecord(2, 4, "Cajero de barra"))),
+		expectOK(batchResponse("live", 2, false, 1, 0, 0),
+			storedRecords(stored("roles", second, 4, false, false, object{{"name", "Cajero de barra"}}))))
+	both.step("history: un tipo que solo se agrega llega en la carga inicial",
+		sendBatch(installationA, batchBody("flujos-h4", epochOne, "history", 4, historyProgress(4, 4, true),
+			paymentRecord(1, "100.00", "10.00"))),
+		expectOK(batchResponse("history", 4, false, 1, 0, 0)))
+	both.step("live: el mismo cobro llega también por live, igual: no cambia nada y no hay alerta",
+		sendBatch(installationA, liveBatch("flujos-l3", 3, paymentRecord(1, "100.00", "10.00"))),
+		expectOK(batchResponse("live", 3, false, 0, 1, 0), alerts(pair{"record_changed_same_version", 0})))
+	both.step("un tipo que solo se agrega nunca cambia: si llega con otro contenido, se conserva el guardado y sí hay alerta, también por history",
+		sendBatch(installationA, batchBody("flujos-h5", epochOne, "history", 5, historyProgress(4, 4, true),
+			paymentRecord(1, "999.00", "10.00"))),
+		expectOK(batchResponse("history", 5, false, 0, 1, 0), alerts(pair{"record_changed_same_version", 1}),
+			storedRecords(stored("payments", fixedUUID("payment 1"), 1, false, false, object{{"amount", "100.00"}}))))
+
 	payment := exampleByType("payments")
 	quarantine := newScenario("quarantine_does_not_stop_the_batch",
 		"Un registro inválido va a cuarentena y los demás registros del lote se aplican.", setup)
@@ -337,7 +378,86 @@ func versionScenarios(fixtures *licenseFixtures) []any {
 		sendBatch(installationA, liveBatch("cuarentena-2", 2,
 			record("users", u("user-waiter"), 2, sampleOf("users", exampleByType("users").Data)))),
 		expectOK(batchResponse("live", 2, false, 1, 0, 0).with("data", object{{"quarantined_records", 1}})))
-	return []any{versions.build(), quarantine.build()}
+	return []any{versions.build(), both.build(), quarantine.build(), newTypesScenario(setup).build()}
+}
+
+// newTypesScenario arma el escenario de los tipos y campos de la candidata 2: las versiones
+// de una partida (restaurant_item_versions), la cancelación de una unidad con su partida y su
+// versión (unit_cancellation) y los cortes parciales de un turno (cash_shift_reports).
+func newTypesScenario(setup object) *scenarioBuilder {
+	itemVersion := exampleByType("restaurant_item_versions")
+	cancellation := exampleByType("unit_cancellation")
+	shiftReport := exampleByType("cash_shift_reports")
+	// copyOf devuelve el «data» de un ejemplo con cambios; un valor nil quita la columna.
+	copyOf := func(source example, changes map[string]any) map[string]any {
+		data := map[string]any{}
+		for name, value := range source.Data {
+			data[name] = value
+		}
+		for name, value := range changes {
+			data[name] = value
+		}
+		return sampleOf(source.Type, data)
+	}
+	// La partida que se cancela en el ejemplo de unit_cancellation, con sus dos versiones.
+	item := cancellation.Data["item_id"].(string)
+	secondVersion := cancellation.Data["version_id"].(string)
+	firstVersion := u("version-anterior")
+	thirdVersion := u("version-posterior")
+	version := func(id string, number int, envelopeVersion int) object {
+		return record("restaurant_item_versions", id, envelopeVersion,
+			copyOf(itemVersion, map[string]any{"id": id, "item_id": item, "version": number}))
+	}
+	olderCancellation := u("unit-cancelled-2")
+	secondReport := u("report-partial-2")
+
+	scenario := newScenario("item_versions_cancellations_and_shift_reports",
+		"Los tipos y los campos de la candidata 2. Las versiones de una partida, las cancelaciones de unidades y los cortes parciales de un turno solo se agregan: la version del sobre es siempre 1, aunque data.version de una partida sea 2 o 3.", setup)
+	scenario.step("dos versiones de la misma partida: data.version es 1 y 2, y la version del sobre es 1 en las dos",
+		sendBatch(installationA, liveBatch("tipos-1", 1, version(firstVersion, 1, 1), version(secondVersion, 2, 1))),
+		expectOK(batchResponse("live", 1, false, 2, 0, 0),
+			storedRecords(
+				stored("restaurant_item_versions", firstVersion, 1, false, false, object{{"item_id", item}, {"version", 1}}),
+				stored("restaurant_item_versions", secondVersion, 1, false, false, object{{"item_id", item}, {"version", 2}}),
+			)))
+	scenario.step("la cancelación de una unidad de esa partida, con los campos nuevos, y otra que no los trae",
+		sendBatch(installationA, liveBatch("tipos-2", 2,
+			record("unit_cancellation", cancellation.ID, 1, sampleOf("unit_cancellation", cancellation.Data)),
+			record("unit_cancellation", olderCancellation, 1, copyOf(cancellation, map[string]any{
+				"unit_id": olderCancellation, "event_id": nil, "item_id": nil, "version_id": nil,
+				"quantity_before": nil, "table_id": nil, "table_name": nil,
+			})))),
+		expectOK(batchResponse("live", 2, false, 2, 0, 0),
+			storedRecords(
+				stored("unit_cancellation", cancellation.ID, 1, false, false, object{
+					{"item_id", item}, {"version_id", secondVersion}, {"quantity_before", cancellation.Data["quantity_before"]}}),
+				stored("unit_cancellation", olderCancellation, 1, false, false, nil),
+			)))
+	scenario.step("dos cortes parciales del turno: el segundo cita al primero",
+		sendBatch(installationA, liveBatch("tipos-3", 3,
+			record("cash_shift_reports", shiftReport.ID, 1, sampleOf("cash_shift_reports", shiftReport.Data)),
+			record("cash_shift_reports", secondReport, 1, copyOf(shiftReport, map[string]any{
+				"id": secondReport, "sequence": 2, "previous_report_id": shiftReport.ID,
+				"covered_from": at("18:00:00"), "covered_to": at("21:00:00"), "created_at": at("21:00:04"),
+			})))),
+		expectOK(batchResponse("live", 3, false, 2, 0, 0),
+			storedRecords(
+				stored("cash_shift_reports", shiftReport.ID, 1, false, false, object{{"sequence", 1}}),
+				stored("cash_shift_reports", secondReport, 1, false, false, object{{"sequence", 2}, {"previous_report_id", shiftReport.ID}}),
+			)))
+	scenario.step("la tercera versión de la partida, con su data.version en la version del sobre: va a cuarentena",
+		sendBatch(installationA, liveBatch("tipos-4", 4, version(thirdVersion, 3, 3))),
+		expectOK(batchResponse("live", 4, false, 0, 0, 1).with("data", object{{"quarantined_records", 1}}),
+			alerts(pair{"record_quarantined", 1}),
+			pair{"quarantine", []any{
+				object{{"type", "restaurant_item_versions"}, {"id", thirdVersion}, {"problem", cloudcontract.ProblemAppendOnlyVersion}},
+			}}))
+	scenario.step("corregida, con version 1 en el sobre, se aplica y la cuarentena queda resuelta",
+		sendBatch(installationA, liveBatch("tipos-5", 5, version(thirdVersion, 3, 1))),
+		expectOK(batchResponse("live", 5, false, 1, 0, 0).with("data", object{{"quarantined_records", 0}}),
+			storedRecords(stored("restaurant_item_versions", thirdVersion, 1, false, false, object{{"version", 3}})),
+			pair{"quarantine", []any{}}))
+	return scenario
 }
 
 // epochScenarios arma la sección «epoch_scenarios».
@@ -431,7 +551,167 @@ func epochScenarios(fixtures *licenseFixtures) []any {
 			storedRecords(stored("legacy_cancellations", cancellation.ID, 1, false, false, nil))))
 	scenarios = append(scenarios, legacy.build())
 
-	return scenarios
+	return append(scenarios, legacyScenarios(setup)...)
+}
+
+// ----- El historial anterior: lotes completos y lotes reemplazados (contrato, sección 11.5) -----
+
+// legacyLot arma el renglón de un lote de importación del historial anterior. Con replacedBy
+// distinto de "", el lote viene con status «replaced»: lo reemplazó ese otro lote.
+func legacyLot(id string, version int, replacedBy string) object {
+	data := map[string]any{}
+	for name, value := range exampleByType("legacy_import_batches").Data {
+		data[name] = value
+	}
+	data["id"] = id
+	if replacedBy != "" {
+		data["status"] = "replaced"
+		data["replaced_at"] = "2026-11-20T17:00:00Z"
+		data["replaced_by"] = replacedBy
+	}
+	return record("legacy_import_batches", id, version, sampleOf("legacy_import_batches", data))
+}
+
+// legacyPayment arma un cobro del historial anterior que pertenece a un lote de importación.
+func legacyPayment(lot string, legacyID int, amount string) object {
+	data := map[string]any{}
+	for name, value := range exampleByType("legacy_payments").Data {
+		data[name] = value
+	}
+	data["batch_id"] = lot
+	data["legacy_id"] = legacyID
+	data["amount"] = amount
+	return record("legacy_payments", fmt.Sprintf("%s:%d", lot, legacyID), 1, sampleOf("legacy_payments", data))
+}
+
+// legacyPaymentID devuelve el id del cobro del historial anterior de un lote.
+func legacyPaymentID(lot string, legacyID int) string {
+	return fmt.Sprintf("%s:%d", lot, legacyID)
+}
+
+// legacyScenarios arma los escenarios del historial reemplazado, que van en la sección
+// «epoch_scenarios»: los cuatro casos reales de la sección 11.5 del contrato. En todos, el
+// lote A tiene dos cobros (200.0000) y el lote B, tres (245.5000).
+func legacyScenarios(setup object) []any {
+	lotA := exampleByType("legacy_import_batches").ID
+	lotB := u("legacy-batch-b")
+
+	// La carga inicial de la primera época, con el lote A completo.
+	firstLoad := func(scenario *scenarioBuilder, label string) {
+		scenario.step("época 1: carga inicial con el lote A y sus dos cobros",
+			sendBatch(installationA, batchBody(label, epochOne, "history", 1, historyProgress(4, 4, true),
+				legacyLot(lotA, 1, ""), legacyPayment(lotA, 7001, "120.0000"), legacyPayment(lotA, 7002, "80.0000"),
+				roleRecord(1, 1, "Mesero"))),
+			expectOK(batchResponse("history", 1, false, 4, 0, 0).with("data", object{{"legacy_batches_complete", []any{lotA}}}),
+				alerts(pair{"legacy_batch_replaced", 0})))
+	}
+	// El corte de control de los cobros del historial anterior.
+	paymentsCheckpoint := func(label string, rows int, amount string, batchID string) object {
+		table := checkpointTable("legacy_payments", rows, pair{"amount", amount})
+		if batchID != "" {
+			table = append(table, pair{"batch_id", batchID})
+		}
+		return checkpointRecord(label, table)
+	}
+	matches := func(label string) []any {
+		return []any{object{{"id", fixedUUID("checkpoint " + label)}, {"result", "match"}}}
+	}
+
+	replaced := newScenario("legacy_replaced_without_restore",
+		"El restaurante importa el historial otra vez, sin restaurar: el lote B reemplaza al A. El lote A queda reemplazado en cuanto llega su renglón con status «replaced», por cualquiera de los dos flujos; sus filas se conservan y dejan de contar. El punto de venta empieza una época nueva a propósito, y el lote B queda completo al cerrarse esa carga inicial.", setup)
+	firstLoad(replaced, "reemplazo-h1")
+	replaced.step("época 1, live: el lote A llega con status «replaced»: deja de estar en la lista de inmediato",
+		sendBatch(installationA, liveBatch("reemplazo-l1", 1, legacyLot(lotA, 5, lotB))),
+		expectOK(batchResponse("live", 1, false, 1, 0, 0).with("data", object{{"legacy_batches_complete", []any{}}}),
+			alerts(pair{"legacy_batch_replaced", 1}),
+			storedRecords(stored("legacy_payments", legacyPaymentID(lotA, 7001), 1, false, false, nil))))
+	replaced.step("época 2, history 1: el lote A reemplazado otra vez (sin alerta nueva) y el lote B con su primer cobro",
+		sendBatch(installationA, batchBody("reemplazo-h2", epochTwo, "history", 1, historyProgress(7, 3, false),
+			legacyLot(lotA, 1, lotB), legacyLot(lotB, 1, ""), legacyPayment(lotB, 7001, "120.0000"))),
+		expectOK(batchResponse("history", 1, false, 2, 1, 0).with("data", object{
+			{"epoch", epochTwo}, {"legacy_batches_complete", []any{}}}),
+			alerts(pair{"data_restored", 1}, pair{"legacy_batch_replaced", 1})))
+	replaced.step("época 2, history 2: el resto del lote B, el cierre y el corte del historial: solo cuentan las filas del lote B",
+		sendBatch(installationA, batchBody("reemplazo-h3", epochTwo, "history", 2, historyProgress(7, 7, true),
+			legacyPayment(lotB, 7002, "80.0000"), legacyPayment(lotB, 7003, "45.5000"), roleRecord(1, 1, "Mesero"),
+			paymentsCheckpoint("historial-b", 3, "245.5000", ""))),
+		expectOK(batchResponse("history", 2, false, 3, 1, 0).
+			with("data", object{{"legacy_batches_complete", []any{lotB}}, {"missing_after_restore", 0}}).
+			with("checkpoints", matches("historial-b")),
+			alerts(pair{"legacy_batch_replaced", 1}, pair{"control_mismatch", 0}, pair{"records_missing_after_restore", 0}),
+			storedRecords(
+				stored("legacy_import_batches", lotA, 1, false, false, object{{"status", "replaced"}, {"replaced_by", lotB}}),
+				stored("legacy_payments", legacyPaymentID(lotA, 7001), 1, false, false, nil),
+				stored("legacy_payments", legacyPaymentID(lotA, 7002), 1, false, false, nil),
+			)))
+	replaced.step("época 2, live: un corte limitado al lote B con batch_id",
+		sendBatch(installationA, batchBody("reemplazo-l2", epochTwo, "live", 1, nil,
+			paymentsCheckpoint("historial-b-por-lote", 3, "245.5", lotB))),
+		expectOK(batchResponse("live", 1, false, 1, 0, 0).with("checkpoints", matches("historial-b-por-lote")),
+			alerts(pair{"control_mismatch", 0})))
+
+	before := newScenario("legacy_restore_before_the_import",
+		"Se restaura un respaldo anterior a la importación del historial: la carga inicial de la época nueva no trae ningún lote. Al cerrarla, el lote A queda reemplazado; sus filas se conservan, sin marcar, y dejan de contar.", setup)
+	firstLoad(before, "antes-h1")
+	before.step("época 2: la carga inicial no trae el lote A; su corte del historial viene en ceros y cuadra",
+		sendBatch(installationA, batchBody("antes-h2", epochTwo, "history", 1, historyProgress(2, 2, true),
+			roleRecord(1, 1, "Mesero"), paymentsCheckpoint("sin-historial", 0, "0.0000", ""))),
+		expectOK(batchResponse("history", 1, false, 1, 1, 0).
+			with("data", object{{"epoch", epochTwo}, {"legacy_batches_complete", []any{}}, {"missing_after_restore", 0}}).
+			with("checkpoints", matches("sin-historial")),
+			alerts(pair{"data_restored", 1}, pair{"legacy_batch_replaced", 1}, pair{"control_mismatch", 0},
+				pair{"records_missing_after_restore", 0}),
+			storedRecords(
+				stored("legacy_import_batches", lotA, 1, false, false, object{{"status", "completed"}}),
+				stored("legacy_payments", legacyPaymentID(lotA, 7001), 1, false, false, nil),
+			)))
+	before.step("el estado ya no informa el lote A", getStatus(installationA),
+		expectOK(object{{"data", object{{"epoch", epochTwo}, {"legacy_batches_complete", []any{}}}}}))
+
+	between := newScenario("legacy_restore_between_import_and_replacement",
+		"El lote B había reemplazado al A, y se restaura un respaldo tomado entre la importación de A y su reemplazo: en la época nueva llega A con status «completed» y sus filas, y B no llega. Al cerrar la carga inicial, A vuelve a estar vigente y B queda reemplazado.", setup)
+	firstLoad(between, "entre-h1")
+	between.step("época 2: el lote B reemplaza al A",
+		sendBatch(installationA, batchBody("entre-h2", epochTwo, "history", 1, historyProgress(6, 6, true),
+			legacyLot(lotA, 1, lotB), legacyLot(lotB, 1, ""), legacyPayment(lotB, 7001, "120.0000"),
+			legacyPayment(lotB, 7002, "80.0000"), legacyPayment(lotB, 7003, "45.5000"), roleRecord(1, 1, "Mesero"))),
+		expectOK(batchResponse("history", 1, false, 5, 1, 0).with("data", object{
+			{"epoch", epochTwo}, {"legacy_batches_complete", []any{lotB}}}),
+			alerts(pair{"data_restored", 1}, pair{"legacy_batch_replaced", 1})))
+	between.step("época 3: llega el lote A con «completed» y sus filas, que la nube ya tenía; el lote B no llega",
+		sendBatch(installationA, batchBody("entre-h3", epochThree, "history", 1, historyProgress(5, 5, true),
+			legacyLot(lotA, 1, ""), legacyPayment(lotA, 7001, "120.0000"), legacyPayment(lotA, 7002, "80.0000"),
+			roleRecord(1, 1, "Mesero"), paymentsCheckpoint("historial-a", 2, "200.0000", ""))),
+		expectOK(batchResponse("history", 1, false, 2, 3, 0).
+			with("data", object{{"epoch", epochThree}, {"legacy_batches_complete", []any{lotA}}, {"missing_after_restore", 0}}).
+			with("checkpoints", matches("historial-a")),
+			alerts(pair{"data_restored", 2}, pair{"legacy_batch_replaced", 2}, pair{"control_mismatch", 0}),
+			storedRecords(
+				stored("legacy_import_batches", lotB, 1, false, false, object{{"status", "completed"}}),
+				stored("legacy_payments", legacyPaymentID(lotB, 7003), 1, false, false, nil),
+			)))
+
+	imported := newScenario("legacy_first_import_while_linked",
+		"El restaurante importa su historial por primera vez con la sucursal ya vinculada. Un lote que llega con la carga inicial de su época ya cerrada se guarda, pero no queda completo. El punto de venta empieza una época nueva a propósito, y el lote queda completo al cerrarse esa carga inicial. Nada queda reemplazado.", setup)
+	imported.step("época 1: carga inicial sin historial anterior",
+		sendBatch(installationA, batchBody("importar-h1", epochOne, "history", 1, historyProgress(1, 1, true),
+			roleRecord(1, 1, "Mesero"))),
+		expectOK(batchResponse("history", 1, false, 1, 0, 0).with("data", object{{"legacy_batches_complete", []any{}}})))
+	imported.step("época 1, live: el lote A llega después del cierre: se guarda, y todavía no está completo",
+		sendBatch(installationA, liveBatch("importar-l1", 1, legacyLot(lotA, 2, ""), legacyPayment(lotA, 7001, "120.0000"))),
+		expectOK(batchResponse("live", 1, false, 2, 0, 0).with("data", object{{"legacy_batches_complete", []any{}}}),
+			alerts(pair{"legacy_batch_replaced", 0})))
+	imported.step("época 2, a propósito: la carga inicial trae el lote A con sus filas y lo deja completo",
+		sendBatch(installationA, batchBody("importar-h2", epochTwo, "history", 1, historyProgress(5, 5, true),
+			legacyLot(lotA, 1, ""), legacyPayment(lotA, 7001, "120.0000"), legacyPayment(lotA, 7002, "80.0000"),
+			roleRecord(1, 1, "Mesero"), paymentsCheckpoint("historial-nuevo", 2, "200.0000", ""))),
+		expectOK(batchResponse("history", 1, false, 2, 3, 0).
+			with("data", object{{"epoch", epochTwo}, {"legacy_batches_complete", []any{lotA}}, {"missing_after_restore", 0}}).
+			with("checkpoints", matches("historial-nuevo")),
+			alerts(pair{"data_restored", 1}, pair{"legacy_batch_replaced", 0}, pair{"control_mismatch", 0},
+				pair{"records_missing_after_restore", 0})))
+
+	return []any{replaced.build(), before.build(), between.build(), imported.build()}
 }
 
 // paymentRecord arma un cobro con su importe y su propina.
@@ -493,7 +773,7 @@ func checkpointScenarios(fixtures *licenseFixtures) []any {
 			alerts(pair{"control_mismatch", 2})))
 
 	early := newScenario("not_compared_before_history_completes",
-		"Un corte que llega antes de que la carga inicial de la época esté completa se guarda sin comparar: no hay alerta.", setup)
+		"Un corte que llega antes de que la carga inicial de la época esté completa se guarda sin comparar: no hay alerta. Ese corte no se vuelve a comparar aunque se reenvíe después del cierre: cada corte se compara una sola vez. Por eso el corte posterior a la carga inicial se manda después del 200 del lote con complete: true.", setup)
 	early.step("un corte sin carga inicial completa",
 		sendBatch(installationA, liveBatch("temprano-l1", 1,
 			paymentRecord(1, "100.00", "10.00"),
@@ -501,7 +781,56 @@ func checkpointScenarios(fixtures *licenseFixtures) []any {
 		expectOK(batchResponse("live", 1, false, 2, 0, 0).with("checkpoints",
 			[]any{object{{"id", fixedUUID("checkpoint temprano")}, {"result", "not_compared"}}}),
 			alerts(pair{"control_mismatch", 0})))
-	return []any{control.build(), early.build()}
+	early.step("la carga inicial se cierra",
+		sendBatch(installationA, batchBody("temprano-h1", epochOne, "history", 1, historyProgress(1, 1, true),
+			paymentRecord(1, "100.00", "10.00"))),
+		expectOK(batchResponse("history", 1, false, 0, 1, 0)))
+	early.step("el mismo corte, reenviado después del cierre, no se vuelve a comparar: la respuesta trae el resultado guardado",
+		sendBatch(installationA, liveBatch("temprano-l2", 2,
+			checkpointRecord("temprano", checkpointTable("payments", 99, pair{"amount", "1.00"})))),
+		expectOK(batchResponse("live", 2, false, 0, 1, 0).with("checkpoints",
+			[]any{object{{"id", fixedUUID("checkpoint temprano")}, {"result", "not_compared"}}}),
+			alerts(pair{"control_mismatch", 0})))
+	early.step("un corte nuevo, con otro id, sí se compara",
+		sendBatch(installationA, liveBatch("temprano-l3", 3,
+			checkpointRecord("despues-del-cierre", checkpointTable("payments", 1, pair{"amount", "100.00"}, pair{"tip", "10.00"})))),
+		expectOK(batchResponse("live", 3, false, 1, 0, 0).with("checkpoints",
+			[]any{object{{"id", fixedUUID("checkpoint despues-del-cierre")}, {"result", "match"}}}),
+			alerts(pair{"control_mismatch", 0})))
+
+	// El corte posterior a la carga inicial (contrato, sección 12.3). La carga se lee por partes
+	// mientras el restaurante opera: un cobro hecho durante la carga llega por live y, además,
+	// en la parte que se leyó después.
+	after := newScenario("after_the_initial_load",
+		"El corte posterior a la carga inicial. La carga se lee por partes mientras el restaurante sigue operando, y un cobro llega por los dos flujos. El corte sale de una instantánea posterior a la última parte y se manda por live después del 200 del cierre: cuadra, y el cobro repetido cuenta una sola vez. Después, los registros de una instantánea ocupan dos lotes y el corte va al final del último.", setup)
+	after.step("history 1: la primera parte de la carga inicial, con dos cobros",
+		sendBatch(installationA, batchBody("posterior-h1", epochOne, "history", 1, historyProgress(4, 2, false),
+			paymentRecord(1, "100.00", "10.00"), paymentRecord(2, "250.50", "0.00"))),
+		expectOK(batchResponse("history", 1, false, 2, 0, 0)))
+	after.step("live 1: un cobro hecho durante la carga inicial",
+		sendBatch(installationA, liveBatch("posterior-l1", 1, paymentRecord(3, "80.00", "5.50"))),
+		expectOK(batchResponse("live", 1, false, 1, 0, 0)))
+	after.step("history 2: la última parte trae ese mismo cobro y uno más, y cierra la carga inicial",
+		sendBatch(installationA, batchBody("posterior-h2", epochOne, "history", 2, historyProgress(4, 4, true),
+			paymentRecord(3, "80.00", "5.50"), paymentRecord(4, "60.00", "0.00"))),
+		expectOK(batchResponse("history", 2, false, 1, 1, 0), alerts(pair{"record_changed_same_version", 0})))
+	after.step("live 2: después del 200 del cierre, el corte posterior a la carga inicial: cuatro cobros",
+		sendBatch(installationA, liveBatch("posterior-l2", 2, checkpointRecord("posterior",
+			checkpointTable("payments", 4, pair{"amount", "490.50"}, pair{"tip", "15.50"})))),
+		expectOK(batchResponse("live", 2, false, 1, 0, 0).with("checkpoints",
+			[]any{object{{"id", fixedUUID("checkpoint posterior")}, {"result", "match"}}}),
+			alerts(pair{"control_mismatch", 0})))
+	after.step("live 3: el primer lote de una instantánea que ocupa dos: todavía sin corte",
+		sendBatch(installationA, liveBatch("posterior-l3", 3, paymentRecord(5, "40.00", "0.00"))),
+		expectOK(batchResponse("live", 3, false, 1, 0, 0).with("checkpoints", []any{})))
+	after.step("live 4: el último lote de esa instantánea, con el corte al final",
+		sendBatch(installationA, liveBatch("posterior-l4", 4,
+			paymentRecord(6, "10.00", "2.00"),
+			checkpointRecord("diario", checkpointTable("payments", 6, pair{"amount", "540.50"}, pair{"tip", "17.50"})))),
+		expectOK(batchResponse("live", 4, false, 2, 0, 0).with("checkpoints",
+			[]any{object{{"id", fixedUUID("checkpoint diario")}, {"result", "match"}}}),
+			alerts(pair{"control_mismatch", 0})))
+	return []any{control.build(), early.build(), after.build()}
 }
 
 // linkScenarios arma la sección «link_scenarios».

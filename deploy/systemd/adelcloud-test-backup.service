@@ -4,7 +4,8 @@
 # docs/DEPLOY_TEST_UBUNTU_24_04.md). Lo dispara adelcloud-test-backup.timer.
 #
 # Corre /srv/adelpos-cloud/test/bin/adelcloud-test-backup, que guarda un pg_dump en
-# /srv/adelpos-cloud/test/backup y borra los de más de 14 días. Para probarlo a mano:
+# /srv/adelpos-cloud/test/backup (de postgres:postgres, 0700) y borra los de más de 14 días.
+# Para probarlo a mano:
 #
 #   sudo systemctl start adelcloud-test-backup.service
 #   sudo journalctl -u adelcloud-test-backup.service -n 20 --no-pager
@@ -20,10 +21,11 @@ After=postgresql.service
 Type=oneshot
 WorkingDirectory=/
 
-# Corre como root porque la carpeta de respaldos es solo de root. El guion baja al usuario
-# «postgres» únicamente para ejecutar pg_dump.
-User=root
-Group=root
+# Corre como el usuario «postgres» del sistema: es quien entra a PostgreSQL por su socket
+# local y puede respaldar la base completa. La carpeta de respaldos es suya. Ningún proceso
+# cambia de usuario.
+User=postgres
+Group=postgres
 
 # Las herramientas de PostgreSQL 18, por si el VPS tiene otra versión instalada.
 Environment=PATH=/usr/lib/postgresql/18/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -38,9 +40,13 @@ IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 
 # --- Protecciones ---------------------------------------------------------------------------
+# Sin privilegios, ni forma de ganarlos: el respaldo no necesita ninguno.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
 # Todo el sistema de archivos es de solo lectura, menos la carpeta de respaldos. No usa la red:
 # pg_dump se conecta a PostgreSQL por su socket local.
-NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/srv/adelpos-cloud/test/backup
 ProtectHome=yes
@@ -59,4 +65,3 @@ SystemCallArchitectures=native
 LockPersonality=yes
 RestrictRealtime=yes
 RestrictNamespaces=yes
-RestrictSUIDSGID=yes

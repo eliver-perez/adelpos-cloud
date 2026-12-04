@@ -105,7 +105,7 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	}
 }
 
-// TestSpecCoversTheContract comprueba las cuentas del contrato: 53 tipos, de los cuales 50
+// TestSpecCoversTheContract comprueba las cuentas del contrato: 55 tipos, de los cuales 52
 // copian una tabla y 3 los arma el punto de venta.
 func TestSpecCoversTheContract(t *testing.T) {
 	tables, assembled := 0, 0
@@ -116,9 +116,103 @@ func TestSpecCoversTheContract(t *testing.T) {
 			tables++
 		}
 	}
-	if tables != 50 || assembled != 3 {
-		t.Errorf("tipos que copian una tabla: %d (esperados 50); armados: %d (esperados 3)", tables, assembled)
+	if tables != 52 || assembled != 3 {
+		t.Errorf("tipos que copian una tabla: %d (esperados 52); armados: %d (esperados 3)", tables, assembled)
 	}
+}
+
+// TestSourceSaysTheCheckedSchema comprueba que los archivos generados dicen contra qué esquema
+// de AD-EL POS se comprobaron las columnas (el 32) y de cuál se extrajo el anexo A (el 31).
+func TestSourceSaysTheCheckedSchema(t *testing.T) {
+	if posSchemaVersion != 32 || annexSchemaVersion != 31 {
+		t.Fatalf("esquema comprobado: %d (esperado 32); esquema del anexo: %d (esperado 31)",
+			posSchemaVersion, annexSchemaVersion)
+	}
+	files, err := generate(repositoryRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]string{
+		filepath.Join(schemasDir, "record-types.json"):                          `"pos_schema_version": 32`,
+		filepath.Join(schemasDir, "annex-columns.json"):                         "no cambian en el esquema 32",
+		filepath.Join(recordSchemasDir, "restaurant_accounts.schema.json"):      "esquema 32",
+		filepath.Join(recordSchemasDir, "restaurant_item_versions.schema.json"): "esquema 32",
+		generatedGoPath: "const POSSchemaVersion = 32",
+	}
+	for path, wanted := range checks {
+		if !bytes.Contains(files[path], []byte(wanted)) {
+			t.Errorf("%s no dice «%s»", path, wanted)
+		}
+	}
+}
+
+// TestNewTypesTravelWithoutTheirFreeText comprueba los dos tipos que se agregaron en la
+// candidata 2: viajan solo con las columnas del contrato, y nunca con las que traen texto
+// libre o el documento completo (request y snapshot).
+func TestNewTypesTravelWithoutTheirFreeText(t *testing.T) {
+	document, err := os.ReadFile(filepath.Join(repositoryRoot, annexPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables, err := parseAnnex(string(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	types, err := resolveTypes(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wanted := map[string]struct {
+		columns  []string
+		excluded []string
+	}{
+		"restaurant_item_versions": {
+			columns:  []string{"id", "item_id", "version", "quote_line", "created_at"},
+			excluded: []string{"order_id", "request", "author_id", "device_id", "tax_rate"},
+		},
+		"cash_shift_reports": {
+			columns: []string{"id", "shift_id", "kind", "sequence", "previous_report_id", "covered_from",
+				"covered_to", "created_by", "device_id", "operation_id", "created_at"},
+			excluded: []string{"snapshot"},
+		},
+	}
+	found := 0
+	for _, resolved := range types {
+		expected, isNew := wanted[resolved.Spec.Name]
+		if !isNew {
+			continue
+		}
+		found++
+		if resolved.Spec.Mutable {
+			t.Errorf("%s: debe ser de los que solo se agregan", resolved.Spec.Name)
+		}
+		var names []string
+		for _, current := range resolved.Columns {
+			names = append(names, current.Name)
+		}
+		if !equalStrings(names, expected.columns) {
+			t.Errorf("%s: columnas %v, esperadas %v", resolved.Spec.Name, names, expected.columns)
+		}
+		if !equalStrings(resolved.Excluded, expected.excluded) {
+			t.Errorf("%s: excluidas %v, esperadas %v", resolved.Spec.Name, resolved.Excluded, expected.excluded)
+		}
+	}
+	if found != len(wanted) {
+		t.Errorf("tipos nuevos encontrados: %d, esperados: %d", found, len(wanted))
+	}
+}
+
+// equalStrings dice si dos listas de textos son iguales, en el mismo orden.
+func equalStrings(left []string, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for position := range left {
+		if left[position] != right[position] {
+			return false
+		}
+	}
+	return true
 }
 
 // TestForbiddenColumns comprueba la regla de columnas prohibidas.

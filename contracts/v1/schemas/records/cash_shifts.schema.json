@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/cash_shifts.schema.json",
   "title": "cash_shifts",
-  "description": "Turnos de caja. Copia la tabla app.cash_shifts de AD-EL POS (migraciones 0006, 0008; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Turnos de caja. Copia la tabla app.cash_shifts de AD-EL POS (migraciones 0006, 0008; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "register_id", "state", "opening_float", "opened_by", "opened_device_id", "opened_at", "operation_id", "revision", "opening_notes"],
   "properties": {

@@ -169,7 +169,7 @@ func TestDedupe(t *testing.T) {
 		{Type: "roles", ID: "c", Version: 1, Deleted: true},                      // dos borrados iguales
 		{Type: "roles", ID: "c", Version: 1, Deleted: false, ContentSHA256: "h"}, // misma versión, sin borrar
 	}
-	kept, dropped, changed := dedupe(rows)
+	kept, dropped, changed := dedupe(Scope{}, rows)
 	if len(kept) != 4 || dropped != 6 {
 		t.Fatalf("quedaron %d registros y se descartaron %d; se esperaban 4 y 6", len(kept), dropped)
 	}
@@ -187,9 +187,68 @@ func TestDedupe(t *testing.T) {
 	}
 
 	// Sin repetidos no cambia nada.
-	kept, dropped, changed = dedupe(rows[:2])
+	kept, dropped, changed = dedupe(Scope{}, rows[:2])
 	if len(kept) != 2 || dropped != 0 || changed != nil {
 		t.Errorf("sin repetidos: %d %d %v", len(kept), dropped, changed)
+	}
+}
+
+// TestDedupeInTheInitialLoad comprueba la regla de la carga inicial: la misma versión con otro
+// contenido no merece aviso en un tipo que cambia (ni en uno desconocido), y sí en uno que
+// solo se agrega. Lo que queda guardado es lo mismo en los dos flujos.
+func TestDedupeInTheInitialLoad(t *testing.T) {
+	rows := []Row{
+		{Type: "restaurant_accounts", ID: "a", Version: 1, ContentSHA256: "h1"},
+		{Type: "restaurant_accounts", ID: "a", Version: 1, ContentSHA256: "h2"}, // cambió entre dos partes
+		{Type: "payments", ID: "p", Version: 1, ContentSHA256: "h3", AppendOnly: true},
+		{Type: "payments", ID: "p", Version: 1, ContentSHA256: "h4", AppendOnly: true}, // nunca debería cambiar
+		{Type: "tipo_futuro", ID: "x", Version: 1, ContentSHA256: "h5"},
+		{Type: "tipo_futuro", ID: "x", Version: 1, ContentSHA256: "h6"},
+	}
+	kept, dropped, changed := dedupe(Scope{InitialLoad: true}, rows)
+	if len(kept) != 3 || dropped != 3 {
+		t.Fatalf("quedaron %d registros y se descartaron %d; se esperaban 3 y 3", len(kept), dropped)
+	}
+	if kept[0].ContentSHA256 != "h1" || kept[1].ContentSHA256 != "h3" || kept[2].ContentSHA256 != "h5" {
+		t.Errorf("debe quedar el primero de cada registro: %+v", kept)
+	}
+	if strings.Join(changed, ",") != "payments:p" {
+		t.Errorf("en la carga inicial solo avisa el tipo que solo se agrega: %v", changed)
+	}
+
+	// Fuera de la carga inicial, los tres avisan.
+	_, _, changed = dedupe(Scope{}, rows)
+	if strings.Join(changed, ",") != "restaurant_accounts:a,payments:p,tipo_futuro:x" {
+		t.Errorf("en el flujo live avisan todos: %v", changed)
+	}
+}
+
+// TestCheckSaysIfTheTypeIsAppendOnly comprueba que Check anota si el tipo es de los que solo
+// se agregan: lo es un corte de control; no lo son un tipo que cambia ni uno desconocido.
+func TestCheckSaysIfTheTypeIsAppendOnly(t *testing.T) {
+	checkpoint, rejected := Check(record("ledger_checkpoint", roleID, 1, false,
+		`{"taken_at":"2026-12-01T20:00:00Z","tables":[]}`))
+	if rejected != nil {
+		t.Fatalf("un corte de control válido se rechazó: %+v", rejected)
+	}
+	if !checkpoint.AppendOnly {
+		t.Errorf("ledger_checkpoint solo se agrega: %+v", checkpoint)
+	}
+
+	role, rejected := Check(record("roles", roleID, 3, false, `{"name":"Mesero","id":"`+roleID+`","code":"role_1"}`))
+	if rejected != nil {
+		t.Fatalf("un rol válido se rechazó: %+v", rejected)
+	}
+	if role.AppendOnly {
+		t.Errorf("roles es un tipo que cambia: %+v", role)
+	}
+
+	unknown, rejected := Check(record("tipo_futuro", "x-1", 1, false, `{"a":1}`))
+	if rejected != nil {
+		t.Fatalf("un tipo desconocido se acepta: %+v", rejected)
+	}
+	if unknown.AppendOnly || unknown.KnownType {
+		t.Errorf("un tipo desconocido no se trata como «solo se agrega»: %+v", unknown)
 	}
 }
 

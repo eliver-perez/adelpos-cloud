@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/establishment_features.schema.json",
   "title": "establishment_features",
-  "description": "Funciones del restaurante que están encendidas o apagadas. Copia la tabla app.establishment_features de AD-EL POS (migraciones 0010; esquema 31). Cambia: version crece con cada cambio. id: <code>.",
+  "description": "Funciones del restaurante que están encendidas o apagadas. Copia la tabla app.establishment_features de AD-EL POS (migraciones 0010; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <code>.",
   "type": "object",
   "required": ["code", "enabled", "revision", "updated_at"],
   "properties": {

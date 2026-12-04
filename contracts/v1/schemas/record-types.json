@@ -1,8 +1,10 @@
 {
-  "contract_version": "1.0.0-rc.1",
+  "contract_version": "1.0.0-rc.2",
   "source": {
     "document": "docs/referencia/MODELO_DATOS_PARA_NUBE.md, anexo A",
-    "pos_schema_version": 31
+    "pos_schema_version": 32,
+    "annex_schema_version": 31,
+    "note": "El anexo A se extrajo del esquema 31 de AD-EL POS. Las tablas del contrato no cambian en el esquema 32: AD-EL POS comparó sus columnas con este archivo y no encontró diferencias."
   },
   "forbidden_columns": {
     "exact": ["password_hash", "pin_hash", "secret_hash"],
@@ -2632,6 +2634,118 @@
       ]
     },
     {
+      "name": "restaurant_item_versions",
+      "group": "operation",
+      "description": "Cada versión de una partida, con su cotización (quote_line): el nombre, la variante, la categoría y los complementos elegidos. Para el reporte «Complementos seleccionados».",
+      "table": "restaurant_item_versions",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0004", "0006"],
+      "columns_rule": "only",
+      "excluded": ["order_id", "request", "author_id", "device_id", "tax_rate"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "item_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "quote_line",
+          "type": "jsonb",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "cash_shift_reports",
+      "group": "operation",
+      "description": "Cortes de caja de un turno: los parciales y el definitivo, sin su contenido. Para contar los cortes parciales en «Turnos de caja».",
+      "table": "cash_shift_reports",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0008"],
+      "columns_rule": "only",
+      "excluded": ["snapshot"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "previous_report_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "covered_from",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "covered_to",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
       "name": "inventory_warehouses",
       "group": "inventory",
       "description": "Almacenes.",
@@ -2999,7 +3113,7 @@
     {
       "name": "legacy_import_batches",
       "group": "legacy",
-      "description": "Lotes de importación del sistema anterior. Es el único tipo del historial que cambia (su status).",
+      "description": "Lotes de importación del sistema anterior. Es el único tipo del historial que cambia: su status y, cuando otro lote lo reemplaza, replaced_at y replaced_by.",
       "table": "legacy_import_batches",
       "mutable": true,
       "id": {
@@ -3008,7 +3122,7 @@
       },
       "migrations": ["0024"],
       "columns_rule": "only",
-      "excluded": ["seq", "run_id", "package_fingerprint", "package_sha256", "package_bytes", "package_created_at", "package_tool", "package_product_version", "source", "imported_by", "imported_by_username", "imported_device", "replaced_by", "validation", "report"],
+      "excluded": ["seq", "run_id", "package_fingerprint", "package_sha256", "package_bytes", "package_created_at", "package_tool", "package_product_version", "source", "imported_by", "imported_by_username", "imported_device", "validation", "report"],
       "columns": [
         {
           "name": "id",
@@ -3048,6 +3162,11 @@
         {
           "name": "replaced_at",
           "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "replaced_by",
+          "type": "uuid",
           "nullable": true
         },
         {
@@ -4296,7 +4415,7 @@
     {
       "name": "unit_cancellation",
       "group": "assembled",
-      "description": "Una unidad cancelada, con su motivo y su autor, para el reporte «Productos cancelados».",
+      "description": "Una unidad cancelada, con su motivo, su autor y la mesa del momento, para los reportes «Productos cancelados» y «Modificaciones de cantidades».",
       "table": null,
       "mutable": false,
       "id": {
@@ -4412,6 +4531,46 @@
           "name": "released_to_kitchen",
           "type": "boolean",
           "nullable": false
+        },
+        {
+          "name": "event_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "item_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "version_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "quantity_before",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "table_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "table_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "table_union_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "table_union_name",
+          "type": "text",
+          "nullable": true
         }
       ]
     },

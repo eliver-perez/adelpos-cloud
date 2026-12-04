@@ -6,6 +6,8 @@
 //   - un registro que la nube no tenía se guarda;
 //   - dentro de una misma época, una versión mayor reemplaza a la guardada, una igual no
 //     cambia nada y una menor se ignora;
+//   - una versión igual con otro contenido deja una alerta, salvo en la carga inicial de un
+//     tipo que cambia (ver alertsOnConflict);
 //   - el primer envío de un registro en una época nueva (después de restaurar un respaldo)
 //     reemplaza al guardado si su contenido es distinto, sin comparar versiones: las
 //     versiones solo se pueden comparar dentro de una época;
@@ -42,6 +44,8 @@ type Scope struct {
 	EpochID string
 	// BatchID es el batch_id que el punto de venta le dio al lote.
 	BatchID string
+	// InitialLoad dice si el lote llegó por el flujo «history»: es parte de la carga inicial.
+	InitialLoad bool
 	// Now es la hora de la nube al recibir el lote.
 	Now time.Time
 }
@@ -58,6 +62,9 @@ type Row struct {
 	ContentSHA256 string
 	// KnownType es falso si el contrato no conoce el tipo: se guarda sin validar.
 	KnownType bool
+	// AppendOnly dice si el tipo es de los que solo se agregan. Es falso en los tipos que
+	// cambian y en los que el contrato no conoce.
+	AppendOnly bool
 }
 
 // Rejected es un registro que va a cuarentena.
@@ -84,8 +91,8 @@ type Result struct {
 	Applied int64
 	// Unchanged son los que la nube ya tenía igual o con una versión mayor.
 	Unchanged int64
-	// ChangedSameVersion son los que llegaron con la misma versión y otro contenido: se
-	// conserva el guardado y se avisa.
+	// ChangedSameVersion son los que llegaron con la misma versión y otro contenido, y que
+	// merecen un aviso (ver alertsOnConflict): se conserva el guardado y se avisa.
 	ChangedSameVersion int64
 	// ChangedSample son hasta diez de esos registros, como «tipo:id», para el aviso.
 	ChangedSample []string
@@ -121,11 +128,12 @@ func Check(record *cloudcontract.Record) (*Row, *Rejected) {
 		}
 	}
 	row := &Row{
-		Type:      record.Type,
-		ID:        record.ID,
-		Version:   record.Version,
-		Deleted:   record.Deleted,
-		KnownType: checked.Type != nil,
+		Type:       record.Type,
+		ID:         record.ID,
+		Version:    record.Version,
+		Deleted:    record.Deleted,
+		KnownType:  checked.Type != nil,
+		AppendOnly: checked.Type != nil && !checked.Type.Mutable,
 	}
 	if !record.Deleted {
 		row.Data = checked.Canonical
@@ -173,12 +181,24 @@ func inspect(data json.RawMessage) (readable bool, forbidden bool) {
 	return true, false
 }
 
+// alertsOnConflict dice si un registro que llega con la misma versión que el guardado y otro
+// contenido debe dejar la alerta «record_changed_same_version».
+//
+// En la carga inicial solo la dejan los tipos que solo se agregan, cuyo contenido no cambia
+// nunca. La carga inicial se lee por partes mientras el restaurante sigue operando: un renglón
+// de un tipo que cambia puede leerse en dos partes, antes y después de un cambio, y llegar dos
+// veces con la versión de la carga inicial y contenido distinto. No es un error ni se pierde
+// nada: ese cambio llega también por «live», con una versión mayor (contrato, sección 8.2).
+func alertsOnConflict(scope Scope, row Row) bool {
+	return !scope.InitialLoad || row.AppendOnly
+}
+
 // dedupe deja un solo registro por tipo e identificador: el de la versión mayor y, si hay
 // empate, el primero. Una sentencia de PostgreSQL no puede tocar dos veces el mismo renglón.
 //
 // Devuelve los registros que quedan, cuántos se descartaron y cuáles de los descartados
-// tenían la misma versión que el que quedó pero otro contenido.
-func dedupe(rows []Row) (kept []Row, dropped int64, changed []string) {
+// tenían la misma versión que el que quedó pero otro contenido (solo los que merecen aviso).
+func dedupe(scope Scope, rows []Row) (kept []Row, dropped int64, changed []string) {
 	position := make(map[string]int, len(rows))
 	for _, row := range rows {
 		key := row.Type + "\x00" + row.ID
@@ -193,7 +213,7 @@ func dedupe(rows []Row) (kept []Row, dropped int64, changed []string) {
 		switch {
 		case row.Version > current.Version:
 			kept[index] = row
-		case row.Version == current.Version && !sameContent(row, current):
+		case row.Version == current.Version && !sameContent(row, current) && alertsOnConflict(scope, row):
 			changed = append(changed, row.Type+":"+row.ID)
 		}
 	}
@@ -225,11 +245,15 @@ func sameContent(first Row, second Row) bool {
 // «same» es «el contenido que llega es el que ya estaba». Si es así y el registro no estaba
 // marcado, se conservan el lote y la fecha anteriores: updated_at dice cuándo cambió el
 // registro por última vez, no cuándo se reenvió.
+//
+// «alert» dice, por registro, si llegar con la misma versión y otro contenido merece aviso
+// (ver alertsOnConflict). Solo cambia lo que se cuenta para el aviso, no lo que se guarda.
 const applyStatement = `
 WITH incoming AS (
 	SELECT *
-	FROM unnest($5::text[], $6::text[], $7::bigint[], $8::boolean[], $9::text[], $10::text[], $11::boolean[])
-	     AS t (type, record_id, version, deleted, data, content_sha256, known_type)
+	FROM unnest($5::text[], $6::text[], $7::bigint[], $8::boolean[], $9::text[], $10::text[], $11::boolean[],
+	            $13::boolean[])
+	     AS t (type, record_id, version, deleted, data, content_sha256, known_type, alert)
 ),
 existing AS (
 	SELECT r.type, r.record_id, r.version, r.deleted, r.content_sha256, r.last_epoch_id
@@ -267,7 +291,7 @@ written AS (
 	RETURNING 1
 ),
 compared AS (
-	SELECT i.type, i.record_id, i.version,
+	SELECT i.type, i.record_id, i.version, i.alert,
 	       e.record_id IS NOT NULL AS found,
 	       e.last_epoch_id = $3::uuid AS same_epoch,
 	       e.version AS stored_version,
@@ -279,9 +303,9 @@ SELECT
 	count(*) FILTER (WHERE NOT c.found
 	                    OR (NOT c.same_epoch AND NOT c.same)
 	                    OR (c.same_epoch AND c.version > c.stored_version)),
-	count(*) FILTER (WHERE c.found AND c.same_epoch AND c.version = c.stored_version AND NOT c.same),
+	count(*) FILTER (WHERE c.found AND c.same_epoch AND c.version = c.stored_version AND NOT c.same AND c.alert),
 	coalesce((array_agg(c.type || ':' || c.record_id)
-	          FILTER (WHERE c.found AND c.same_epoch AND c.version = c.stored_version AND NOT c.same))[1:10], '{}'),
+	          FILTER (WHERE c.found AND c.same_epoch AND c.version = c.stored_version AND NOT c.same AND c.alert))[1:10], '{}'),
 	(SELECT count(*) FROM written)
 FROM compared c`
 
@@ -292,7 +316,7 @@ func Apply(ctx context.Context, tx pgx.Tx, scope Scope, rows []Row) (Result, err
 	if len(rows) == 0 {
 		return result, nil
 	}
-	kept, dropped, changedInBatch := dedupe(rows)
+	kept, dropped, changedInBatch := dedupe(scope, rows)
 
 	types := make([]string, len(kept))
 	recordIDs := make([]string, len(kept))
@@ -301,6 +325,7 @@ func Apply(ctx context.Context, tx pgx.Tx, scope Scope, rows []Row) (Result, err
 	data := make([]*string, len(kept))
 	hashes := make([]*string, len(kept))
 	known := make([]bool, len(kept))
+	alert := make([]bool, len(kept))
 	for index := range kept {
 		row := &kept[index]
 		types[index] = row.Type
@@ -308,6 +333,7 @@ func Apply(ctx context.Context, tx pgx.Tx, scope Scope, rows []Row) (Result, err
 		versions[index] = row.Version
 		deleted[index] = row.Deleted
 		known[index] = row.KnownType
+		alert[index] = alertsOnConflict(scope, *row)
 		if !row.Deleted {
 			text := string(row.Data)
 			data[index] = &text
@@ -319,7 +345,7 @@ func Apply(ctx context.Context, tx pgx.Tx, scope Scope, rows []Row) (Result, err
 	var sample []string
 	err := tx.QueryRow(ctx, applyStatement,
 		scope.AccountID, scope.BranchID, scope.EpochID, scope.BatchID,
-		types, recordIDs, versions, deleted, data, hashes, known, scope.Now,
+		types, recordIDs, versions, deleted, data, hashes, known, scope.Now, alert,
 	).Scan(&applied, &changed, &sample, &written)
 	if err != nil {
 		return result, fmt.Errorf("no se pudieron guardar los registros: %w", err)

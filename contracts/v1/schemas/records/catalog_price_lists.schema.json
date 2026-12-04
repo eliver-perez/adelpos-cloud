@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/catalog_price_lists.schema.json",
   "title": "catalog_price_lists",
-  "description": "Listas de precios. Copia la tabla app.catalog_price_lists de AD-EL POS (migraciones 0003, 0007, 0015; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Listas de precios. Copia la tabla app.catalog_price_lists de AD-EL POS (migraciones 0003, 0007, 0015; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "active", "is_default", "updated_at", "revision"],
   "properties": {

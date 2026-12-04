@@ -3,7 +3,6 @@ package sim
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,16 +102,6 @@ func randomUUID(random io.Reader) (string, error) {
 	raw[6] = raw[6]&0x0f | 0x40
 	raw[8] = raw[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16]), nil
-}
-
-// newEpoch genera una época de datos nueva: 32 caracteres hexadecimales, como el md5 que
-// calcula AD-EL POS. Una base restaurada tiene siempre una época distinta.
-func newEpoch(random io.Reader) (string, error) {
-	var raw [16]byte
-	if _, err := io.ReadFull(random, raw[:]); err != nil {
-		return "", fmt.Errorf("no se pudieron generar números al azar: %w", err)
-	}
-	return hex.EncodeToString(raw[:]), nil
 }
 
 // resetSending olvida todo lo enviado: la carga inicial vuelve a empezar y las secuencias
@@ -439,7 +428,8 @@ func (session *Session) historySource(skip int64, yield func(record any) error) 
 	}
 	for _, recordType := range historyTypes() {
 		for _, row := range session.base.Rows(recordType) {
-			if err := emit(recordOf(row)); err != nil {
+			// En la carga inicial, los tipos que cambian viajan con versión 1.
+			if err := emit(recordOf(row, cloudcontract.StreamHistory)); err != nil {
 				return err
 			}
 		}
@@ -467,7 +457,7 @@ func (session *Session) historySource(skip int64, yield func(record any) error) 
 	// sale de la época, para que sea el mismo si la carga se interrumpe y continúa.
 	startedAt, _ := cloudcontract.ParseInstant(session.state.History.StartedAt)
 	generator := rand.New(rand.NewPCG(legacy.Seed, epochNumber(session.state.Epoch)))
-	id, data := checkpointRecord(generator, startedAt, legacyCheckpoint(legacy))
+	id, data := checkpointRecord(generator, startedAt, legacyCheckpoint(legacy, true))
 	return emit(map[string]any{"type": "ledger_checkpoint", "id": id, "version": 1, "deleted": false, "data": data})
 }
 
@@ -566,7 +556,8 @@ func (session *Session) prepareLive(batchSize int, compress bool) (int, error) {
 				cursor = entry.Position
 				continue
 			}
-			encoded, err := json.Marshal(recordOf(entry))
+			// En «live», la versión de un tipo que cambia es la posición del cambio más 1.
+			encoded, err := json.Marshal(recordOf(entry, cloudcontract.StreamLive))
 			if err != nil {
 				return prepared, fmt.Errorf("no se pudo escribir un registro: %w", err)
 			}

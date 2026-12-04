@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/ledger_checkpoint.schema.json",
   "title": "ledger_checkpoint",
-  "description": "Corte de control: renglones y sumas de las tablas principales del punto de venta, para comparar con la nube. Registro que arma el punto de venta; no copia una tabla. Solo se agrega: version siempre 1 y no admite deleted. id: un UUID propio del registro.",
+  "description": "Corte de control: renglones y sumas de las tablas principales del punto de venta, para comparar con la nube. Registro que arma el punto de venta; no copia una tabla. Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: un UUID propio del registro.",
   "type": "object",
   "required": ["taken_at", "tables"],
   "properties": {

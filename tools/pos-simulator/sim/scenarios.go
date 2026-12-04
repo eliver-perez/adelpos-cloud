@@ -34,7 +34,8 @@ func cashFor(due int64) int64 {
 //	1  salón, pago mixto: mitad en efectivo y mitad con tarjeta
 //	2  salón, tarjeta con propina del 10 %
 //	3  salón, descuento general del 10 % (uno de cada dos, autorizado por un supervisor)
-//	4  salón, una unidad cancelada antes de cobrar
+//	4  salón, una unidad cancelada antes de cobrar: se reduce la cantidad de una partida de
+//	   dos unidades o se cancela una partida de una
 //	5  salón, cuenta cancelada completa
 //	6  salón, cortesía: se cierra sin cobro
 //	7  salón, cuenta sobre una unión de dos mesas
@@ -89,11 +90,21 @@ func (simulation *Simulation) RunAccount(pace time.Duration) {
 	case 4:
 		account := simulation.openAccount(simulation.randomTable(), shift)
 		wait()
+		// El pedido de tres unidades trae una partida de dos (posiciones 0 y 1) y otra de una
+		// (posición 2).
 		simulation.order(account, 3)
 		wait()
-		// Una de cada dos se cancela antes de liberarse a cocina.
-		account.Units[1].Released = folio%20 != 4
-		simulation.cancelUnit(account, 1, "item.cancelled", "El cliente cambió de opinión.", account.WaiterID, account.DeviceID)
+		event := cancellation{
+			EventID: simulation.uuid(), Kind: "item.modified", Reason: "El cliente pidió una menos.",
+			Author: account.WaiterID, Device: account.DeviceID,
+		}
+		position := 1
+		if folio%20 == 4 {
+			// Una de cada dos: se cancela la partida de una unidad, antes de liberarla a cocina.
+			event.Kind, event.Reason, position = "item.cancelled", "El cliente cambió de opinión.", 2
+			account.Units[position].Released = false
+		}
+		simulation.cancelUnits(account, []int{position}, event)
 		simulation.saveAccount(account)
 		wait()
 		due := account.balance()
@@ -214,6 +225,10 @@ func (simulation *Simulation) RunDay(day time.Time, accounts int) {
 		if index == accounts/2 && number%3 == 0 {
 			simulation.cashOperation(first, "expense", 15000, "Compra urgente de limones")
 		}
+		// Uno de cada dos días, el cajero saca un corte parcial de caja a media tarde.
+		if index == accounts/2 && number%2 == 0 {
+			simulation.partialReport(first)
+		}
 	}
 
 	if closing := day.Add(23*time.Hour + 30*time.Minute); closing.After(simulation.now) {
@@ -274,6 +289,12 @@ func (simulation *Simulation) RunLive(now time.Time, accounts int, closeShift bo
 	for index := 0; index < accounts-leaveOpen; index++ {
 		simulation.step(pace/2, pace)
 		simulation.RunAccount(pace)
+		// A la mitad, la primera caja abierta saca un corte parcial de caja.
+		if index == (accounts-leaveOpen)/2 && accounts >= 4 {
+			if shift := simulation.shiftForFolio(0); shift != nil {
+				simulation.partialReport(shift)
+			}
+		}
 	}
 	if leaveOpen > 0 {
 		// Una mesa que sigue consumiendo.

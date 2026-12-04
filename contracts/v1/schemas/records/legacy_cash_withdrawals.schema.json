@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_cash_withdrawals.schema.json",
   "title": "legacy_cash_withdrawals",
-  "description": "Retiros de caja del sistema anterior. Copia la tabla app.legacy_cash_withdrawals de AD-EL POS (migraciones 0024; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <batch_id>:<legacy_id>.",
+  "description": "Retiros de caja del sistema anterior. Copia la tabla app.legacy_cash_withdrawals de AD-EL POS (migraciones 0024; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <batch_id>:<legacy_id>.",
   "type": "object",
   "required": ["batch_id", "legacy_id", "amount", "reason", "flags"],
   "properties": {

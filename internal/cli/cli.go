@@ -21,7 +21,7 @@ import (
 
 // Version es la versión del servicio. La versión del contrato con AD-EL POS va aparte:
 // está en contracts/v1.
-const Version = "1.0.0-rc.1"
+const Version = "1.0.0-rc.2"
 
 // Códigos de salida del programa.
 const (

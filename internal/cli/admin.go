@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	cloudcontract "adelpos.example/cloud-contract"
 
@@ -40,6 +41,7 @@ Consultas:
   adelcloud admin alertas           [--todas] [--atender <id>] [--limite 50]
   adelcloud admin cuarentena        --sucursal <id> [--limite 50]
   adelcloud admin registros         --sucursal <id> [--tipo <tipo>]
+                                                         Registros por tipo y lotes del historial anterior, con su estado.
 
 Las horas se muestran en la zona horaria de cada sucursal (la de su último «establishment»).
 Si la sucursal todavía no la envía, se muestran en UTC y se indica.
@@ -521,7 +523,8 @@ func quarantine(ctx context.Context, service *admin.Admin, out io.Writer, argume
 	return nil
 }
 
-// records cuenta los registros de una sucursal por tipo.
+// records cuenta los registros de una sucursal por tipo y muestra los lotes del historial del
+// sistema anterior con su estado.
 func records(ctx context.Context, service *admin.Admin, out io.Writer, arguments []string) error {
 	flags := newOptions("registros")
 	branchID := flags.set.String("sucursal", "", "identificador de la sucursal")
@@ -535,13 +538,13 @@ func records(ctx context.Context, service *admin.Admin, out io.Writer, arguments
 	if *recordType != "" && !cloudcontract.ValidRecordTypeName(*recordType) {
 		return &usageError{message: "La opción --tipo debe ser el nombre de un tipo de registro, por ejemplo payments."}
 	}
-	info, list, err := service.Records(ctx, *branchID, *recordType)
+	info, list, lots, err := service.Records(ctx, *branchID, *recordType)
 	if err != nil {
 		return err
 	}
 	local := zoneOf(info.Timezone)
 	fmt.Fprintf(out, "Registros de la sucursal %s (%s)\n", info.Name, info.AccountName)
-	if len(list) == 0 {
+	if len(list) == 0 && len(lots) == 0 {
 		if *recordType != "" {
 			fmt.Fprintf(out, "No hay registros del tipo %s.\n", *recordType)
 		} else {
@@ -550,7 +553,16 @@ func records(ctx context.Context, service *admin.Admin, out io.Writer, arguments
 		return nil
 	}
 	fmt.Fprintf(out, "Horas en: %s\n\n", local.describe())
+	if len(list) == 0 {
+		fmt.Fprintf(out, "No hay registros del tipo %s.\n", *recordType)
+	} else if err := writeRecordCounts(out, local, list); err != nil {
+		return err
+	}
+	return writeLegacyLots(out, local, lots)
+}
 
+// writeRecordCounts muestra la tabla de registros por tipo, con sus totales.
+func writeRecordCounts(out io.Writer, local zone, list []admin.RecordCount) error {
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', tabwriter.AlignRight)
 	fmt.Fprintln(table, "Tipo\tTotal\tBorrados\tYa no están en el POS\tÚltimo cambio\t")
 	var total, deleted, missing int64
@@ -579,4 +591,40 @@ func records(ctx context.Context, service *admin.Admin, out io.Writer, arguments
 	fmt.Fprintln(out, "\n«Ya no están en el POS»: registros que la nube tenía y que no llegaron después de")
 	fmt.Fprintln(out, "restaurar un respaldo en el punto de venta. Se conservan, marcados.")
 	return nil
+}
+
+// writeLegacyLots muestra los lotes del historial del sistema anterior que la nube conoce de
+// la sucursal, cada uno con su estado, desde cuándo lo tiene y cuántas filas guarda.
+func writeLegacyLots(out io.Writer, local zone, lots []admin.LegacyLot) error {
+	if len(lots) == 0 {
+		return nil
+	}
+	fmt.Fprintf(out, "\nHistorial del sistema anterior: %d lote(s)\n\n", len(lots))
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "Lote\tEstado\tDesde\tFilas")
+	for _, lot := range lots {
+		status, since := describeLegacyLot(lot)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", lot.ID, status, local.format(since), thousands(lot.Rows))
+	}
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "\nSolo las filas de los lotes vigentes cuentan en los reportes. Las de un lote reemplazado")
+	fmt.Fprintln(out, "se conservan. «En carga»: la carga inicial que trae el lote todavía no se cierra.")
+	return nil
+}
+
+// describeLegacyLot dice, para una persona, el estado de un lote del historial anterior y
+// desde cuándo lo tiene.
+func describeLegacyLot(lot admin.LegacyLot) (status string, since time.Time) {
+	switch {
+	case lot.ReplacedAt != nil && lot.ReplacedReason == alerts.LegacyNotInEpoch:
+		return "REEMPLAZADO: no llegó en la época nueva", *lot.ReplacedAt
+	case lot.ReplacedAt != nil:
+		return "REEMPLAZADO: lo indicó el punto de venta", *lot.ReplacedAt
+	case lot.CompletedAt != nil:
+		return "vigente", *lot.CompletedAt
+	default:
+		return "en carga", lot.FirstSeenAt
+	}
 }

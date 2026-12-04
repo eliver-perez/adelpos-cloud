@@ -6,7 +6,7 @@
   "$defs": {
     "Health": {
       "title": "Salud del servicio",
-      "description": "La respuesta de GET /api/health. Dice que el proceso está vivo; no dice nada de la base de datos.",
+      "description": "La respuesta de GET /api/health. Dice que el proceso está vivo y de qué entorno es la nube; no dice nada de la base de datos. El punto de venta la consulta antes de vincularse (contrato, sección 3.2).",
       "type": "object",
       "required": ["status", "environment"],
       "properties": {
@@ -15,7 +15,7 @@
           "const": "ok"
         },
         "environment": {
-          "description": "El entorno de la nube: el que entra en los mensajes firmados.",
+          "description": "El entorno de la nube: el que entra en los mensajes firmados. Si no es el de la licencia de la instalación, el punto de venta no intenta vincularse.",
           "type": "string",
           "enum": ["test", "production"]
         }
@@ -59,11 +59,11 @@
           "$ref": "#/$defs/uuid"
         },
         "branch_name": {
-          "description": "El nombre de la sucursal, para mostrarlo en Configuración › ADEL POS Cloud.",
+          "description": "El nombre de la sucursal, para mostrarlo en la pantalla «Reportes en línea».",
           "type": "string"
         },
         "account_name": {
-          "description": "El nombre de la cuenta, para mostrarlo en Configuración › ADEL POS Cloud.",
+          "description": "El nombre de la cuenta, para mostrarlo en la pantalla «Reportes en línea».",
           "type": "string"
         },
         "linked_at": {
@@ -220,7 +220,7 @@
           "additionalProperties": true
         },
         "legacy_batches_complete": {
-          "description": "Los lotes del historial del sistema anterior que la nube tiene completos, ordenados: el id de cada registro legacy_import_batches (contrato, sección 11.5). Es de la sucursal.",
+          "description": "Los lotes del historial del sistema anterior que la nube tiene completos y que no están reemplazados, ordenados: el id de cada registro legacy_import_batches (contrato, sección 11.5). Es de la sucursal.",
           "type": "array",
           "items": {
             "type": "string",

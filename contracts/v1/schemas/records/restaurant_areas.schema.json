@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/restaurant_areas.schema.json",
   "title": "restaurant_areas",
-  "description": "Áreas del salón. Copia la tabla app.restaurant_areas de AD-EL POS (migraciones 0004; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Áreas del salón. Copia la tabla app.restaurant_areas de AD-EL POS (migraciones 0004; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "description", "sort_order", "active", "revision", "updated_at"],
   "properties": {

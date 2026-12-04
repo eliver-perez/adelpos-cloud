@@ -20,8 +20,12 @@ const openAccountType = internalPrefix + "open_account"
 const openingFloat = 150000
 
 // Unit es una unidad (una pieza) de una cuenta. De ella sale un renglón del libro de ventas.
+// Las unidades de una misma partida comparten ItemID y VersionID.
 type Unit struct {
-	ID        string `json:"id"`
+	ID string `json:"id"`
+	// ItemID es la partida de la unidad. Una cuenta guardada por una versión anterior del
+	// simulador no lo trae.
+	ItemID    string `json:"item_id,omitempty"`
 	VersionID string `json:"version_id"`
 	OrderID   string `json:"order_id"`
 	// Product es una copia del producto al capturarlo: el libro guarda sus datos de ese momento.
@@ -79,6 +83,8 @@ type Account struct {
 	Origin       string `json:"origin"`
 	CustomerName string `json:"customer_name"`
 	Phone        string `json:"phone"`
+	// Notes son las notas que el personal escribió en la cuenta. Casi todas van vacías.
+	Notes string `json:"notes,omitempty"`
 	// Table es la mesa de una cuenta de salón. Con una unión de mesas, UnionID, UnionName y
 	// UnionTables describen la unión.
 	Table       *Table       `json:"table,omitempty"`
@@ -148,6 +154,12 @@ type Shift struct {
 	// Movements y Operations cuentan los movimientos y las operaciones de caja del turno.
 	Movements  int
 	Operations int
+	// OpenedAt es la hora en que abrió. Partials cuenta sus cortes parciales de caja,
+	// LastReportID es el último y CoveredTo la hora hasta donde cubrió.
+	OpenedAt     string
+	Partials     int
+	LastReportID string
+	CoveredTo    string
 	// row es el contenido vigente de su fila en cash_shifts.
 	row map[string]any
 }
@@ -191,12 +203,24 @@ func newSimulation(base *Base, world *World, rng *rand.Rand, now time.Time) *Sim
 		simulation.shifts[textOf(row.Data, "register_id")] = &Shift{
 			ID: row.ID, RegisterID: textOf(row.Data, "register_id"), CashierID: textOf(row.Data, "opened_by"),
 			DeviceID: textOf(row.Data, "opened_device_id"), Float: moneyOf(row.Data, "opening_float", 2), row: row.Data,
+			OpenedAt: textOf(row.Data, "opened_at"), CoveredTo: textOf(row.Data, "opened_at"),
 		}
 	}
 	if len(simulation.shifts) > 0 {
 		byShift := map[string]*Shift{}
 		for _, shift := range simulation.shifts {
 			byShift[shift.ID] = shift
+		}
+		// Los cortes parciales que el turno ya tenía: el siguiente continúa desde el último.
+		for _, row := range base.Rows("cash_shift_reports") {
+			shift := byShift[textOf(row.Data, "shift_id")]
+			if shift == nil || textOf(row.Data, "kind") != "partial" {
+				continue
+			}
+			if sequence := int(intOf(row.Data, "sequence")); sequence > shift.Partials {
+				shift.Partials = sequence
+				shift.LastReportID, shift.CoveredTo = row.ID, textOf(row.Data, "covered_to")
+			}
 		}
 		for _, row := range base.Rows("cash_movements") {
 			if shift := byShift[textOf(row.Data, "shift_id")]; shift != nil {
@@ -239,7 +263,7 @@ func (simulation *Simulation) uuid() string {
 func (simulation *Simulation) openShift(register Register, cashier User) *Shift {
 	shift := &Shift{
 		ID: simulation.uuid(), RegisterID: register.ID, CashierID: cashier.ID, DeviceID: register.DeviceID,
-		Float: openingFloat,
+		Float: openingFloat, OpenedAt: instant(simulation.now), CoveredTo: instant(simulation.now),
 	}
 	shift.row = map[string]any{
 		"id": shift.ID, "register_id": register.ID, "state": "open", "opening_float": cents(shift.Float),
@@ -295,8 +319,30 @@ func (simulation *Simulation) cashOperation(shift *Shift, kind string, amount in
 	simulation.base.Put("cash_operations", textOf(row, "id"), row)
 }
 
+// partialReport deja un corte parcial de caja del turno en cash_shift_reports: cubre desde el
+// corte parcial anterior (o desde que abrió el turno) hasta ahora. Es un corte de caja, no un
+// corte de control. De esa tabla no viaja «snapshot», el documento con los totales, así que el
+// simulador no lo arma.
+func (simulation *Simulation) partialReport(shift *Shift) {
+	id := simulation.uuid()
+	createdAt := instant(simulation.now)
+	var previous any
+	if shift.LastReportID != "" {
+		previous = shift.LastReportID
+	}
+	shift.Partials++
+	simulation.base.Put("cash_shift_reports", id, map[string]any{
+		"id": id, "shift_id": shift.ID, "kind": "partial", "sequence": shift.Partials,
+		"previous_report_id": previous, "covered_from": shift.CoveredTo, "covered_to": createdAt,
+		"created_by": shift.CashierID, "device_id": shift.DeviceID, "operation_id": simulation.uuid(),
+		"created_at": createdAt,
+	})
+	shift.LastReportID, shift.CoveredTo = id, createdAt
+}
+
 // closeShift cierra un turno con su arqueo. «difference» es lo contado menos lo esperado:
-// negativo es faltante y positivo es sobrante.
+// negativo es faltante y positivo es sobrante. Deja también el corte de caja definitivo del
+// turno, que cubre desde que abrió hasta que cerró.
 func (simulation *Simulation) closeShift(shift *Shift, difference int64) {
 	expected := shift.Float + shift.Cash
 	counted := expected + difference
@@ -309,8 +355,20 @@ func (simulation *Simulation) closeShift(shift *Shift, difference int64) {
 	}
 	closedAt := instant(simulation.now)
 	operationID := simulation.uuid()
+	finalReportID := simulation.uuid()
+	var previousReport any
+	if shift.LastReportID != "" {
+		previousReport = shift.LastReportID
+	}
+	// El corte definitivo siempre lleva la secuencia 1: los parciales numeran aparte.
+	simulation.base.Put("cash_shift_reports", finalReportID, map[string]any{
+		"id": finalReportID, "shift_id": shift.ID, "kind": "final", "sequence": 1,
+		"previous_report_id": previousReport, "covered_from": shift.OpenedAt, "covered_to": closedAt,
+		"created_by": shift.CashierID, "device_id": shift.DeviceID, "operation_id": operationID,
+		"created_at": closedAt,
+	})
 	simulation.base.Put("cash_shift_closures", shift.ID, map[string]any{
-		"shift_id": shift.ID, "count_id": simulation.uuid(), "final_report_id": simulation.uuid(),
+		"shift_id": shift.ID, "count_id": simulation.uuid(), "final_report_id": finalReportID,
 		"expected_mxn": cents(expected), "expected_usd": "0.00", "counted_mxn": cents(counted), "counted_usd": "0.00",
 		"difference_mxn": cents(difference), "difference_usd": "0.00", "usd_rate": nil, "difference_equivalent_mxn": nil,
 		"result_mxn": result, "result_usd": "even", "cashier_notes": notes, "closed_by": shift.CashierID,
@@ -363,6 +421,19 @@ var customers = []struct{ Name, Phone string }{
 // origins son los orígenes de un pedido para llevar.
 var origins = []string{"Mostrador", "Teléfono", "Ventanilla"}
 
+// accountNotes son las notas que el personal escribe en algunas cuentas. Es texto libre, y a
+// veces trae datos del cliente: el contrato lo envía tal cual (restaurant_accounts.notes).
+var accountNotes = []string{
+	"Sin cebolla en todo el pedido",
+	"Festejan un cumpleaños: llevar el postre con una vela",
+	"Cliente frecuente. Pide factura a nombre de Laura Gómez",
+	"Alergia a los mariscos",
+	"Pasa a recoger a las 3:30. Llamar al 55 5555 0144 cuando esté listo",
+}
+
+// notesEvery es cada cuántas cuentas una lleva notas.
+const notesEvery = 4
+
 // openAccount abre una cuenta. Sin mesas es un pedido para llevar; con una mesa, una cuenta
 // de salón; con varias, una cuenta sobre una unión de mesas.
 func (simulation *Simulation) openAccount(tables []Table, shift *Shift) *Account {
@@ -370,6 +441,11 @@ func (simulation *Simulation) openAccount(tables []Table, shift *Shift) *Account
 	account := &Account{
 		ID: simulation.uuid(), Folio: simulation.folio, Origin: "Mostrador",
 		CreatedAt: instant(simulation.now), Units: []Unit{}, Adjustments: []Adjustment{},
+	}
+	// Una de cada cuatro cuentas lleva notas. Salen del folio, no del generador, para que el
+	// resto de los datos inventados no dependa de ellas.
+	if account.Folio%notesEvery == 0 {
+		account.Notes = accountNotes[int(account.Folio/notesEvery)%len(accountNotes)]
 	}
 	waiter := simulation.world.Waiters[simulation.rng.IntN(len(simulation.world.Waiters))]
 	if len(tables) == 0 {
@@ -410,7 +486,7 @@ func (simulation *Simulation) writeAccount(account *Account, state string) {
 	simulation.base.Put("restaurant_accounts", account.ID, map[string]any{
 		"id": account.ID, "folio": account.Folio, "mode": account.Mode, "name": account.Name, "table_id": tableID,
 		"price_list_id": simulation.world.PriceListID, "customer_name": account.CustomerName, "phone": account.Phone,
-		"origin": account.Origin, "notes": "", "scheduled_at": nil, "schedule_kind": nil, "state": state,
+		"origin": account.Origin, "notes": account.Notes, "scheduled_at": nil, "schedule_kind": nil, "state": state,
 		"merged_into_id": nil, "opened_by": account.OpenedBy, "assigned_user_id": account.WaiterID,
 		"device_id": account.DeviceID, "created_at": account.CreatedAt, "updated_at": instant(simulation.now),
 		"revision": account.Revision, "closed_at": closedAt,
@@ -460,13 +536,22 @@ func openAccounts(base *Base) ([]*Account, error) {
 	return accounts, nil
 }
 
-// order agrega unidades a la cuenta: es confirmar un pedido, que las manda a cocina.
+// order agrega «count» unidades a la cuenta: es confirmar un pedido, que las manda a cocina.
+//
+// Las unidades se agrupan en partidas. En un pedido de tres unidades o más, la primera partida
+// es de dos unidades del mismo producto; todas las demás son de una. Cada partida deja su
+// versión 1 en restaurant_item_versions, con su cotización: el libro de ventas apunta a ella
+// con version_id.
 func (simulation *Simulation) order(account *Account, count int) {
 	orderID := simulation.uuid()
-	for index := 0; index < count; index++ {
+	for remaining := count; remaining > 0; {
+		quantity := 1
+		if count >= 3 && remaining == count {
+			quantity = 2
+		}
 		product := simulation.world.Products[simulation.rng.IntN(len(simulation.world.Products))]
 		unit := Unit{
-			ID: simulation.uuid(), VersionID: simulation.uuid(), OrderID: orderID, Product: product,
+			ItemID: simulation.uuid(), VersionID: simulation.uuid(), OrderID: orderID, Product: product,
 			Price: product.Price, Released: true,
 		}
 		unit.Product.Variants = nil
@@ -478,30 +563,107 @@ func (simulation *Simulation) order(account *Account, count int) {
 		if product.Code == "BEB-02" {
 			unit.Promotion = 500
 		}
-		account.Units = append(account.Units, unit)
+		simulation.base.Put("restaurant_item_versions", unit.VersionID, map[string]any{
+			"id": unit.VersionID, "item_id": unit.ItemID, "version": 1,
+			"quote_line": quoteLine(&unit, quantity), "created_at": instant(simulation.now),
+		})
+		for index := 0; index < quantity; index++ {
+			unit.ID = simulation.uuid()
+			account.Units = append(account.Units, unit)
+		}
+		remaining -= quantity
 	}
 	simulation.saveAccount(account)
 }
 
-// cancelUnit cancela una unidad y deja su registro «unit_cancellation»: lo que la nube
-// necesita para el reporte «Productos cancelados». eventKind dice de dónde viene la
-// cancelación: «item.cancelled» o «account.cancelled».
-func (simulation *Simulation) cancelUnit(account *Account, position int, eventKind string, reason string, author string, device string) {
-	unit := &account.Units[position]
-	unit.Cancelled = true
-	var variantID, variantName any
-	if unit.VariantID != "" {
-		variantID, variantName = unit.VariantID, unit.VariantName
+// quoteLine arma la cotización de una partida de «quantity» unidades iguales a «unit», como la
+// que AD-EL POS guarda en restaurant_item_versions.quote_line.
+//
+// La nube guarda ese JSON tal cual y no revisa qué trae. Las claves de aquí son las que
+// describe el modelo de datos (el nombre, la categoría, la variante, los importes y los
+// complementos elegidos); no pretenden ser una copia exacta de las de AD-EL POS. Los importes
+// coinciden con los renglones del libro de ventas de esas unidades.
+func quoteLine(unit *Unit, quantity int) map[string]any {
+	count := int64(quantity)
+	line := map[string]any{
+		"name": unit.Product.Name, "category_id": unit.Product.CategoryID, "quantity": quantity,
+		"unit_price": cents(unit.Price), "subtotal": cents(unit.Price * count),
+		"promotion": cents(unit.Promotion * count), "total": cents(unit.net() * count),
+		"groups": []any{}, "components": []any{},
 	}
-	simulation.base.Put("unit_cancellation", unit.ID, map[string]any{
-		"unit_id": unit.ID, "account_id": account.ID, "account_folio": account.Folio,
-		"product_id": unit.Product.ID, "product_name": unit.Product.Name, "product_code": unit.Product.Code,
-		"variant_id": variantID, "variant_name": variantName,
-		"category_id": unit.Product.CategoryID, "category_name": unit.Product.CategoryName,
-		"subtotal": cents(unit.Price), "discount": cents(unit.Promotion), "total": cents(unit.net()),
-		"cancelled_at": instant(simulation.now), "event_kind": eventKind, "reason": reason,
-		"author_id": author, "authorized_by": nil, "device_id": device, "released_to_kitchen": unit.Released,
-	})
+	if unit.VariantID != "" {
+		line["variant_id"] = unit.VariantID
+	}
+	// Los platos fuertes llevan un complemento elegido, sin costo: la salsa.
+	if unit.Product.CategoryName == "Platos fuertes" {
+		line["groups"] = []any{map[string]any{
+			"name":    "Salsa",
+			"options": []any{map[string]any{"name": "Salsa verde", "quantity": quantity, "price": "0.00"}},
+		}}
+	}
+	return line
+}
+
+// cancellation es el evento que cancela unidades de una cuenta: en AD-EL POS, un renglón de
+// restaurant_events. Todas las unidades canceladas en un mismo evento comparten su EventID.
+type cancellation struct {
+	EventID string
+	// Kind dice de dónde viene la cancelación: «item.cancelled» (se canceló la partida),
+	// «item.modified» (se redujo su cantidad) o «account.cancelled» (la cuenta completa).
+	Kind   string
+	Reason string
+	Author string
+	Device string
+}
+
+// cancelUnits cancela, en un mismo evento, las unidades de las posiciones dadas, y deja un
+// registro «unit_cancellation» por cada una: lo que la nube necesita para los reportes
+// «Productos cancelados» y «Modificaciones de cantidades».
+//
+// La cantidad anterior de cada partida se cuenta antes de cancelar nada, para que todas las
+// unidades del evento digan la misma. La mesa y la unión son las que la cuenta tiene en ese
+// momento.
+func (simulation *Simulation) cancelUnits(account *Account, positions []int, event cancellation) {
+	before := map[string]int{}
+	for position := range account.Units {
+		if unit := &account.Units[position]; !unit.Cancelled {
+			before[unit.ItemID]++
+		}
+	}
+	var tableID, tableName, unionID, unionName any
+	if account.Table != nil {
+		tableID, tableName = account.Table.ID, account.Table.Name
+	}
+	if account.UnionID != "" {
+		unionID, unionName = account.UnionID, account.UnionName
+	}
+	for _, position := range positions {
+		unit := &account.Units[position]
+		unit.Cancelled = true
+		var variantID, variantName any
+		if unit.VariantID != "" {
+			variantID, variantName = unit.VariantID, unit.VariantName
+		}
+		// Una unidad que viene de una versión anterior del simulador no conoce su partida:
+		// esos dos campos son opcionales y se quedan sin valor.
+		var itemID, quantityBefore any
+		if unit.ItemID != "" {
+			itemID, quantityBefore = unit.ItemID, before[unit.ItemID]
+		}
+		simulation.base.Put("unit_cancellation", unit.ID, map[string]any{
+			"unit_id": unit.ID, "account_id": account.ID, "account_folio": account.Folio,
+			"product_id": unit.Product.ID, "product_name": unit.Product.Name, "product_code": unit.Product.Code,
+			"variant_id": variantID, "variant_name": variantName,
+			"category_id": unit.Product.CategoryID, "category_name": unit.Product.CategoryName,
+			"subtotal": cents(unit.Price), "discount": cents(unit.Promotion), "total": cents(unit.net()),
+			"cancelled_at": instant(simulation.now), "event_kind": event.Kind, "reason": event.Reason,
+			"author_id": event.Author, "authorized_by": nil, "device_id": event.Device,
+			"released_to_kitchen": unit.Released,
+			"event_id":            event.EventID, "item_id": itemID, "version_id": unit.VersionID,
+			"quantity_before": quantityBefore,
+			"table_id":        tableID, "table_name": tableName, "table_union_id": unionID, "table_union_name": unionName,
+		})
+	}
 }
 
 // discount aplica un descuento por porcentaje. Con «units» es por partidas (solo a esas
@@ -669,14 +831,20 @@ func (simulation *Simulation) closeIfSettled(account *Account, shift *Shift, ope
 func (simulation *Simulation) cancelAccount(account *Account, shift *Shift, reason Reason) {
 	var units int
 	var amount int64
+	var active []int
 	for position := range account.Units {
 		if account.Units[position].Cancelled {
 			continue
 		}
 		units++
 		amount += account.Units[position].net()
-		simulation.cancelUnit(account, position, "account.cancelled", reason.Name, shift.CashierID, shift.DeviceID)
+		active = append(active, position)
 	}
+	// Un solo evento cancela todas las unidades activas de la cuenta.
+	simulation.cancelUnits(account, active, cancellation{
+		EventID: simulation.uuid(), Kind: "account.cancelled", Reason: reason.Name,
+		Author: shift.CashierID, Device: shift.DeviceID,
+	})
 	var unionID, unionName any
 	if account.UnionID != "" {
 		unionID, unionName = account.UnionID, account.UnionName

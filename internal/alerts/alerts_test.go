@@ -9,8 +9,8 @@ import (
 func TestDescribe(t *testing.T) {
 	types := []string{
 		TypeLinkCreated, TypeReplacedInstallationActive, TypeClockSkew, TypeSequenceConflict, TypeBatchIDConflict,
-		TypeEpochSuperseded, TypeDataRestored, TypeRecordsMissingAfterRestore, TypeControlMismatch,
-		TypeRecordChangedSameVersion, TypeRecordQuarantined,
+		TypeEpochSuperseded, TypeDataRestored, TypeRecordsMissingAfterRestore, TypeLegacyBatchReplaced,
+		TypeControlMismatch, TypeRecordChangedSameVersion, TypeRecordQuarantined,
 	}
 	seen := map[string]bool{}
 	for _, alertType := range types {

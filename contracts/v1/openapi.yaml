@@ -14,10 +14,10 @@ openapi: 3.1.0
 
 info:
   title: ADEL POS Cloud. Contrato v1 con AD-EL POS
-  version: 1.0.0-rc.1
+  version: 1.0.0-rc.2
   summary: Lo que AD-EL POS envía a ADEL POS Cloud y lo que la nube responde.
   description: |
-    API del contrato v1, **versión 1.0, candidata 1** (`1.0.0-rc.1`).
+    API del contrato v1, **versión 1.0, candidata 2** (`1.0.0-rc.2`).
 
     El contrato completo es `CONTRATO_NUBE_ADEL_POS.md`, en esta misma carpeta. Este archivo describe las rutas,
     los encabezados, los cuerpos, las respuestas y los errores. El contrato explica además cómo se arman los
@@ -83,7 +83,7 @@ servers:
 
 tags:
   - name: Servicio
-    description: Vigilancia del servicio. El punto de venta no la necesita.
+    description: Vigilancia del servicio y entorno de la nube. El punto de venta la consulta antes de vincularse.
   - name: Vinculación
     description: Pedir un desafío y vincular una instalación con su sucursal. Sin encabezados de firma.
   - name: Peticiones firmadas
@@ -98,10 +98,11 @@ paths:
       tags:
         - Servicio
       operationId: getHealth
-      summary: Saber si el servicio está vivo
+      summary: Saber si el servicio está vivo y cuál es su entorno
       description: |
         Responde que el proceso está vivo y en qué entorno trabaja. No toca la base de datos ni dice nada de
-        ella. Sirve para vigilar el servicio; el punto de venta no la necesita.
+        ella. Sirve para vigilar el servicio, y el punto de venta la consulta **antes de vincularse**: si el
+        `environment` no es el de su licencia, no intenta vincularse (contrato, sección 3.2).
       responses:
         '200':
           description: El servicio está vivo.
@@ -830,7 +831,7 @@ components:
         sequence: 42
         created_at: "2026-12-01T19:31:00.000000Z"
         app_version: "0.19.0"
-        pos_schema_version: 31
+        pos_schema_version: 32
         history: null
         records:
           - type: "roles"

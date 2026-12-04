@@ -81,8 +81,8 @@ func TestOneSchemaPerRecordType(t *testing.T) {
 	if !reflect.DeepEqual(found, want) {
 		t.Fatalf("esquemas en schemas/records: %v\ntipos del contrato: %v", found, want)
 	}
-	if len(want) != 53 {
-		t.Errorf("tipos del contrato: %d, esperados: 53", len(want))
+	if len(want) != 55 {
+		t.Errorf("tipos del contrato: %d, esperados: 55", len(want))
 	}
 }
 

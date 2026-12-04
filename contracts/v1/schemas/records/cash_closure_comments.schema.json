@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/cash_closure_comments.schema.json",
   "title": "cash_closure_comments",
-  "description": "Comentarios de los cierres de turno. Copia la tabla app.cash_closure_comments de AD-EL POS (migraciones 0008; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "Comentarios de los cierres de turno. Copia la tabla app.cash_closure_comments de AD-EL POS (migraciones 0008; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "shift_id", "author_id", "device_id", "comment", "operation_id", "created_at"],
   "properties": {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/takeaway_deliveries.schema.json",
   "title": "takeaway_deliveries",
-  "description": "Entregas de pedidos para llevar. Copia la tabla app.takeaway_deliveries de AD-EL POS (migraciones 0006; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <account_id>.",
+  "description": "Entregas de pedidos para llevar. Copia la tabla app.takeaway_deliveries de AD-EL POS (migraciones 0006; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <account_id>.",
   "type": "object",
   "required": ["account_id", "actor_id", "device_id", "operation_id", "delivered_at"],
   "properties": {

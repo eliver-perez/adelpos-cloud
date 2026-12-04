@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/payments.schema.json",
   "title": "payments",
-  "description": "Cobros, con su referencia y los campos de dólares. Copia la tabla app.payments de AD-EL POS (migraciones 0006, 0007; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "Cobros, con su referencia y los campos de dólares. Copia la tabla app.payments de AD-EL POS (migraciones 0006, 0007; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "account_id", "shift_id", "register_id", "method_id", "method_name", "is_cash", "kind", "amount", "tip", "change_given", "reference", "actor_id", "device_id", "operation_id", "created_at"],
   "properties": {

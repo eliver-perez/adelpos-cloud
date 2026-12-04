@@ -133,28 +133,36 @@ func TestGeneratedRecordsFollowTheContract(t *testing.T) {
 	current.ok("operar", "--carpeta", folder, "--cuentas", "12", "--cerrar-turno")
 	session := current.session(folder)
 
-	// Un corte de control, como el que arma «corte-control».
-	tables := append(operationCheckpoint(session.base), legacyCheckpoint(session.state.Legacy)...)
-	id, data := checkpointRecord(session.rng(), session.now(), tables)
-	session.base.Put("ledger_checkpoint", id, data)
+	// Un corte de control, como el que arma «corte-control», y el que cierra la carga inicial.
+	if id, tables := session.queueCheckpoint(); session.base.Get("ledger_checkpoint", id) == nil || tables != 6 {
+		t.Fatalf("el corte de control debía quedar en el diario con sus 6 tablas y trae %d", tables)
+	}
+	closing, data := checkpointRecord(session.rng(), session.now(), legacyCheckpoint(session.state.Legacy, true))
+	session.base.Put("ledger_checkpoint", closing, data)
 
 	seen := map[string]int{}
 	for _, entry := range session.base.entries {
 		if isInternal(entry.Type) {
 			continue
 		}
-		// El registro se revisa como viaja: después de pasar por JSON.
-		encoded, err := json.Marshal(recordOf(entry))
-		if err != nil {
-			t.Fatal(err)
+		// El registro se revisa como viaja en cada flujo: después de pasar por JSON. Un
+		// registro borrado no viaja en la carga inicial.
+		for _, stream := range []string{cloudcontract.StreamHistory, cloudcontract.StreamLive} {
+			if entry.Deleted && stream == cloudcontract.StreamHistory {
+				continue
+			}
+			encoded, err := json.Marshal(recordOf(entry, stream))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record map[string]any
+			decoder := json.NewDecoder(bytes.NewReader(encoded))
+			decoder.UseNumber()
+			if err := decoder.Decode(&record); err != nil {
+				t.Fatal(err)
+			}
+			checkRecord(t, record)
 		}
-		var record map[string]any
-		decoder := json.NewDecoder(bytes.NewReader(encoded))
-		decoder.UseNumber()
-		if err := decoder.Decode(&record); err != nil {
-			t.Fatal(err)
-		}
-		checkRecord(t, record)
 		seen[entry.Type]++
 	}
 	legacy := session.state.Legacy
@@ -390,8 +398,8 @@ func TestOperationCoversTheCasesOfTheStage(t *testing.T) {
 	for _, row := range base.Rows("unit_cancellation") {
 		events[textOf(row.Data, "event_kind")]++
 	}
-	if events["item.cancelled"] == 0 || events["account.cancelled"] == 0 {
-		t.Errorf("faltan unidades canceladas de los dos tipos: %v", events)
+	if events["item.cancelled"] == 0 || events["item.modified"] == 0 || events["account.cancelled"] == 0 {
+		t.Errorf("faltan unidades canceladas de los tres caminos: %v", events)
 	}
 
 	var unions int
@@ -482,6 +490,236 @@ func TestOperationCoversTheCasesOfTheStage(t *testing.T) {
 	}
 	if len(accounts) != 2 || consuming != 1 || paidNotDelivered != 1 {
 		t.Errorf("la foto debía traer una mesa con saldo y un pedido pagado sin entregar: %d cuentas", len(accounts))
+	}
+}
+
+// TestItemVersionsMatchTheSales comprueba el tipo restaurant_item_versions: cada renglón de una
+// unidad del libro de ventas apunta a una versión que existe, y la cotización de esa versión
+// (quote_line) dice el mismo producto y los mismos importes que sus renglones.
+func TestItemVersionsMatchTheSales(t *testing.T) {
+	current, folder := newRestaurant(t)
+	base := current.session(folder).base
+
+	type sold struct {
+		units int64
+		gross int64
+		net   int64
+		name  string
+	}
+	byVersion := map[string]*sold{}
+	for _, row := range base.Rows("sales_recognitions") {
+		if textOf(row.Data, "source_kind") != "unit" {
+			continue
+		}
+		version := textOf(row.Data, "version_id")
+		if byVersion[version] == nil {
+			byVersion[version] = &sold{name: textOf(row.Data, "product_name")}
+		}
+		byVersion[version].units++
+		byVersion[version].gross += amount(row, "gross")
+		byVersion[version].net += amount(row, "gross") - amount(row, "promotion")
+	}
+	if len(byVersion) == 0 {
+		t.Fatal("el libro de ventas no trae renglones de unidades")
+	}
+
+	cancelled := map[string]int64{}
+	for _, row := range base.Rows("unit_cancellation") {
+		cancelled[textOf(row.Data, "version_id")]++
+	}
+
+	var pairs, withComplements int
+	items := map[string]bool{}
+	for _, row := range base.Rows("restaurant_item_versions") {
+		if intOf(row.Data, "version") != 1 {
+			t.Fatalf("versión %s: el simulador solo genera la versión 1 de cada partida", row.ID)
+		}
+		item := textOf(row.Data, "item_id")
+		if items[item] {
+			t.Fatalf("la partida %s tiene dos versiones 1", item)
+		}
+		items[item] = true
+		quote, isObject := row.Data["quote_line"].(map[string]any)
+		if !isObject {
+			t.Fatalf("versión %s: quote_line no es un objeto", row.ID)
+		}
+		quantity := intOf(quote, "quantity")
+		if quantity == 2 {
+			pairs++
+		}
+		if groups, _ := quote["groups"].([]any); len(groups) > 0 {
+			withComplements++
+		}
+		if moneyOf(quote, "subtotal", 2)-moneyOf(quote, "promotion", 2) != moneyOf(quote, "total", 2) {
+			t.Fatalf("versión %s: subtotal − promoción no da el total", row.ID)
+		}
+		ledger := byVersion[row.ID]
+		if ledger == nil {
+			// Una partida de una cuenta abierta, cancelada o con todas sus unidades canceladas.
+			continue
+		}
+		if ledger.name != textOf(quote, "name") {
+			t.Fatalf("versión %s: la cotización dice «%s» y el libro «%s»", row.ID, textOf(quote, "name"), ledger.name)
+		}
+		if ledger.units+cancelled[row.ID] != quantity {
+			t.Fatalf("versión %s: %d unidades vendidas y %d canceladas, pero la cotización dice %d",
+				row.ID, ledger.units, cancelled[row.ID], quantity)
+		}
+		if cancelled[row.ID] == 0 {
+			if ledger.gross != moneyOf(quote, "subtotal", 2) || ledger.net != moneyOf(quote, "total", 2) {
+				t.Fatalf("versión %s: los importes del libro no son los de la cotización", row.ID)
+			}
+		}
+		delete(byVersion, row.ID)
+	}
+	for version := range byVersion {
+		t.Errorf("el libro apunta a la versión %s, que no está en restaurant_item_versions", version)
+	}
+	if pairs == 0 || withComplements == 0 {
+		t.Errorf("se esperaban partidas de dos unidades (%d) y con complementos (%d)", pairs, withComplements)
+	}
+}
+
+// TestCancellationsCarryTheFieldsForQuantityChanges comprueba los campos que «Modificaciones de
+// cantidades» necesita de cada unit_cancellation: el evento que agrupa, la partida y su
+// versión, la cantidad anterior y la mesa del momento.
+func TestCancellationsCarryTheFieldsForQuantityChanges(t *testing.T) {
+	current, folder := newRestaurant(t)
+	base := current.session(folder).base
+
+	type event struct {
+		kind    string
+		account string
+		units   int
+	}
+	events := map[string]*event{}
+	var reduced int
+	for _, row := range base.Rows("unit_cancellation") {
+		for _, column := range []string{"event_id", "item_id", "version_id", "quantity_before"} {
+			if row.Data[column] == nil {
+				t.Fatalf("unidad cancelada %s: falta «%s»", row.ID, column)
+			}
+		}
+		if base.Get("restaurant_item_versions", textOf(row.Data, "version_id")) == nil {
+			t.Fatalf("unidad cancelada %s: su versión no está en restaurant_item_versions", row.ID)
+		}
+		before := intOf(row.Data, "quantity_before")
+		if before < 1 || before > 2 {
+			t.Fatalf("unidad cancelada %s: cantidad anterior %d", row.ID, before)
+		}
+		kind := textOf(row.Data, "event_kind")
+		if kind == "item.modified" {
+			// Reducir la cantidad solo tiene sentido en una partida de más de una unidad.
+			if before != 2 {
+				t.Fatalf("unidad cancelada %s: se redujo una partida que tenía %d unidades", row.ID, before)
+			}
+			reduced++
+		}
+		// Todas las cuentas canceladas del simulador son de salón: traen su mesa.
+		account := base.Get("restaurant_accounts", textOf(row.Data, "account_id"))
+		if account == nil {
+			t.Fatalf("unidad cancelada %s: no existe su cuenta", row.ID)
+		}
+		if account.Data["table_id"] != row.Data["table_id"] || row.Data["table_name"] == nil {
+			t.Fatalf("unidad cancelada %s: la mesa no es la de su cuenta", row.ID)
+		}
+		id := textOf(row.Data, "event_id")
+		if events[id] == nil {
+			events[id] = &event{kind: kind, account: textOf(row.Data, "account_id")}
+		}
+		if events[id].kind != kind || events[id].account != textOf(row.Data, "account_id") {
+			t.Fatalf("el evento %s mezcla cancelaciones de distinto origen o de distinta cuenta", id)
+		}
+		events[id].units++
+	}
+	if reduced == 0 {
+		t.Error("ninguna cancelación redujo la cantidad de una partida")
+	}
+	// Cancelar una cuenta es un solo evento con todas sus unidades.
+	perAccount := map[string]int{}
+	var grouped int
+	for _, current := range events {
+		if current.kind != "account.cancelled" {
+			continue
+		}
+		perAccount[current.account]++
+		if current.units > 1 {
+			grouped++
+		}
+	}
+	for account, count := range perAccount {
+		if count != 1 {
+			t.Errorf("la cuenta cancelada %s tiene %d eventos de cancelación", account, count)
+		}
+	}
+	if grouped == 0 {
+		t.Error("ningún evento agrupó varias unidades canceladas")
+	}
+}
+
+// TestCashShiftReports comprueba el tipo cash_shift_reports: cada turno cerrado tiene su corte
+// de caja definitivo, que es el que cita su arqueo, y los cortes parciales de un turno se
+// encadenan sin huecos desde que abrió.
+func TestCashShiftReports(t *testing.T) {
+	current, folder := newRestaurant(t)
+	current.clock = current.clock.Add(40 * time.Minute)
+	current.ok("operar", "--carpeta", folder, "--cuentas", "12", "--cerrar-turno")
+	base := current.session(folder).base
+
+	partials := map[string][]*Entry{}
+	finals := map[string]*Entry{}
+	for _, row := range base.Rows("cash_shift_reports") {
+		shift := textOf(row.Data, "shift_id")
+		if textOf(row.Data, "covered_to") < textOf(row.Data, "covered_from") {
+			t.Fatalf("corte de caja %s: termina antes de empezar", row.ID)
+		}
+		switch textOf(row.Data, "kind") {
+		case "final":
+			if finals[shift] != nil || intOf(row.Data, "sequence") != 1 {
+				t.Fatalf("corte de caja %s: un turno tiene un solo corte definitivo, con secuencia 1", row.ID)
+			}
+			finals[shift] = row
+		case "partial":
+			partials[shift] = append(partials[shift], row)
+		default:
+			t.Fatalf("corte de caja %s: clase «%s»", row.ID, textOf(row.Data, "kind"))
+		}
+	}
+	if len(partials) == 0 {
+		t.Fatal("ningún turno tiene cortes parciales de caja")
+	}
+
+	for _, closure := range base.Rows("cash_shift_closures") {
+		final := finals[closure.ID]
+		if final == nil || final.ID != textOf(closure.Data, "final_report_id") {
+			t.Fatalf("turno %s: su arqueo no cita su corte de caja definitivo", closure.ID)
+		}
+		shift := base.Get("cash_shifts", closure.ID)
+		if textOf(final.Data, "covered_from") != textOf(shift.Data, "opened_at") ||
+			textOf(final.Data, "covered_to") != textOf(shift.Data, "closed_at") {
+			t.Fatalf("turno %s: el corte definitivo no cubre el turno completo", closure.ID)
+		}
+	}
+	for shiftID, reports := range partials {
+		shift := base.Get("cash_shifts", shiftID)
+		if shift == nil {
+			t.Fatalf("hay cortes parciales de un turno que no existe: %s", shiftID)
+		}
+		bySequence := map[int64]*Entry{}
+		for _, report := range reports {
+			bySequence[intOf(report.Data, "sequence")] = report
+		}
+		from, previous := textOf(shift.Data, "opened_at"), any(nil)
+		for sequence := int64(1); sequence <= int64(len(reports)); sequence++ {
+			report := bySequence[sequence]
+			if report == nil {
+				t.Fatalf("turno %s: falta el corte parcial %d", shiftID, sequence)
+			}
+			if textOf(report.Data, "covered_from") != from || report.Data["previous_report_id"] != previous {
+				t.Fatalf("turno %s: el corte parcial %d no continúa del anterior", shiftID, sequence)
+			}
+			from, previous = textOf(report.Data, "covered_to"), report.ID
+		}
 	}
 }
 
@@ -666,8 +904,8 @@ func TestJournalSurvivesSaving(t *testing.T) {
 		t.Fatalf("se guardaron %d líneas y se leyeron %d", len(fresh.entries), len(loaded.entries))
 	}
 	for index, entry := range fresh.entries {
-		before, _ := json.Marshal(recordOf(entry))
-		after, _ := json.Marshal(recordOf(loaded.entries[index]))
+		before, _ := json.Marshal(recordOf(entry, cloudcontract.StreamLive))
+		after, _ := json.Marshal(recordOf(loaded.entries[index], cloudcontract.StreamLive))
 		if !bytes.Equal(before, after) {
 			t.Fatalf("la línea %d cambió al guardarse:\n%s\n%s", entry.Position, before, after)
 		}
@@ -741,7 +979,7 @@ func TestLiveBatchesAreValid(t *testing.T) {
 			continue
 		}
 		for _, row := range session.base.Rows(recordType) {
-			if latest[key(recordType, row.ID)] != versionOf(row) {
+			if latest[key(recordType, row.ID)] != versionOf(row, cloudcontract.StreamLive) {
 				t.Fatalf("del registro %s/%s no viajó su último estado", recordType, row.ID)
 			}
 		}
@@ -1138,6 +1376,8 @@ func TestCommandLine(t *testing.T) {
 		{[]string{"vincular", "--carpeta", folder, "--clave", "CLD-X"}, ExitUsage, "le falta la opción --url"},
 		{[]string{"vincular", "--carpeta", folder, "--url", "cloud.sicrat.com", "--clave", "CLD-X"}, ExitUsage, "--url debe ser"},
 		{[]string{"reloj", "--carpeta", folder, "--desfase", "dos días"}, ExitUsage, "--desfase es una duración"},
+		{[]string{"epoca-nueva", "--carpeta", folder, "--por-lote", "0"}, ExitUsage, "--por-lote va de 1 a 5000"},
+		{[]string{"legacy-importar", "--carpeta", folder, "--legacy-ventas", "0"}, ExitUsage, "--legacy-ventas empieza en 1"},
 	} {
 		stdout, stderr, code := current.run(item.arguments...)
 		if code != item.code || !strings.Contains(stdout+stderr, item.text) {
@@ -1151,6 +1391,12 @@ func TestCommandLine(t *testing.T) {
 		_, stderr, code := current.run(name, "--carpeta", folder)
 		if code != ExitFailure || !(strings.Contains(stderr, "vincular") || strings.Contains(stderr, "licencia")) {
 			t.Errorf("«%s» sin vinculación debía fallar con una explicación: %d %s", name, code, stderr)
+		}
+	}
+	// Sin base no hay época que cambiar ni instalación en la que importar el historial.
+	for _, name := range []string{"epoca-nueva", "legacy-importar"} {
+		if _, stderr, code := current.run(name, "--carpeta", folder); code != ExitFailure || !strings.Contains(stderr, "no tiene base") {
+			t.Errorf("«%s» sin base debía fallar con una explicación: %d %s", name, code, stderr)
 		}
 	}
 	// El estado y el reloj sí funcionan sin nube.

@@ -1,5 +1,5 @@
 {
-  "source": "docs/referencia/MODELO_DATOS_PARA_NUBE.md, anexo A (esquema 31 de AD-EL POS)",
+  "source": "docs/referencia/MODELO_DATOS_PARA_NUBE.md, anexo A (extraído del esquema 31 de AD-EL POS; las tablas del contrato no cambian en el esquema 32)",
   "note": "Lista extraída del anexo A por tools/contract-schemas. Sirve para probar que cada esquema de records/ coincide con su tabla.",
   "tables": [
     {
@@ -2505,6 +2505,128 @@
         {
           "name": "comment",
           "type": "text",
+          "not_null": true
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "not_null": true
+        }
+      ]
+    },
+    {
+      "table": "restaurant_item_versions",
+      "primary_key": ["id"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "item_id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "order_id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "not_null": true
+        },
+        {
+          "name": "request",
+          "type": "jsonb",
+          "not_null": true
+        },
+        {
+          "name": "quote_line",
+          "type": "jsonb",
+          "not_null": true
+        },
+        {
+          "name": "author_id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "not_null": true
+        },
+        {
+          "name": "tax_rate",
+          "type": "integer",
+          "not_null": true
+        }
+      ]
+    },
+    {
+      "table": "cash_shift_reports",
+      "primary_key": ["id"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "not_null": true
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "not_null": true
+        },
+        {
+          "name": "previous_report_id",
+          "type": "uuid",
+          "not_null": false
+        },
+        {
+          "name": "covered_from",
+          "type": "timestamp with time zone",
+          "not_null": true
+        },
+        {
+          "name": "covered_to",
+          "type": "timestamp with time zone",
+          "not_null": true
+        },
+        {
+          "name": "snapshot",
+          "type": "jsonb",
+          "not_null": true
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "not_null": true
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
           "not_null": true
         },
         {

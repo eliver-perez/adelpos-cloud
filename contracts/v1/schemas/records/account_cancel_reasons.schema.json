@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/account_cancel_reasons.schema.json",
   "title": "account_cancel_reasons",
-  "description": "Motivos de cancelación de cuentas. Copia la tabla app.account_cancel_reasons de AD-EL POS (migraciones 0021; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Motivos de cancelación de cuentas. Copia la tabla app.account_cancel_reasons de AD-EL POS (migraciones 0021; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "requires_description", "prepared_is_waste", "active", "sort_order", "revision", "created_at", "updated_at"],
   "properties": {

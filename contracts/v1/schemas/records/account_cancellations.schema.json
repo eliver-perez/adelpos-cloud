@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/account_cancellations.schema.json",
   "title": "account_cancellations",
-  "description": "Cancelaciones de cuentas completas. Copia la tabla app.account_cancellations de AD-EL POS (migraciones 0021, 0031; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <account_id>.",
+  "description": "Cancelaciones de cuentas completas. Copia la tabla app.account_cancellations de AD-EL POS (migraciones 0021, 0031; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <account_id>.",
   "type": "object",
   "required": ["account_id", "operation_id", "reason_id", "reason_name", "prepared_is_waste", "cancelled_by", "device_id", "cancelled_units", "cancelled_amount", "created_at"],
   "properties": {

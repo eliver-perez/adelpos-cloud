@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/cash_shift_closures.schema.json",
   "title": "cash_shift_closures",
-  "description": "Cierres de turno, con lo contado y su diferencia. Copia la tabla app.cash_shift_closures de AD-EL POS (migraciones 0008; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <shift_id>.",
+  "description": "Cierres de turno, con lo contado y su diferencia. Copia la tabla app.cash_shift_closures de AD-EL POS (migraciones 0008; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <shift_id>.",
   "type": "object",
   "required": ["shift_id", "count_id", "final_report_id", "expected_mxn", "expected_usd", "counted_mxn", "counted_usd", "difference_mxn", "difference_usd", "result_mxn", "result_usd", "cashier_notes", "closed_by", "device_id", "operation_id", "closed_at"],
   "properties": {

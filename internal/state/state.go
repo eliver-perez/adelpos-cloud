@@ -197,8 +197,8 @@ func CloudOf(ctx context.Context, tx pgx.Tx, trust Trust, link *Link, now time.T
 }
 
 // DataOf arma el objeto «data»: la época vigente, las secuencias de sus dos flujos, el avance
-// de la carga inicial, los lotes del historial anterior ya completos y los contadores de
-// cuarentena y de registros que ya no están en el punto de venta.
+// de la carga inicial, los lotes del historial anterior completos y no reemplazados, y los
+// contadores de cuarentena y de registros que ya no están en el punto de venta.
 //
 // Es una sola consulta. Las dos cuentas usan índices parciales, así que no recorren los
 // registros de la sucursal.
@@ -214,7 +214,9 @@ func DataOf(ctx context.Context, tx pgx.Tx, link *Link) (wire.Data, error) {
 		       history.last_batch_at,
 		       (SELECT coalesce(array_agg(lb.legacy_batch_id::text ORDER BY lb.legacy_batch_id::text), '{}')
 		          FROM ingest.legacy_batches lb
-		         WHERE lb.branch_id = $1),
+		         WHERE lb.branch_id = $1
+		           AND lb.completed_at IS NOT NULL
+		           AND lb.replaced_at IS NULL),
 		       (SELECT count(*) FROM facts.quarantine q WHERE q.branch_id = $1 AND q.resolved_at IS NULL),
 		       (SELECT count(*) FROM facts.records r WHERE r.branch_id = $1 AND r.missing_in_pos)
 		FROM (SELECT 1) AS one

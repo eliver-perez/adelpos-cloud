@@ -148,17 +148,17 @@ var errorCodes = []ErrorCode{
 	{
 		Code: CodeLinkCodeInvalid, Status: 422, Retryable: false,
 		Message: "La clave de conexión no es válida o ya venció. Pide una nueva.",
-		Action:  "Muestra el motivo en Configuración › ADEL POS Cloud.",
+		Action:  "Muestra el motivo en la pantalla «Reportes en línea».",
 	},
 	{
 		Code: CodeLicenseInvalid, Status: 422, Retryable: false,
 		Message: "ADEL POS Cloud no pudo comprobar la licencia de esta computadora. Actualiza tu licencia e intenta de nuevo.",
-		Action:  "Muestra el motivo en Configuración › ADEL POS Cloud.",
+		Action:  "Muestra el motivo en la pantalla «Reportes en línea».",
 	},
 	{
 		Code: CodeLicenseNotAssigned, Status: 422, Retryable: false,
 		Message: "La licencia de esta computadora no corresponde a la sucursal de esta clave de conexión.",
-		Action:  "Muestra el motivo en Configuración › ADEL POS Cloud.",
+		Action:  "Muestra el motivo en la pantalla «Reportes en línea».",
 	},
 	{
 		Code: CodeRateLimited, Status: 429, Retryable: true,

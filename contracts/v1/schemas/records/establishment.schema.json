@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/establishment.schema.json",
   "title": "establishment",
-  "description": "Datos del restaurante. Su zona horaria es la que se usa para mostrar toda hora y para calcular el día comercial. Copia la tabla app.establishment de AD-EL POS (migraciones 0002; esquema 31). Cambia: version crece con cada cambio. id: siempre «establishment».",
+  "description": "Datos del restaurante. Su zona horaria es la que se usa para mostrar toda hora y para calcular el día comercial. Copia la tabla app.establishment de AD-EL POS (migraciones 0002; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: siempre «establishment».",
   "type": "object",
   "required": ["name", "timezone", "currency", "phone", "email", "address", "updated_at"],
   "properties": {

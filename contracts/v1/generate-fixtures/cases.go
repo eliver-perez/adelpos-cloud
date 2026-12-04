@@ -12,8 +12,9 @@ import (
 
 // Épocas fijas de los vectores. Tienen la forma de la época de AD-EL POS: un MD5 en hexadecimal.
 const (
-	epochOne = "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
-	epochTwo = "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d"
+	epochOne   = "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
+	epochTwo   = "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d"
+	epochThree = "c41d8e5a7b2f4093a6d1e8f7b0c9a2d4"
 )
 
 // batchBody arma el sobre de un lote. El batch_id sale de la etiqueta.
@@ -114,6 +115,7 @@ func decimalCases() []any {
 		{"point_without_integer", `".5"`, 18, 2, false, "Debe haber parte entera."},
 		{"json_number", `12.5`, 18, 2, false, "Un número JSON en lugar de texto: nunca punto flotante."},
 		{"json_integer", `12`, 18, 2, false, "Un entero JSON tampoco: los decimales siempre van como texto."},
+		{"json_number_from_to_jsonb", `12.50`, 18, 2, false, "Lo que escriben to_jsonb y row_to_json de PostgreSQL con una columna numeric: el número JSON 12.50. Debe ir como el texto \"12.50\"."},
 		{"too_many_decimals", `"0.001"`, 18, 2, false, "Más decimales que la columna."},
 		{"too_many_decimals_for_four", `"0.00001"`, 19, 4, false, "Más decimales que una columna de 4."},
 		{"too_many_integer_digits", `"12345678901234567.00"`, 18, 2, false, "Más de 16 dígitos enteros en numeric(18,2)."},
@@ -385,6 +387,30 @@ func recordCases() []any {
 	add("valid_instant_nine_decimals", "Un instante con nueve decimales.",
 		record("payments", payment.ID, 1, change(payment, map[string]any{"created_at": "2026-12-01T18:10:40.123456789Z"})), "", true, false)
 
+	// Los tipos y los campos de la candidata 2.
+	cancellation := exampleByType("unit_cancellation")
+	itemVersion := exampleByType("restaurant_item_versions")
+	shiftReport := exampleByType("cash_shift_reports")
+	add("valid_unit_cancellation_without_the_new_fields", "Los ocho campos nuevos de unit_cancellation son opcionales: un registro sin ellos sigue siendo válido.",
+		record("unit_cancellation", cancellation.ID, 1, change(cancellation, map[string]any{
+			"event_id": nil, "item_id": nil, "version_id": nil, "quantity_before": nil, "table_id": nil, "table_name": nil,
+		})), "", true, false)
+	add("valid_unit_cancellation_in_a_table_union", "Una cancelación en una cuenta que estaba en una unión de mesas: trae también table_union_id y table_union_name.",
+		record("unit_cancellation", cancellation.ID, 1, change(cancellation, map[string]any{
+			"table_union_id": u("union-1"), "table_union_name": "Mesas 5 y 6",
+		})), "", true, false)
+	add("valid_item_version_three", "La tercera versión de una partida: data.version es 3 y la version del sobre sigue siendo 1, porque el tipo solo se agrega. Son dos datos distintos.",
+		record("restaurant_item_versions", u("version-3"), 1, change(itemVersion, map[string]any{"id": u("version-3"), "version": 3})),
+		"", true, false)
+	add("item_version_with_the_envelope_version_of_its_data", "Confundir data.version con la version del sobre: un tipo que solo se agrega siempre lleva version 1 en el sobre.",
+		record("restaurant_item_versions", u("version-3"), 3, change(itemVersion, map[string]any{"id": u("version-3"), "version": 3})),
+		cloudcontract.ProblemAppendOnlyVersion, nil, false)
+	add("valid_shift_report_after_another", "El segundo corte parcial de un turno cita al anterior en previous_report_id.",
+		record("cash_shift_reports", u("report-partial-2"), 1, change(shiftReport, map[string]any{
+			"id": u("report-partial-2"), "sequence": 2, "previous_report_id": shiftReport.ID,
+			"covered_from": at("18:00:00"), "covered_to": at("21:00:00"), "created_at": at("21:00:04"),
+		})), "", true, false)
+
 	// Registros que van a cuarentena.
 	add("missing_required_column", "Falta una columna obligatoria (amount).",
 		record("payments", payment.ID, 1, change(payment, map[string]any{"amount": nil})), cloudcontract.ProblemMissingColumn, false, false)
@@ -393,7 +419,7 @@ func recordCases() []any {
 		cloudcontract.ProblemMissingColumn, false, false)
 	add("invalid_decimal_too_many_decimals", "Un importe con más decimales que su columna.",
 		record("payments", payment.ID, 1, change(payment, map[string]any{"amount": "12.345"})), cloudcontract.ProblemInvalidValue, false, false)
-	add("invalid_decimal_json_number", "Un importe como número JSON en lugar de texto.",
+	add("invalid_decimal_json_number", "Un importe como número JSON en lugar de texto: es lo que escriben to_jsonb y row_to_json de PostgreSQL con una columna numeric.",
 		rawData(payment, 1, change(payment, nil), map[string]rawJSON{"amount": "170.00"}), cloudcontract.ProblemInvalidValue, false, false)
 	add("invalid_decimal_exponent", "Un importe con exponente.",
 		record("payments", payment.ID, 1, change(payment, map[string]any{"amount": "1.7e2"})), cloudcontract.ProblemInvalidValue, false, false)
@@ -419,6 +445,9 @@ func recordCases() []any {
 		cloudcontract.ProblemInvalidValue, false, false)
 	add("instant_with_offset", "Un instante con desplazamiento en lugar de UTC.",
 		record("payments", payment.ID, 1, change(payment, map[string]any{"created_at": "2026-12-01T12:10:40-06:00"})),
+		cloudcontract.ProblemInvalidValue, false, false)
+	add("instant_with_zero_offset", "Un instante que termina en +00:00 en lugar de Z: es lo que escriben to_jsonb y row_to_json de PostgreSQL con una columna timestamptz.",
+		record("payments", payment.ID, 1, change(payment, map[string]any{"created_at": "2026-12-01T18:10:40.125+00:00"})),
 		cloudcontract.ProblemInvalidValue, false, false)
 	add("instant_that_does_not_exist", "Una fecha que no existe (30 de febrero).",
 		record("payments", payment.ID, 1, change(payment, map[string]any{"created_at": "2026-02-30T12:00:00Z"})),

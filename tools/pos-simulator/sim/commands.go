@@ -38,7 +38,8 @@ func normalizeURL(text string) (string, error) {
 	return address, nil
 }
 
-// link es «vincular»: presenta la clave de vinculación y la licencia vigente.
+// link es «vincular»: comprueba que la nube sea de su entorno y, si lo es, presenta la clave
+// de vinculación y la licencia vigente.
 func link(ctx context.Context, environment *Environment, arguments []string) error {
 	flags := newOptions("vincular")
 	address := flags.set.String("url", "", "dirección de la nube")
@@ -79,6 +80,9 @@ func link(ctx context.Context, environment *Environment, arguments []string) err
 	if err != nil {
 		return err
 	}
+	if err := session.checkEnvironment(ctx, client); err != nil {
+		return err
+	}
 	var response *cloudcontract.LinkResponse
 	err = session.call(ctx, func() error {
 		var linkErr error
@@ -103,6 +107,25 @@ func link(ctx context.Context, environment *Environment, arguments []string) err
 	session.printClock(response.Clock)
 	if !state.History.Complete {
 		session.printf("Siguiente paso: pos-simulator historial --carpeta %s", session.folder.path)
+	}
+	return nil
+}
+
+// checkEnvironment consulta el entorno de la nube antes de vincular (contrato, sección 3.2).
+// Si no es el entorno para el que firma esta instalación, no presenta la clave: la nube solo
+// podría responder «signature_invalid», y el intento contaría como fallido.
+func (session *Session) checkEnvironment(ctx context.Context, client *cloudcontract.Client) error {
+	var health *cloudcontract.HealthResponse
+	err := session.call(ctx, func() error {
+		var healthErr error
+		health, healthErr = client.Health(ctx)
+		return healthErr
+	})
+	if err != nil {
+		return fmt.Errorf("no se pudo consultar el entorno de la nube en %s: %w", session.state.URL, err)
+	}
+	if !client.EnvironmentMatches(health) {
+		return fmt.Errorf("esta dirección es de otro entorno: la nube es «%s» y esta instalación firma para «%s».\nNo se presentó la clave de vinculación: sigue sin usar", health.Environment, client.Environment)
 	}
 	return nil
 }
@@ -160,13 +183,11 @@ func (session *Session) adopt(data cloudcontract.DataState) error {
 		session.agrees(cloudcontract.StreamLive, data.Streams.Live.LastSequence) {
 		return nil
 	}
-	epoch, err := newEpoch(session.environment.Random)
-	if err != nil {
+	if err := session.epochOnPurpose(); err != nil {
 		return err
 	}
-	state.Epoch = epoch
 	session.resetSending()
-	session.printf("  La nube y esta instalación no coinciden en lo enviado: se estrena una época y la carga inicial empieza de cero.")
+	session.printf("  La nube y esta instalación no coinciden en lo enviado: se empieza una época nueva a propósito y la carga inicial empieza de cero.")
 	return nil
 }
 
@@ -286,6 +307,9 @@ func status(ctx context.Context, environment *Environment, arguments []string) e
 		epoch = state.Epoch
 	}
 	session.printf("  Época de la base:   %s", epoch)
+	if state.EpochSeed != "" {
+		session.printf("  Partes de la época: semilla %s, OID de la base %d, clúster %d", state.EpochSeed, state.DatabaseOID, state.SystemIdentifier)
+	}
 	session.printf("  Base:               %d cambios en el diario, %d cuentas", session.base.position, session.base.Count("restaurant_accounts"))
 	session.printf("  Lotes armados:      history #%d, live #%d; sin confirmar: %d",
 		state.History.LastSequence, state.Live.LastSequence, len(state.Pending))
@@ -399,12 +423,10 @@ func (session *Session) generate(accounts int, legacySales int, days int) error 
 	if _, err := io.ReadFull(session.environment.Random, seed[:]); err != nil {
 		return fmt.Errorf("no se pudieron generar números al azar: %w", err)
 	}
-	epoch, err := newEpoch(session.environment.Random)
-	if err != nil {
+	if err := session.epochOfNewBase(); err != nil {
 		return err
 	}
 	state.Seed = binary.BigEndian.Uint64(seed[:])
-	state.Epoch = epoch
 	state.Legacy = nil
 
 	location, err := time.LoadLocation(timezoneName)
@@ -498,12 +520,14 @@ func (session *Session) cloudHasLegacy(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
-// runHistory sube la carga inicial de la época vigente, o la continúa donde se quedó.
+// runHistory sube la carga inicial de la época vigente, o la continúa donde se quedó. Al
+// terminar manda el corte de control posterior a la carga inicial.
 func (session *Session) runHistory(ctx context.Context, batchSize int, compress bool) error {
 	state := session.state
 	if state.History.Complete {
 		session.printf("La carga inicial de esta época ya está completa en la nube.")
-		return nil
+		// Si el comando anterior se interrumpió antes de armar el corte, se manda ahora.
+		return session.postLoadCheckpoint(ctx, compress)
 	}
 	if !state.History.Started {
 		skipLegacy, err := session.cloudHasLegacy(ctx)
@@ -536,7 +560,73 @@ func (session *Session) runHistory(ctx context.Context, batchSize int, compress 
 			session.printf("La nube conserva, marcados, %d registros que tenía y que ya no están en la base del punto de venta (se perdieron al restaurar).", missing)
 		}
 	}
-	return nil
+	return session.postLoadCheckpoint(ctx, compress)
+}
+
+// --- Cortes de control ------------------------------------------------------------------
+
+// queueCheckpoint calcula un corte de control con la base tal como está en este momento y lo
+// deja al final del diario. El diario es la tabla de salida: el corte viaja por «live»
+// después de todos los cambios que ya estaban ahí, es decir, al final del último lote de
+// esta instantánea, como pide el contrato (sección 12.3). Devuelve su identificador y
+// cuántas tablas lleva.
+func (session *Session) queueCheckpoint() (id string, tables int) {
+	list := operationCheckpoint(session.base)
+	if legacy := session.state.Legacy; legacy != nil {
+		list = append(list, legacyCheckpoint(legacy, false)...)
+	}
+	id, data := checkpointRecord(session.rng(), session.now(), list)
+	session.base.Put("ledger_checkpoint", id, data)
+	return id, len(list)
+}
+
+// expectMatch revisa el resultado que la nube respondió para un corte de control en los
+// lotes confirmados en este comando. Si cuadra, escribe «matched». Un corte que no cuadra no
+// llega aquí: su envío ya falló con la explicación (ver confirm).
+func (session *Session) expectMatch(id string, matched string) error {
+	result := ""
+	for _, response := range session.sent {
+		for _, compared := range response.Checkpoints {
+			if compared.ID == id {
+				result = compared.Result
+			}
+		}
+	}
+	switch result {
+	case "match":
+		session.printf("%s", matched)
+		return nil
+	case "":
+		return errors.New("la nube no respondió el resultado del corte de control")
+	}
+	return fmt.Errorf("la nube no comparó el corte de control (resultado «%s»)", result)
+}
+
+// postLoadCheckpoint manda el corte de control posterior a la carga inicial, si la época
+// todavía no lo tiene. Cumple las dos condiciones del contrato (sección 12.3):
+//
+//  1. se calcula con la base tal como está DESPUÉS de leer la última parte de la carga
+//     inicial: aquí la carga ya terminó de leerse y de enviarse;
+//  2. se envía por «live» solo después de recibir el 200 del lote «history» con
+//     complete: true. Antes de ese cierre la nube no compara, y cada corte se compara una
+//     sola vez.
+//
+// Mientras la carga inicial no termina, el simulador no calcula ningún otro corte.
+func (session *Session) postLoadCheckpoint(ctx context.Context, compress bool) error {
+	state := session.state
+	if !state.History.Complete || state.History.Checkpoint != "" {
+		return nil
+	}
+	id, tables := session.queueCheckpoint()
+	state.History.Checkpoint = id
+	if err := session.save(); err != nil {
+		return err
+	}
+	session.printf("Corte de control posterior a la carga inicial %s, con %d tablas.", id, tables)
+	if err := session.sendLive(ctx, compress); err != nil {
+		return err
+	}
+	return session.expectMatch(id, "El corte de control posterior a la carga inicial cuadra: la nube tiene lo mismo que esta base.")
 }
 
 // history es «historial»: genera la base si hace falta y sube la carga inicial.
@@ -622,8 +712,15 @@ func operate(ctx context.Context, environment *Environment, arguments []string) 
 	return session.sendLive(ctx, *compress)
 }
 
-// checkpoint es «corte-control»: manda a la nube cuántos renglones y qué importes tiene la
-// base, para que compare con lo que ha recibido. Falla si no cuadra.
+// checkpoint es «corte-control»: el corte de control diario. Manda a la nube cuántos
+// renglones y qué importes tiene la base, para que compare con lo que ha recibido. Falla si
+// no cuadra.
+//
+// AD-EL POS lo manda solo, una vez al día: en el primer ciclo de envío después de la hora de
+// inicio del día del restaurante más un retraso fijo por instalación (dailyCheckpointClock),
+// y al arrancar si el último corte tiene más de 24 horas. En el simulador lo decide quien lo
+// usa. El otro corte, el posterior a la carga inicial, lo mandan solos los comandos que
+// suben la carga inicial (postLoadCheckpoint).
 func checkpoint(ctx context.Context, environment *Environment, arguments []string) error {
 	flags := newOptions("corte-control")
 	if err := flags.parse(arguments); err != nil {
@@ -639,37 +736,18 @@ func checkpoint(ctx context.Context, environment *Environment, arguments []strin
 	if err := session.requireHistoryComplete(); err != nil {
 		return err
 	}
-	tables := operationCheckpoint(session.base)
-	if legacy := session.state.Legacy; legacy != nil {
-		tables = append(tables, legacyCheckpoint(legacy)...)
-	}
-	id, data := checkpointRecord(session.rng(), session.now(), tables)
-	session.base.Put("ledger_checkpoint", id, data)
+	id, tables := session.queueCheckpoint()
 	if err := session.save(); err != nil {
 		return err
 	}
-	session.printf("Corte de control %s, con %d tablas.", id, len(tables))
+	session.printf("Corte de control %s, con %d tablas.", id, tables)
+	clock, cutoff, delay := dailyCheckpointClock(session.base, session.identity.ServerID)
+	session.printf("  AD-EL POS manda este corte una vez al día. Esta instalación, a las %s: la hora de inicio del día (%s) más %d minutos, su retraso fijo.",
+		clock, cutoff, int(delay/time.Minute))
 	if err := session.sendLive(ctx, false); err != nil {
 		return err
 	}
-	result := ""
-	for _, response := range session.sent {
-		for _, compared := range response.Checkpoints {
-			if compared.ID == id {
-				result = compared.Result
-			}
-		}
-	}
-	// Si el corte no cuadra, el envío ya falló con su explicación (ver confirm). Aquí llegan
-	// solo los que cuadran y los que la nube no pudo comparar.
-	switch result {
-	case "match":
-		session.printf("El corte de control cuadra: la nube tiene lo mismo que esta base.")
-		return nil
-	case "":
-		return errors.New("la nube no respondió el resultado del corte de control")
-	}
-	return fmt.Errorf("la nube no comparó el corte de control (resultado «%s»)", result)
+	return session.expectMatch(id, "El corte de control cuadra: la nube tiene lo mismo que esta base.")
 }
 
 // --- Casos de prueba --------------------------------------------------------------------
@@ -818,6 +896,8 @@ func restore(ctx context.Context, environment *Environment, arguments []string) 
 		return err
 	}
 	state := session.state
+	// La semilla de la época vive en la base: la que queda es la del respaldo.
+	seed := state.EpochSeed
 
 	if *source != "" {
 		origin, err := openFolder(*source, false)
@@ -840,6 +920,7 @@ func restore(ctx context.Context, environment *Environment, arguments []string) 
 		originBase.dirty = true
 		session.base = originBase
 		state.Seed, state.Legacy, state.SimulatedUntil = originState.Seed, originState.Legacy, originState.SimulatedUntil
+		seed = originState.EpochSeed
 		session.printf("Respaldo tomado de %s: %d cambios en el diario.", origin.path, originBase.position)
 	}
 	if session.base.position == 0 {
@@ -854,11 +935,10 @@ func restore(ctx context.Context, environment *Environment, arguments []string) 
 		session.printf("El respaldo es anterior a las últimas %d cuentas: se perdieron, con %d cambios del diario.", lost, changes)
 	}
 
-	epoch, err := newEpoch(environment.Random)
-	if err != nil {
+	// Restaurar crea la base de nuevo: recibe otro OID, y con él cambia la época.
+	if err := session.epochAfterRestore(seed); err != nil {
 		return err
 	}
-	state.Epoch = epoch
 	session.resetSending()
 
 	// La foto de las cuentas abiertas se toma otra vez: la del respaldo ya no corresponde.
@@ -876,10 +956,145 @@ func restore(ctx context.Context, environment *Environment, arguments []string) 
 	if err := session.save(); err != nil {
 		return err
 	}
-	session.printf("Base restaurada. Época nueva: %s", epoch)
+	session.printf("Base restaurada. Época nueva: %s", state.Epoch)
+	session.printf("  La base se creó de nuevo: su OID ahora es %d. La semilla es la del respaldo.", state.DatabaseOID)
 	if !state.Linked {
 		session.printf("La instalación no está vinculada: después de «vincular», sube la carga inicial con «historial».")
 		return nil
+	}
+	return session.runHistory(ctx, *batchSize, *compress)
+}
+
+// purposeEpoch es «epoca-nueva»: el punto de venta empieza una época nueva a propósito.
+// Cambia la semilla de la época, olvida lo enviado y sube la carga inicial otra vez. Tiene el
+// mismo efecto que una restauración, pero la base es la misma: la nube no pierde nada.
+//
+// Es la salida segura cuando el punto de venta ya no sabe qué recibió la nube (contrato,
+// sección 11.2): con «sequence_gap» si ya no tiene los lotes que faltan, con
+// «sequence_conflict» después de restaurar la carpeta de datos, y después de importar o de
+// reemplazar el historial del sistema anterior con la sucursal ya vinculada.
+func purposeEpoch(ctx context.Context, environment *Environment, arguments []string) error {
+	flags := newOptions("epoca-nueva")
+	batchSize := flags.set.Int("por-lote", defaultBatchSize, "registros por lote")
+	compress := flags.set.Bool("gzip", false, "enviar comprimido")
+	if err := flags.parse(arguments); err != nil {
+		return err
+	}
+	if *batchSize < 1 || *batchSize > defaultBatchSize {
+		return usageError(fmt.Sprintf("--por-lote va de 1 a %d registros.", defaultBatchSize))
+	}
+	session, err := openSession(environment, *flags.folder)
+	if err != nil {
+		return err
+	}
+	if session.base.position == 0 {
+		return errors.New("esta carpeta no tiene base: genera una con «historial»")
+	}
+	if err := session.startEpochOnPurpose(); err != nil {
+		return err
+	}
+	if !session.state.Linked {
+		session.printf("La instalación no está vinculada: después de «vincular», sube la carga inicial con «historial».")
+		return nil
+	}
+	return session.runHistory(ctx, *batchSize, *compress)
+}
+
+// startEpochOnPurpose cambia la semilla de la época, olvida todo lo enviado y lo deja
+// guardado. La carga inicial de la época nueva la sube quien la llama.
+func (session *Session) startEpochOnPurpose() error {
+	state := session.state
+	previous := state.Epoch
+	if err := session.epochOnPurpose(); err != nil {
+		return err
+	}
+	session.resetSending()
+	if err := session.save(); err != nil {
+		return err
+	}
+	session.printf("Época nueva a propósito: %s", state.Epoch)
+	session.printf("  Cambió la semilla de la época. La base es la misma (OID %d). La época anterior era %s.", state.DatabaseOID, previous)
+	return nil
+}
+
+// hasOwnOperation dice si la base ya tiene operación propia de AD-EL POS: cuentas o turnos de
+// caja.
+func (session *Session) hasOwnOperation() bool {
+	return session.base.Count("restaurant_accounts") > 0 || session.base.Count("cash_shifts") > 0
+}
+
+// legacyImport es «legacy-importar»: el restaurante importa el historial del sistema
+// anterior con AD-EL POS ya instalado. Si la base ya tenía un lote, es un reemplazo: en la
+// misma transacción AD-EL POS crea el lote nuevo, deja el anterior con status «replaced»
+// (con replaced_at y replaced_by) y borra sus filas legacy_*.
+//
+// Con la sucursal ya vinculada, el punto de venta empieza después una época nueva a
+// propósito (contrato, sección 11.5): así el lote nuevo viaja por «history» y queda completo
+// al cerrarse esa carga inicial.
+//
+// Como AD-EL POS, solo deja importar en una instalación sin operación propia.
+func legacyImport(ctx context.Context, environment *Environment, arguments []string) error {
+	flags := newOptions("legacy-importar")
+	sales := flags.set.Int("legacy-ventas", defaultLegacySales, "ventas del sistema anterior")
+	batchSize := flags.set.Int("por-lote", defaultBatchSize, "registros por lote")
+	compress := flags.set.Bool("gzip", false, "enviar comprimido")
+	if err := flags.parse(arguments); err != nil {
+		return err
+	}
+	if *sales < 1 {
+		return usageError("--legacy-ventas empieza en 1.")
+	}
+	if *batchSize < 1 || *batchSize > defaultBatchSize {
+		return usageError(fmt.Sprintf("--por-lote va de 1 a %d registros.", defaultBatchSize))
+	}
+	session, err := openSession(environment, *flags.folder)
+	if err != nil {
+		return err
+	}
+	state := session.state
+	if session.base.position == 0 {
+		return errors.New("esta carpeta no tiene base: genera una con «historial --cuentas 0»")
+	}
+	if session.hasOwnOperation() {
+		return errors.New("esta base ya tiene operación propia (cuentas o turnos de caja): AD-EL POS solo permite importar el historial " +
+			"en una instalación limpia. Para probarlo, genera la base con «historial --cuentas 0»")
+	}
+
+	// El lote nuevo. Sus filas no se guardan: se calculan con su semilla (ver legacy.go).
+	now := session.now()
+	previous := state.Legacy
+	imported := newLegacy(session.base, session.rng(), *sales, now)
+	if previous != nil {
+		// El lote anterior queda reemplazado. Sus filas se borran de la base: en el
+		// simulador, dejan de calcularse.
+		row := session.base.Get("legacy_import_batches", previous.BatchID)
+		if row == nil {
+			return fmt.Errorf("la base no tiene el renglón del lote anterior del historial (%s)", previous.BatchID)
+		}
+		replaced := make(map[string]any, len(row.Data))
+		for column, value := range row.Data {
+			replaced[column] = value
+		}
+		replaced["status"], replaced["replaced_at"], replaced["replaced_by"] = "replaced", instant(now), imported.BatchID
+		session.base.Put("legacy_import_batches", previous.BatchID, replaced)
+	}
+	state.Legacy = imported
+	if err := session.save(); err != nil {
+		return err
+	}
+	session.printf("Historial del sistema anterior importado: lote %s, con %d ventas (%d registros).", imported.BatchID, imported.Sales, imported.Records)
+	if previous != nil {
+		session.printf("  Reemplaza al lote %s, que queda con status «replaced». Sus %d filas se borraron de la base.", previous.BatchID, previous.Records)
+	} else {
+		session.printf("  Es la primera importación de esta base.")
+	}
+	if !state.Linked {
+		session.printf("La instalación no está vinculada: el lote viajará con la carga inicial («historial») después de «vincular».")
+		return nil
+	}
+	session.printf("La sucursal ya está vinculada: después de importar, el punto de venta empieza una época nueva.")
+	if err := session.startEpochOnPurpose(); err != nil {
+		return err
 	}
 	return session.runHistory(ctx, *batchSize, *compress)
 }

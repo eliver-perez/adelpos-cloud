@@ -8,13 +8,15 @@
 #
 #   1. crea una cuenta y una sucursal;
 #   2. genera una clave de conexión;
-#   3. vincula una instalación simulada;
-#   4. sube la carga inicial y opera un rato;
-#   5. manda un corte de control, que debe cuadrar;
+#   3. vincula una instalación simulada, que antes comprueba el entorno de la nube;
+#   4. sube la carga inicial, que termina con su corte de control, y opera un rato;
+#   5. manda el corte de control diario, que debe cuadrar;
 #   6. prueba la repetición de un lote, la copia del equipo, quedarse sin internet, la hora
 #      mal puesta, una licencia nueva, la restauración de un respaldo (con registros
 #      marcados), la desvinculación y la transferencia a otra computadora;
-#   7. imprime un resumen.
+#   7. con otra instalación, sin operación propia: importa otra vez el historial del sistema
+#      anterior (el lote nuevo reemplaza al anterior) y empieza una época nueva a propósito;
+#   8. imprime un resumen.
 #
 # Termina con código 0 solo si todo salió como debe. No necesita sudo ni internet.
 #
@@ -53,6 +55,7 @@ API_LOG="$WORK_DIR/api.log"
 OUTPUT_FILE="$WORK_DIR/salida.txt"
 SIM_A="$WORK_DIR/sim-a"
 SIM_B="$WORK_DIR/sim-b"
+SIM_C="$WORK_DIR/sim-c"
 
 API_PORT="${ADELCLOUD_E2E_PORT:-8719}"
 API_HOST="127.0.0.1:$API_PORT"
@@ -324,6 +327,11 @@ step "generar una clave de conexión"
 new_link_code "$BRANCH_ID"
 
 step "vincular la instalación con la sucursal"
+note "Antes de vincular, el punto de venta consulta el entorno de la nube. Si es otro, no presenta la clave."
+run_must_fail "$SIMULATOR" vincular --carpeta "$SIM_A" --url "$API_URL" --clave "$LINK_CODE" --entorno production
+expect "esta dirección es de otro entorno"
+
+note "Con el entorno correcto, la misma clave sirve: no se gastó."
 sim vincular --carpeta "$SIM_A" --url "$API_URL" --clave "$LINK_CODE"
 expect "Instalación vinculada con la sucursal «Centro»"
 expect_field "Función cloud" "activa"
@@ -335,18 +343,21 @@ expect "link_code_invalid"
 
 # --- 4 y 5: carga inicial, operación y corte de control --------------------------------------
 
-step "subir la carga inicial"
+step "subir la carga inicial, que termina con su corte de control"
 sim historial --carpeta "$SIM_A" --cuentas "$ACCOUNTS" --legacy-ventas "$LEGACY_SALES" --por-lote "$BATCH_SIZE"
 expect "Carga inicial completa"
+expect "El corte de control posterior a la carga inicial cuadra"
 
 step "operar un rato"
 sim operar --carpeta "$SIM_A" --cuentas 40 --gzip
 expect "Operación simulada: 40 cuentas"
-expect "lote live #1"
+# El lote «live» número 1 fue el del corte de control posterior a la carga inicial.
+expect "lote live #2"
 
-step "mandar un corte de control, que debe cuadrar"
+step "mandar el corte de control diario, que debe cuadrar"
 sim corte-control --carpeta "$SIM_A"
 expect "El corte de control cuadra"
+expect "AD-EL POS manda este corte una vez al día"
 
 # --- 6: los casos difíciles ------------------------------------------------------------------
 
@@ -390,6 +401,7 @@ sim restaurar --carpeta "$SIM_A" --perder 5 --por-lote "$BATCH_SIZE" --gzip
 expect "Época nueva"
 expect "Carga inicial completa"
 expect "La nube ya tiene completo el historial del sistema anterior"
+expect "El corte de control posterior a la carga inicial cuadra"
 MISSING_RESTORED="$(missing_records "$SIM_A")" || fail "No se pudo consultar el estado después de restaurar."
 [[ "$MISSING_RESTORED" -gt 0 ]] || fail "Después de restaurar debía haber registros marcados como perdidos, y no hay."
 note "La nube conserva, marcados, $MISSING_RESTORED registros que ya no están en el punto de venta."
@@ -454,7 +466,56 @@ expect_alert "replaced_installation_active"
 sim estado --carpeta "$SIM_A"
 expect "installation_unlinked, motivo: replaced"
 
-# --- 7: resumen ------------------------------------------------------------------------------
+# --- 7: el historial importado otra vez y la época a propósito --------------------------------
+
+step "otra sucursal: una instalación sin operación propia, con el historial del sistema anterior"
+note "AD-EL POS solo deja importar el historial en una instalación limpia: por eso va en otra sucursal."
+sim identidad crear --carpeta "$SIM_C"
+sim licencia-dev --carpeta "$SIM_C" --cloud-dias 30
+LICENSE_C="$(field "license_id")" || fail "No se pudo leer el license_id de la licencia de la segunda sucursal."
+cloud admin sucursal-crear --cuenta "$ACCOUNT_ID" --nombre "Norte" --licencia "$LICENSE_C"
+BRANCH_C="$(field "Identificador")" || fail "No se pudo leer el identificador de la segunda sucursal."
+new_link_code "$BRANCH_C"
+sim vincular --carpeta "$SIM_C" --url "$API_URL" --clave "$LINK_CODE"
+expect "Instalación vinculada con la sucursal «Norte»"
+sim historial --carpeta "$SIM_C" --cuentas 0 --legacy-ventas "$LEGACY_SALES" --por-lote "$BATCH_SIZE"
+expect "Carga inicial completa"
+expect "El corte de control posterior a la carga inicial cuadra"
+
+step "historial reemplazado: el restaurante importa el historial otra vez"
+sim legacy-importar --carpeta "$SIM_C" --legacy-ventas "$((LEGACY_SALES + 200))" --por-lote "$BATCH_SIZE" --gzip
+expect "Reemplaza al lote"
+expect "Época nueva a propósito"
+expect "Carga inicial completa"
+expect "El corte de control posterior a la carga inicial cuadra"
+expect_alert "legacy_batch_replaced"
+note "La nube conserva las filas del lote reemplazado, pero ya no cuentan."
+cloud admin registros --sucursal "$BRANCH_C"
+expect "Historial del sistema anterior: 2 lote(s)"
+expect "REEMPLAZADO: lo indicó el punto de venta"
+expect "vigente"
+MISSING_IMPORTED="$(missing_records "$SIM_C")" || fail "No se pudo consultar el estado después de importar el historial."
+[[ "$MISSING_IMPORTED" == "0" ]] || fail "Importar el historial otra vez no debía marcar registros como perdidos, y hay $MISSING_IMPORTED."
+
+note "Empieza la operación. El corte diario cuenta todo el historial: las filas del lote reemplazado no deben contar."
+sim operar --carpeta "$SIM_C" --cuentas 15
+sim corte-control --carpeta "$SIM_C"
+expect "El corte de control cuadra"
+
+step "época nueva a propósito, con la misma base"
+sim epoca-nueva --carpeta "$SIM_C" --por-lote "$BATCH_SIZE"
+expect "Época nueva a propósito"
+expect "La nube ya tiene completo el historial del sistema anterior"
+expect "Carga inicial completa"
+expect "El corte de control posterior a la carga inicial cuadra"
+MISSING_PURPOSE="$(missing_records "$SIM_C")" || fail "No se pudo consultar el estado después de la época nueva."
+[[ "$MISSING_PURPOSE" == "0" ]] || fail "Una época a propósito no pierde nada, y hay $MISSING_PURPOSE registros marcados."
+note "La operación sigue en la época nueva, y el corte diario vuelve a cuadrar."
+sim operar --carpeta "$SIM_C" --cuentas 6 --cerrar-turno
+sim corte-control --carpeta "$SIM_C"
+expect "El corte de control cuadra"
+
+# --- 8: resumen ------------------------------------------------------------------------------
 
 step "resumen"
 cloud admin listar

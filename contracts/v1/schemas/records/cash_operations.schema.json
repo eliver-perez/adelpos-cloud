@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/cash_operations.schema.json",
   "title": "cash_operations",
-  "description": "Operaciones de caja: retiros, depósitos y gastos. Copia la tabla app.cash_operations de AD-EL POS (migraciones 0008; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "Operaciones de caja: retiros, depósitos y gastos. Copia la tabla app.cash_operations de AD-EL POS (migraciones 0008; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "shift_id", "register_id", "kind", "currency", "amount", "direction", "concept", "reference", "notes", "reason", "regularization", "exceptional", "actor_id", "device_id", "operation_id", "created_at"],
   "properties": {

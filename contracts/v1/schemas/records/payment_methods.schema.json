@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/payment_methods.schema.json",
   "title": "payment_methods",
-  "description": "Formas de pago. Copia la tabla app.payment_methods de AD-EL POS (migraciones 0006; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Formas de pago. Copia la tabla app.payment_methods de AD-EL POS (migraciones 0006; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "icon", "active", "sort_order", "is_cash", "reference_mode", "allows_tip", "allows_refund", "revision", "created_at", "updated_at"],
   "properties": {

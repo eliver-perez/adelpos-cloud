@@ -33,8 +33,9 @@ func historyProgress(ctx context.Context, tx pgx.Tx, link *state.Link, current *
 // completeHistory cierra la carga inicial de una época:
 //
 //  1. marca la época como completa. A partir de aquí los cortes de control se comparan;
-//  2. anota qué lotes del historial anterior quedaron completos en la nube, para que el punto
-//     de venta no tenga que reenviar sus filas en una época futura;
+//  2. pone al día los lotes del historial anterior: los que llegaron en esta época quedan
+//     completos (el punto de venta no tendrá que reenviar sus filas en una época futura) y
+//     los que no llegaron quedan reemplazados (syncLegacyBatches);
 //  3. si la sucursal ya tenía datos de otra época (se restauró un respaldo, o se vinculó una
 //     computadora nueva), marca como «ya no está en el punto de venta» los registros que la
 //     nube tiene y que no llegaron en esta época. Se conservan siempre, y se deja una alerta
@@ -50,20 +51,8 @@ func completeHistory(ctx context.Context, tx pgx.Tx, link *state.Link, current *
 	}
 	current.HistoryComplete = true
 
-	// Solo cuentan los lotes que AD-EL POS terminó de importar («completed») y que llegaron
-	// en esta época: sus filas vinieron completas en esta carga inicial, o ya estaban.
-	const legacyBatches = `
-		INSERT INTO ingest.legacy_batches (branch_id, legacy_batch_id, account_id, epoch_id, completed_at)
-		SELECT r.branch_id, r.record_id::uuid, r.account_id, $2::uuid, $3::timestamptz
-		FROM facts.records r
-		WHERE r.branch_id = $1::uuid
-		  AND r.type = $4
-		  AND NOT r.deleted
-		  AND r.last_epoch_id = $2::uuid
-		  AND r.data->>'status' = 'completed'
-		ON CONFLICT (branch_id, legacy_batch_id) DO NOTHING`
-	if _, err := tx.Exec(ctx, legacyBatches, link.BranchID, current.ID, now, typeLegacyImportBatches); err != nil {
-		return fmt.Errorf("no se pudieron anotar los lotes del historial anterior: %w", err)
+	if err := syncLegacyBatches(ctx, tx, link, current, true, now); err != nil {
+		return err
 	}
 
 	// Si esta es la única época de la sucursal no hay nada que comparar, y se evita recorrer
@@ -80,8 +69,9 @@ func completeHistory(ctx context.Context, tx pgx.Tx, link *state.Link, current *
 	}
 
 	// No se marcan:
-	//   - el historial del sistema anterior (legacy_*): no cambia al restaurar y el punto de
-	//     venta puede no reenviarlo;
+	//   - el historial del sistema anterior (legacy_*): el punto de venta puede no reenviar
+	//     sus filas, así que no se puede saber fila por fila cuáles faltan. Lo que deja de
+	//     existir se lleva por lote (syncLegacyBatches);
 	//   - los cortes de control y la foto de cuentas abiertas: no son datos del restaurante
 	//     que se puedan «perder», sino mensajes del punto de venta;
 	//   - los registros borrados: ya no existían en el punto de venta.

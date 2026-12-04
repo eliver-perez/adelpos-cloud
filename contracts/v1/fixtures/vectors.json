@@ -1,6 +1,6 @@
 {
-  "fixture_version": "1.0.0-rc.1",
-  "contract": "Contrato v1 entre AD-EL POS y ADEL POS Cloud (versión 1.0, candidata 1)",
+  "fixture_version": "1.0.0-rc.2",
+  "contract": "Contrato v1 entre AD-EL POS y ADEL POS Cloud (versión 1.0.0-rc.2)",
   "warning": "Archivo generado por contracts/v1/generate-fixtures: no lo edites a mano. Las semillas y las llaves son públicas y solo sirven para pruebas.",
   "environment": "test",
   "host": "cloud.sicrat.com",
@@ -985,6 +985,16 @@
       "name": "json_integer",
       "description": "Un entero JSON tampoco: los decimales siempre van como texto.",
       "value": 12,
+      "column": "numeric(18,2)",
+      "precision": 18,
+      "scale": 2,
+      "valid": false,
+      "normalized": null
+    },
+    {
+      "name": "json_number_from_to_jsonb",
+      "description": "Lo que escriben to_jsonb y row_to_json de PostgreSQL con una columna numeric: el número JSON 12.50. Debe ir como el texto \"12.50\".",
+      "value": 12.50,
       "column": "numeric(18,2)",
       "precision": 18,
       "scale": 2,
@@ -3291,6 +3301,76 @@
       "schema_valid": true
     },
     {
+      "name": "valid_restaurant_item_versions",
+      "description": "Ejemplo válido del tipo restaurant_item_versions.",
+      "record": {
+        "type": "restaurant_item_versions",
+        "id": "dd6bd06e-d332-4a76-ae8f-8fe112b545fd",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "dd6bd06e-d332-4a76-ae8f-8fe112b545fd",
+          "item_id": "1e77875e-d694-4939-834f-680c1ca83374",
+          "version": 1,
+          "quote_line": {
+            "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+            "category_name": "Tacos",
+            "groups": [
+              {
+                "name": "Salsa",
+                "options": [
+                  {
+                    "name": "Salsa verde",
+                    "price": "0.00",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ],
+            "name": "Tacos al pastor (orden)",
+            "promotion": "0.00",
+            "subtotal": "85.00",
+            "total": "85.00"
+          },
+          "created_at": "2026-12-01T17:06:00Z"
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "ff3a448676aed87f3fb36f36bec49bf3482fd02c579235945d483229e629dd2f",
+      "schema_valid": true
+    },
+    {
+      "name": "valid_cash_shift_reports",
+      "description": "Ejemplo válido del tipo cash_shift_reports.",
+      "record": {
+        "type": "cash_shift_reports",
+        "id": "020edec9-4c55-46e1-8447-bba439e11921",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "020edec9-4c55-46e1-8447-bba439e11921",
+          "shift_id": "f83ca4c7-4bde-4793-816e-4eca18f0ad72",
+          "kind": "partial",
+          "sequence": 1,
+          "covered_from": "2026-12-01T14:00:00Z",
+          "covered_to": "2026-12-01T18:00:00Z",
+          "created_by": "bedcbc49-c855-4381-b701-534a2d5d516f",
+          "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+          "operation_id": "a9119812-d206-4c6f-a2fa-51ff514d2d39",
+          "created_at": "2026-12-01T18:00:05Z"
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "1fcb9f57201e24ebdd7346a14bc5415c3d7e385a349d2cc58da1aa97ebe93e7b",
+      "schema_valid": true
+    },
+    {
       "name": "valid_inventory_warehouses",
       "description": "Ejemplo válido del tipo inventory_warehouses.",
       "record": {
@@ -3851,14 +3931,20 @@
           "author_id": "bedcbc49-c855-4381-b701-534a2d5d516f",
           "authorized_by": "c570cab0-4753-49d2-be72-43e99370024b",
           "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
-          "released_to_kitchen": true
+          "released_to_kitchen": true,
+          "event_id": "aba61295-284e-48e2-9d21-adfd046f84cf",
+          "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+          "version_id": "bcc1917e-a24e-4e7a-8872-6ab6d2989d62",
+          "quantity_before": 2,
+          "table_id": "56776b9c-147b-400b-acb7-c31b8af56bc3",
+          "table_name": "Mesa 4"
         }
       },
       "known_type": true,
       "result": "valid",
       "problem": null,
       "column": null,
-      "canonical_sha256": "aa7a7f35b2d02f7f5362d6d978e699b9080f69fdd11a8bd727f6cb61fd933183",
+      "canonical_sha256": "7234029d74a2643382f9c1db031dc895d3ed86c74d70c135f1a7d124543689b9",
       "schema_valid": true
     },
     {
@@ -4232,6 +4318,202 @@
       "schema_valid": true
     },
     {
+      "name": "valid_unit_cancellation_without_the_new_fields",
+      "description": "Los ocho campos nuevos de unit_cancellation son opcionales: un registro sin ellos sigue siendo válido.",
+      "record": {
+        "type": "unit_cancellation",
+        "id": "860ea683-2f03-4f4f-bfa7-37a6ca9d79f1",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "unit_id": "860ea683-2f03-4f4f-bfa7-37a6ca9d79f1",
+          "account_id": "82cbb2e6-5d06-40a4-abf7-fb82b4aef9c3",
+          "account_folio": 1001,
+          "product_id": "a95b720a-460f-426a-a87a-4a83c7e319e1",
+          "product_name": "Tacos al pastor (orden)",
+          "product_code": "TAC-001",
+          "variant_id": "3164cf4a-d7db-4c31-934d-8ad4f150be77",
+          "variant_name": "Con queso",
+          "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+          "category_name": "Tacos",
+          "subtotal": "95.00",
+          "discount": "0.00",
+          "total": "95.00",
+          "cancelled_at": "2026-12-01T17:40:00Z",
+          "event_kind": "item.cancelled",
+          "reason": "El cliente cambió de opinión",
+          "author_id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+          "authorized_by": "c570cab0-4753-49d2-be72-43e99370024b",
+          "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+          "released_to_kitchen": true
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "aa7a7f35b2d02f7f5362d6d978e699b9080f69fdd11a8bd727f6cb61fd933183",
+      "schema_valid": true
+    },
+    {
+      "name": "valid_unit_cancellation_in_a_table_union",
+      "description": "Una cancelación en una cuenta que estaba en una unión de mesas: trae también table_union_id y table_union_name.",
+      "record": {
+        "type": "unit_cancellation",
+        "id": "860ea683-2f03-4f4f-bfa7-37a6ca9d79f1",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "unit_id": "860ea683-2f03-4f4f-bfa7-37a6ca9d79f1",
+          "account_id": "82cbb2e6-5d06-40a4-abf7-fb82b4aef9c3",
+          "account_folio": 1001,
+          "product_id": "a95b720a-460f-426a-a87a-4a83c7e319e1",
+          "product_name": "Tacos al pastor (orden)",
+          "product_code": "TAC-001",
+          "variant_id": "3164cf4a-d7db-4c31-934d-8ad4f150be77",
+          "variant_name": "Con queso",
+          "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+          "category_name": "Tacos",
+          "subtotal": "95.00",
+          "discount": "0.00",
+          "total": "95.00",
+          "cancelled_at": "2026-12-01T17:40:00Z",
+          "event_kind": "item.cancelled",
+          "reason": "El cliente cambió de opinión",
+          "author_id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+          "authorized_by": "c570cab0-4753-49d2-be72-43e99370024b",
+          "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+          "released_to_kitchen": true,
+          "event_id": "aba61295-284e-48e2-9d21-adfd046f84cf",
+          "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+          "version_id": "bcc1917e-a24e-4e7a-8872-6ab6d2989d62",
+          "quantity_before": 2,
+          "table_id": "56776b9c-147b-400b-acb7-c31b8af56bc3",
+          "table_name": "Mesa 4",
+          "table_union_id": "78d44f2c-8455-49c5-8e19-082a332d14fb",
+          "table_union_name": "Mesas 5 y 6"
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "7c3157a99aa274d6685d292b4e2e35fceadb86a20ab6910bc1cc80add6978311",
+      "schema_valid": true
+    },
+    {
+      "name": "valid_item_version_three",
+      "description": "La tercera versión de una partida: data.version es 3 y la version del sobre sigue siendo 1, porque el tipo solo se agrega. Son dos datos distintos.",
+      "record": {
+        "type": "restaurant_item_versions",
+        "id": "7a5dfc84-e046-46f9-97dc-38dbc7c0ef95",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "7a5dfc84-e046-46f9-97dc-38dbc7c0ef95",
+          "item_id": "1e77875e-d694-4939-834f-680c1ca83374",
+          "version": 3,
+          "quote_line": {
+            "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+            "category_name": "Tacos",
+            "groups": [
+              {
+                "name": "Salsa",
+                "options": [
+                  {
+                    "name": "Salsa verde",
+                    "price": "0.00",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ],
+            "name": "Tacos al pastor (orden)",
+            "promotion": "0.00",
+            "subtotal": "85.00",
+            "total": "85.00"
+          },
+          "created_at": "2026-12-01T17:06:00Z"
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "d6d0f7f1213cf056dcb29a16b9fd31d471d25fb7cd78d8e07da254aa2e32e1a5",
+      "schema_valid": true
+    },
+    {
+      "name": "item_version_with_the_envelope_version_of_its_data",
+      "description": "Confundir data.version con la version del sobre: un tipo que solo se agrega siempre lleva version 1 en el sobre.",
+      "record": {
+        "type": "restaurant_item_versions",
+        "id": "7a5dfc84-e046-46f9-97dc-38dbc7c0ef95",
+        "version": 3,
+        "deleted": false,
+        "data": {
+          "id": "7a5dfc84-e046-46f9-97dc-38dbc7c0ef95",
+          "item_id": "1e77875e-d694-4939-834f-680c1ca83374",
+          "version": 3,
+          "quote_line": {
+            "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+            "category_name": "Tacos",
+            "groups": [
+              {
+                "name": "Salsa",
+                "options": [
+                  {
+                    "name": "Salsa verde",
+                    "price": "0.00",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ],
+            "name": "Tacos al pastor (orden)",
+            "promotion": "0.00",
+            "subtotal": "85.00",
+            "total": "85.00"
+          },
+          "created_at": "2026-12-01T17:06:00Z"
+        }
+      },
+      "known_type": true,
+      "result": "quarantine",
+      "problem": "append_only_version",
+      "column": null,
+      "schema_valid": null
+    },
+    {
+      "name": "valid_shift_report_after_another",
+      "description": "El segundo corte parcial de un turno cita al anterior en previous_report_id.",
+      "record": {
+        "type": "cash_shift_reports",
+        "id": "a3909d49-4c62-4c72-b2c7-02041359b37d",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "a3909d49-4c62-4c72-b2c7-02041359b37d",
+          "shift_id": "f83ca4c7-4bde-4793-816e-4eca18f0ad72",
+          "kind": "partial",
+          "sequence": 2,
+          "previous_report_id": "020edec9-4c55-46e1-8447-bba439e11921",
+          "covered_from": "2026-12-01T18:00:00Z",
+          "covered_to": "2026-12-01T21:00:00Z",
+          "created_by": "bedcbc49-c855-4381-b701-534a2d5d516f",
+          "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+          "operation_id": "a9119812-d206-4c6f-a2fa-51ff514d2d39",
+          "created_at": "2026-12-01T21:00:04Z"
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "9973e7db1e4a91bd8157315e66b13434e85bbc2073d3c29f9d1e69bc60204b5f",
+      "schema_valid": true
+    },
+    {
       "name": "missing_required_column",
       "description": "Falta una columna obligatoria (amount).",
       "record": {
@@ -4337,7 +4619,7 @@
     },
     {
       "name": "invalid_decimal_json_number",
-      "description": "Un importe como número JSON en lugar de texto.",
+      "description": "Un importe como número JSON en lugar de texto: es lo que escriben to_jsonb y row_to_json de PostgreSQL con una columna numeric.",
       "record": {
         "type": "payments",
         "id": "3b2e35bb-d40f-456b-b145-e48b4242104a",
@@ -4641,6 +4923,41 @@
           "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
           "operation_id": "0d53eed2-bdd5-41a6-81bc-6db230770696",
           "created_at": "2026-12-01T12:10:40-06:00",
+          "received_mxn": "200.00"
+        }
+      },
+      "known_type": true,
+      "result": "quarantine",
+      "problem": "invalid_value",
+      "column": "created_at",
+      "schema_valid": false
+    },
+    {
+      "name": "instant_with_zero_offset",
+      "description": "Un instante que termina en +00:00 en lugar de Z: es lo que escriben to_jsonb y row_to_json de PostgreSQL con una columna timestamptz.",
+      "record": {
+        "type": "payments",
+        "id": "3b2e35bb-d40f-456b-b145-e48b4242104a",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "3b2e35bb-d40f-456b-b145-e48b4242104a",
+          "account_id": "82cbb2e6-5d06-40a4-abf7-fb82b4aef9c3",
+          "shift_id": "f83ca4c7-4bde-4793-816e-4eca18f0ad72",
+          "register_id": "75bbdc59-c76b-49dc-86ce-72361d97a143",
+          "method_id": "b0860908-123d-4554-b59e-65870985b338",
+          "method_name": "Efectivo",
+          "is_cash": true,
+          "kind": "general",
+          "amount": "170.00",
+          "tip": "20.00",
+          "received": "200.00",
+          "change_given": "10.00",
+          "reference": "",
+          "actor_id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+          "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+          "operation_id": "0d53eed2-bdd5-41a6-81bc-6db230770696",
+          "created_at": "2026-12-01T18:10:40.125+00:00",
           "received_mxn": "200.00"
         }
       },
@@ -6802,6 +7119,538 @@
       ]
     },
     {
+      "name": "same_record_by_both_streams",
+      "description": "El mismo registro llega por los dos flujos y no es un error. En la carga inicial los tipos que cambian llevan la versión 1; en live, la de su cambio. Queda siempre el más reciente, llegue primero el que llegue.",
+      "start_time": "2026-12-01T18:00:00.000000Z",
+      "setup": {
+        "accounts": [
+          {
+            "ref": "cuenta-1",
+            "name": "Restaurante de Pruebas, S.A. de C.V.",
+            "email": "dueno@example.com"
+          }
+        ],
+        "branches": [
+          {
+            "ref": "sucursal-1",
+            "account": "cuenta-1",
+            "name": "Centro",
+            "license_id": "10000000-0000-4000-8000-000000000101"
+          }
+        ],
+        "link_codes": [
+          {
+            "branch": "sucursal-1",
+            "code": "CLD-7K9M-2XQ4-HT6B"
+          }
+        ],
+        "links": [
+          {
+            "installation": "installation-fixture-a",
+            "link_code": "CLD-7K9M-2XQ4-HT6B",
+            "license": "cloud-by-plan"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "live: el registro cambió durante la carga inicial y llega primero por live, con la versión 7",
+          "time": "2026-12-01T18:01:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "d4dd7bc2-f51e-4885-803a-3f29482e3dbc",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 7,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero de salón"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 7,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "name": "Mesero de salón"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "history: después llega en su parte de la carga inicial, con la versión 1: se ignora y queda la 7",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "b9c89b36-c050-40b7-9038-34a6b562b8ec",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 1,
+              "complete": false
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 0,
+                "unchanged": 1,
+                "quarantined": 0
+              }
+            },
+            "alerts": {
+              "record_changed_same_version": 0
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 7,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "name": "Mesero de salón"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "history: otro registro llega primero en la carga inicial, con la versión 1",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "76b0fbca-23ad-4f28-bab2-9aa38c7cf47f",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 2,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 2,
+              "complete": false
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                  "code": "role_2",
+                  "name": "Cajero"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 2,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "name": "Cajero"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "history: el mismo registro se lee otra vez en otra parte, ya cambiado: misma versión y otro contenido, sin alerta",
+          "time": "2026-12-01T18:04:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "1324a091-2f8b-4e0e-9580-09563f508c1c",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 3,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 3,
+              "complete": false
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                  "code": "role_2",
+                  "name": "Cajero de barra"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 3,
+              "duplicate": false,
+              "records": {
+                "applied": 0,
+                "unchanged": 1,
+                "quarantined": 0
+              }
+            },
+            "alerts": {
+              "record_changed_same_version": 0
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "name": "Cajero"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "live: ese cambio llega también por live, con una versión mayor, y es el que queda",
+          "time": "2026-12-01T18:05:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "5379ffdc-bc22-4ba7-97c3-5675d76cd0eb",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 2,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "roles",
+                "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                "version": 4,
+                "deleted": false,
+                "data": {
+                  "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                  "code": "role_2",
+                  "name": "Cajero de barra"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 2,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "a2625a50-3e19-4039-b9d3-a940e0c52329",
+                "version": 4,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "name": "Cajero de barra"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "history: un tipo que solo se agrega llega en la carga inicial",
+          "time": "2026-12-01T18:06:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "7f448777-bab1-4b7c-9851-506b51c2dcec",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 4,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 4,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "payments",
+                "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "100.00",
+                  "tip": "10.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 4,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "live: el mismo cobro llega también por live, igual: no cambia nada y no hay alerta",
+          "time": "2026-12-01T18:07:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "74860f10-7c82-462d-a0fb-163fb8764aab",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 3,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "payments",
+                "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "100.00",
+                  "tip": "10.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 3,
+              "duplicate": false,
+              "records": {
+                "applied": 0,
+                "unchanged": 1,
+                "quarantined": 0
+              }
+            },
+            "alerts": {
+              "record_changed_same_version": 0
+            }
+          }
+        },
+        {
+          "name": "un tipo que solo se agrega nunca cambia: si llega con otro contenido, se conserva el guardado y sí hay alerta, también por history",
+          "time": "2026-12-01T18:08:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "5598a0c8-68e8-4234-9442-24206b990303",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 5,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 4,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "payments",
+                "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "999.00",
+                  "tip": "10.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 5,
+              "duplicate": false,
+              "records": {
+                "applied": 0,
+                "unchanged": 1,
+                "quarantined": 0
+              }
+            },
+            "alerts": {
+              "record_changed_same_version": 1
+            },
+            "records": [
+              {
+                "type": "payments",
+                "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "amount": "100.00"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "quarantine_does_not_stop_the_batch",
       "description": "Un registro inválido va a cuarentena y los demás registros del lote se aplican.",
       "start_time": "2026-12-01T18:00:00.000000Z",
@@ -6970,6 +7819,532 @@
                 "quarantined_records": 1
               }
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "item_versions_cancellations_and_shift_reports",
+      "description": "Los tipos y los campos de la candidata 2. Las versiones de una partida, las cancelaciones de unidades y los cortes parciales de un turno solo se agregan: la version del sobre es siempre 1, aunque data.version de una partida sea 2 o 3.",
+      "start_time": "2026-12-01T18:00:00.000000Z",
+      "setup": {
+        "accounts": [
+          {
+            "ref": "cuenta-1",
+            "name": "Restaurante de Pruebas, S.A. de C.V.",
+            "email": "dueno@example.com"
+          }
+        ],
+        "branches": [
+          {
+            "ref": "sucursal-1",
+            "account": "cuenta-1",
+            "name": "Centro",
+            "license_id": "10000000-0000-4000-8000-000000000101"
+          }
+        ],
+        "link_codes": [
+          {
+            "branch": "sucursal-1",
+            "code": "CLD-7K9M-2XQ4-HT6B"
+          }
+        ],
+        "links": [
+          {
+            "installation": "installation-fixture-a",
+            "link_code": "CLD-7K9M-2XQ4-HT6B",
+            "license": "cloud-by-plan"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "dos versiones de la misma partida: data.version es 1 y 2, y la version del sobre es 1 en las dos",
+          "time": "2026-12-01T18:01:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "f8087386-1418-4a0f-abe0-76a24d57a19d",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "restaurant_item_versions",
+                "id": "e7afaa17-565f-49e9-8c4c-67cde1e0edc8",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "e7afaa17-565f-49e9-8c4c-67cde1e0edc8",
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version": 1,
+                  "quote_line": {
+                    "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+                    "category_name": "Tacos",
+                    "groups": [
+                      {
+                        "name": "Salsa",
+                        "options": [
+                          {
+                            "name": "Salsa verde",
+                            "price": "0.00",
+                            "quantity": 1
+                          }
+                        ]
+                      }
+                    ],
+                    "name": "Tacos al pastor (orden)",
+                    "promotion": "0.00",
+                    "subtotal": "85.00",
+                    "total": "85.00"
+                  },
+                  "created_at": "2026-12-01T17:06:00Z"
+                }
+              },
+              {
+                "type": "restaurant_item_versions",
+                "id": "bcc1917e-a24e-4e7a-8872-6ab6d2989d62",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "bcc1917e-a24e-4e7a-8872-6ab6d2989d62",
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version": 2,
+                  "quote_line": {
+                    "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+                    "category_name": "Tacos",
+                    "groups": [
+                      {
+                        "name": "Salsa",
+                        "options": [
+                          {
+                            "name": "Salsa verde",
+                            "price": "0.00",
+                            "quantity": 1
+                          }
+                        ]
+                      }
+                    ],
+                    "name": "Tacos al pastor (orden)",
+                    "promotion": "0.00",
+                    "subtotal": "85.00",
+                    "total": "85.00"
+                  },
+                  "created_at": "2026-12-01T17:06:00Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            },
+            "records": [
+              {
+                "type": "restaurant_item_versions",
+                "id": "e7afaa17-565f-49e9-8c4c-67cde1e0edc8",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version": 1
+                }
+              },
+              {
+                "type": "restaurant_item_versions",
+                "id": "bcc1917e-a24e-4e7a-8872-6ab6d2989d62",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "la cancelación de una unidad de esa partida, con los campos nuevos, y otra que no los trae",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "6e943fa4-6310-4a2b-b658-11a054c786ae",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 2,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "unit_cancellation",
+                "id": "860ea683-2f03-4f4f-bfa7-37a6ca9d79f1",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "unit_id": "860ea683-2f03-4f4f-bfa7-37a6ca9d79f1",
+                  "account_id": "82cbb2e6-5d06-40a4-abf7-fb82b4aef9c3",
+                  "account_folio": 1001,
+                  "product_id": "a95b720a-460f-426a-a87a-4a83c7e319e1",
+                  "product_name": "Tacos al pastor (orden)",
+                  "product_code": "TAC-001",
+                  "variant_id": "3164cf4a-d7db-4c31-934d-8ad4f150be77",
+                  "variant_name": "Con queso",
+                  "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+                  "category_name": "Tacos",
+                  "subtotal": "95.00",
+                  "discount": "0.00",
+                  "total": "95.00",
+                  "cancelled_at": "2026-12-01T17:40:00Z",
+                  "event_kind": "item.cancelled",
+                  "reason": "El cliente cambió de opinión",
+                  "author_id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+                  "authorized_by": "c570cab0-4753-49d2-be72-43e99370024b",
+                  "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+                  "released_to_kitchen": true,
+                  "event_id": "aba61295-284e-48e2-9d21-adfd046f84cf",
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version_id": "bcc1917e-a24e-4e7a-8872-6ab6d2989d62",
+                  "quantity_before": 2,
+                  "table_id": "56776b9c-147b-400b-acb7-c31b8af56bc3",
+                  "table_name": "Mesa 4"
+                }
+              },
+              {
+                "type": "unit_cancellation",
+                "id": "c7d37643-b4c6-4b0b-ac76-f110a77e76e0",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "unit_id": "c7d37643-b4c6-4b0b-ac76-f110a77e76e0",
+                  "account_id": "82cbb2e6-5d06-40a4-abf7-fb82b4aef9c3",
+                  "account_folio": 1001,
+                  "product_id": "a95b720a-460f-426a-a87a-4a83c7e319e1",
+                  "product_name": "Tacos al pastor (orden)",
+                  "product_code": "TAC-001",
+                  "variant_id": "3164cf4a-d7db-4c31-934d-8ad4f150be77",
+                  "variant_name": "Con queso",
+                  "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+                  "category_name": "Tacos",
+                  "subtotal": "95.00",
+                  "discount": "0.00",
+                  "total": "95.00",
+                  "cancelled_at": "2026-12-01T17:40:00Z",
+                  "event_kind": "item.cancelled",
+                  "reason": "El cliente cambió de opinión",
+                  "author_id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+                  "authorized_by": "c570cab0-4753-49d2-be72-43e99370024b",
+                  "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+                  "released_to_kitchen": true
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 2,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            },
+            "records": [
+              {
+                "type": "unit_cancellation",
+                "id": "860ea683-2f03-4f4f-bfa7-37a6ca9d79f1",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version_id": "bcc1917e-a24e-4e7a-8872-6ab6d2989d62",
+                  "quantity_before": 2
+                }
+              },
+              {
+                "type": "unit_cancellation",
+                "id": "c7d37643-b4c6-4b0b-ac76-f110a77e76e0",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false
+              }
+            ]
+          }
+        },
+        {
+          "name": "dos cortes parciales del turno: el segundo cita al primero",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "f6df8e38-3448-4204-ac51-8380ca33cd2b",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 3,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "cash_shift_reports",
+                "id": "020edec9-4c55-46e1-8447-bba439e11921",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "020edec9-4c55-46e1-8447-bba439e11921",
+                  "shift_id": "f83ca4c7-4bde-4793-816e-4eca18f0ad72",
+                  "kind": "partial",
+                  "sequence": 1,
+                  "covered_from": "2026-12-01T14:00:00Z",
+                  "covered_to": "2026-12-01T18:00:00Z",
+                  "created_by": "bedcbc49-c855-4381-b701-534a2d5d516f",
+                  "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+                  "operation_id": "a9119812-d206-4c6f-a2fa-51ff514d2d39",
+                  "created_at": "2026-12-01T18:00:05Z"
+                }
+              },
+              {
+                "type": "cash_shift_reports",
+                "id": "a3909d49-4c62-4c72-b2c7-02041359b37d",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "a3909d49-4c62-4c72-b2c7-02041359b37d",
+                  "shift_id": "f83ca4c7-4bde-4793-816e-4eca18f0ad72",
+                  "kind": "partial",
+                  "sequence": 2,
+                  "previous_report_id": "020edec9-4c55-46e1-8447-bba439e11921",
+                  "covered_from": "2026-12-01T18:00:00Z",
+                  "covered_to": "2026-12-01T21:00:00Z",
+                  "created_by": "bedcbc49-c855-4381-b701-534a2d5d516f",
+                  "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+                  "operation_id": "a9119812-d206-4c6f-a2fa-51ff514d2d39",
+                  "created_at": "2026-12-01T21:00:04Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 3,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            },
+            "records": [
+              {
+                "type": "cash_shift_reports",
+                "id": "020edec9-4c55-46e1-8447-bba439e11921",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "sequence": 1
+                }
+              },
+              {
+                "type": "cash_shift_reports",
+                "id": "a3909d49-4c62-4c72-b2c7-02041359b37d",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "sequence": 2,
+                  "previous_report_id": "020edec9-4c55-46e1-8447-bba439e11921"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "la tercera versión de la partida, con su data.version en la version del sobre: va a cuarentena",
+          "time": "2026-12-01T18:04:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "028902b4-478a-4fe9-882a-144d2bef7e16",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 4,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "restaurant_item_versions",
+                "id": "851e922f-1357-41c3-9dc9-fb2e380e1a53",
+                "version": 3,
+                "deleted": false,
+                "data": {
+                  "id": "851e922f-1357-41c3-9dc9-fb2e380e1a53",
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version": 3,
+                  "quote_line": {
+                    "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+                    "category_name": "Tacos",
+                    "groups": [
+                      {
+                        "name": "Salsa",
+                        "options": [
+                          {
+                            "name": "Salsa verde",
+                            "price": "0.00",
+                            "quantity": 1
+                          }
+                        ]
+                      }
+                    ],
+                    "name": "Tacos al pastor (orden)",
+                    "promotion": "0.00",
+                    "subtotal": "85.00",
+                    "total": "85.00"
+                  },
+                  "created_at": "2026-12-01T17:06:00Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 4,
+              "duplicate": false,
+              "records": {
+                "applied": 0,
+                "unchanged": 0,
+                "quarantined": 1
+              },
+              "data": {
+                "quarantined_records": 1
+              }
+            },
+            "alerts": {
+              "record_quarantined": 1
+            },
+            "quarantine": [
+              {
+                "type": "restaurant_item_versions",
+                "id": "851e922f-1357-41c3-9dc9-fb2e380e1a53",
+                "problem": "append_only_version"
+              }
+            ]
+          }
+        },
+        {
+          "name": "corregida, con version 1 en el sobre, se aplica y la cuarentena queda resuelta",
+          "time": "2026-12-01T18:05:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "f57cec27-c71e-47ec-8f20-9079c6fd8065",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 5,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "restaurant_item_versions",
+                "id": "851e922f-1357-41c3-9dc9-fb2e380e1a53",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "851e922f-1357-41c3-9dc9-fb2e380e1a53",
+                  "item_id": "f1b1dd21-7d1a-4a2d-b086-dbaba5df9a1a",
+                  "version": 3,
+                  "quote_line": {
+                    "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+                    "category_name": "Tacos",
+                    "groups": [
+                      {
+                        "name": "Salsa",
+                        "options": [
+                          {
+                            "name": "Salsa verde",
+                            "price": "0.00",
+                            "quantity": 1
+                          }
+                        ]
+                      }
+                    ],
+                    "name": "Tacos al pastor (orden)",
+                    "promotion": "0.00",
+                    "subtotal": "85.00",
+                    "total": "85.00"
+                  },
+                  "created_at": "2026-12-01T17:06:00Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 5,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "data": {
+                "quarantined_records": 0
+              }
+            },
+            "records": [
+              {
+                "type": "restaurant_item_versions",
+                "id": "851e922f-1357-41c3-9dc9-fb2e380e1a53",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "version": 3
+                }
+              }
+            ],
+            "quarantine": []
           }
         }
       ]
@@ -8071,6 +9446,1639 @@
           }
         }
       ]
+    },
+    {
+      "name": "legacy_replaced_without_restore",
+      "description": "El restaurante importa el historial otra vez, sin restaurar: el lote B reemplaza al A. El lote A queda reemplazado en cuanto llega su renglón con status «replaced», por cualquiera de los dos flujos; sus filas se conservan y dejan de contar. El punto de venta empieza una época nueva a propósito, y el lote B queda completo al cerrarse esa carga inicial.",
+      "start_time": "2026-12-01T18:00:00.000000Z",
+      "setup": {
+        "accounts": [
+          {
+            "ref": "cuenta-1",
+            "name": "Restaurante de Pruebas, S.A. de C.V.",
+            "email": "dueno@example.com"
+          }
+        ],
+        "branches": [
+          {
+            "ref": "sucursal-1",
+            "account": "cuenta-1",
+            "name": "Centro",
+            "license_id": "10000000-0000-4000-8000-000000000101"
+          }
+        ],
+        "link_codes": [
+          {
+            "branch": "sucursal-1",
+            "code": "CLD-7K9M-2XQ4-HT6B"
+          }
+        ],
+        "links": [
+          {
+            "installation": "installation-fixture-a",
+            "link_code": "CLD-7K9M-2XQ4-HT6B",
+            "license": "cloud-by-plan"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "época 1: carga inicial con el lote A y sus dos cobros",
+          "time": "2026-12-01T18:01:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "ff70631c-a049-45ad-99a3-c2d5885600ee",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 4,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7002",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7002,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "80.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 4,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "data": {
+                "legacy_batches_complete": [
+                  "7b048224-4b5b-4566-88d9-7aef0ca6ab91"
+                ]
+              }
+            },
+            "alerts": {
+              "legacy_batch_replaced": 0
+            }
+          }
+        },
+        {
+          "name": "época 1, live: el lote A llega con status «replaced»: deja de estar en la lista de inmediato",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "190e600b-34e2-48a4-be0a-7cee5ceca33e",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 5,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "replaced",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "replaced_at": "2026-11-20T17:00:00Z",
+                  "replaced_by": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "data": {
+                "legacy_batches_complete": []
+              }
+            },
+            "alerts": {
+              "legacy_batch_replaced": 1
+            },
+            "records": [
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false
+              }
+            ]
+          }
+        },
+        {
+          "name": "época 2, history 1: el lote A reemplazado otra vez (sin alerta nueva) y el lote B con su primer cobro",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "b6d00fd9-1d81-4b75-aedd-b1c712cb216f",
+            "data_epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 7,
+              "sent_records": 3,
+              "complete": false
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "replaced",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "replaced_at": "2026-11-20T17:00:00Z",
+                  "replaced_by": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_import_batches",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 1,
+                "quarantined": 0
+              },
+              "data": {
+                "epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+                "legacy_batches_complete": []
+              }
+            },
+            "alerts": {
+              "data_restored": 1,
+              "legacy_batch_replaced": 1
+            }
+          }
+        },
+        {
+          "name": "época 2, history 2: el resto del lote B, el cierre y el corte del historial: solo cuentan las filas del lote B",
+          "time": "2026-12-01T18:04:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "1f111e26-c633-45d1-b8af-1fab5696b746",
+            "data_epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+            "stream": "history",
+            "sequence": 2,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 7,
+              "sent_records": 7,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "legacy_payments",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935:7002",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "legacy_id": 7002,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "80.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935:7003",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "legacy_id": 7003,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "45.5000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              },
+              {
+                "type": "ledger_checkpoint",
+                "id": "31f40855-1e42-46f9-848b-704a3c6f2045",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "legacy_payments",
+                      "rows": 3,
+                      "sums": {
+                        "amount": "245.5000"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 2,
+              "duplicate": false,
+              "records": {
+                "applied": 3,
+                "unchanged": 1,
+                "quarantined": 0
+              },
+              "data": {
+                "legacy_batches_complete": [
+                  "42cedf3d-95ff-4a5f-a5a1-c4e851530935"
+                ],
+                "missing_after_restore": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "31f40855-1e42-46f9-848b-704a3c6f2045",
+                  "result": "match"
+                }
+              ]
+            },
+            "alerts": {
+              "legacy_batch_replaced": 1,
+              "control_mismatch": 0,
+              "records_missing_after_restore": 0
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "status": "replaced",
+                  "replaced_by": "42cedf3d-95ff-4a5f-a5a1-c4e851530935"
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7002",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false
+              }
+            ]
+          }
+        },
+        {
+          "name": "época 2, live: un corte limitado al lote B con batch_id",
+          "time": "2026-12-01T18:05:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "fc199baa-d187-4b09-bde2-d0cbe5f27d9b",
+            "data_epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+            "stream": "live",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "ledger_checkpoint",
+                "id": "4b1c49cb-6953-446e-873f-4b5063c558eb",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "legacy_payments",
+                      "rows": 3,
+                      "sums": {
+                        "amount": "245.5"
+                      },
+                      "batch_id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "4b1c49cb-6953-446e-873f-4b5063c558eb",
+                  "result": "match"
+                }
+              ]
+            },
+            "alerts": {
+              "control_mismatch": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "legacy_restore_before_the_import",
+      "description": "Se restaura un respaldo anterior a la importación del historial: la carga inicial de la época nueva no trae ningún lote. Al cerrarla, el lote A queda reemplazado; sus filas se conservan, sin marcar, y dejan de contar.",
+      "start_time": "2026-12-01T18:00:00.000000Z",
+      "setup": {
+        "accounts": [
+          {
+            "ref": "cuenta-1",
+            "name": "Restaurante de Pruebas, S.A. de C.V.",
+            "email": "dueno@example.com"
+          }
+        ],
+        "branches": [
+          {
+            "ref": "sucursal-1",
+            "account": "cuenta-1",
+            "name": "Centro",
+            "license_id": "10000000-0000-4000-8000-000000000101"
+          }
+        ],
+        "link_codes": [
+          {
+            "branch": "sucursal-1",
+            "code": "CLD-7K9M-2XQ4-HT6B"
+          }
+        ],
+        "links": [
+          {
+            "installation": "installation-fixture-a",
+            "link_code": "CLD-7K9M-2XQ4-HT6B",
+            "license": "cloud-by-plan"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "época 1: carga inicial con el lote A y sus dos cobros",
+          "time": "2026-12-01T18:01:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "7d028dd5-3384-4060-b29f-09408e1b38e0",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 4,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7002",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7002,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "80.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 4,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "data": {
+                "legacy_batches_complete": [
+                  "7b048224-4b5b-4566-88d9-7aef0ca6ab91"
+                ]
+              }
+            },
+            "alerts": {
+              "legacy_batch_replaced": 0
+            }
+          }
+        },
+        {
+          "name": "época 2: la carga inicial no trae el lote A; su corte del historial viene en ceros y cuadra",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "553f688b-e5a6-4b7b-930a-66c8a7b2da9c",
+            "data_epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 2,
+              "sent_records": 2,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              },
+              {
+                "type": "ledger_checkpoint",
+                "id": "10eab224-2174-4272-a6d6-6ccd1943522e",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "legacy_payments",
+                      "rows": 0,
+                      "sums": {
+                        "amount": "0.0000"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 1,
+                "quarantined": 0
+              },
+              "data": {
+                "epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+                "legacy_batches_complete": [],
+                "missing_after_restore": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "10eab224-2174-4272-a6d6-6ccd1943522e",
+                  "result": "match"
+                }
+              ]
+            },
+            "alerts": {
+              "data_restored": 1,
+              "legacy_batch_replaced": 1,
+              "control_mismatch": 0,
+              "records_missing_after_restore": 0
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "status": "completed"
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false
+              }
+            ]
+          }
+        },
+        {
+          "name": "el estado ya no informa el lote A",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "status",
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "data": {
+                "epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+                "legacy_batches_complete": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "legacy_restore_between_import_and_replacement",
+      "description": "El lote B había reemplazado al A, y se restaura un respaldo tomado entre la importación de A y su reemplazo: en la época nueva llega A con status «completed» y sus filas, y B no llega. Al cerrar la carga inicial, A vuelve a estar vigente y B queda reemplazado.",
+      "start_time": "2026-12-01T18:00:00.000000Z",
+      "setup": {
+        "accounts": [
+          {
+            "ref": "cuenta-1",
+            "name": "Restaurante de Pruebas, S.A. de C.V.",
+            "email": "dueno@example.com"
+          }
+        ],
+        "branches": [
+          {
+            "ref": "sucursal-1",
+            "account": "cuenta-1",
+            "name": "Centro",
+            "license_id": "10000000-0000-4000-8000-000000000101"
+          }
+        ],
+        "link_codes": [
+          {
+            "branch": "sucursal-1",
+            "code": "CLD-7K9M-2XQ4-HT6B"
+          }
+        ],
+        "links": [
+          {
+            "installation": "installation-fixture-a",
+            "link_code": "CLD-7K9M-2XQ4-HT6B",
+            "license": "cloud-by-plan"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "época 1: carga inicial con el lote A y sus dos cobros",
+          "time": "2026-12-01T18:01:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "a743e95b-9532-4cbb-8db9-b93644f95262",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 4,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7002",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7002,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "80.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 4,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "data": {
+                "legacy_batches_complete": [
+                  "7b048224-4b5b-4566-88d9-7aef0ca6ab91"
+                ]
+              }
+            },
+            "alerts": {
+              "legacy_batch_replaced": 0
+            }
+          }
+        },
+        {
+          "name": "época 2: el lote B reemplaza al A",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "b49e9e1d-48bb-4dca-aaa8-1f19fedfa865",
+            "data_epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 6,
+              "sent_records": 6,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "replaced",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "replaced_at": "2026-11-20T17:00:00Z",
+                  "replaced_by": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_import_batches",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935:7002",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "legacy_id": 7002,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "80.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935:7003",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                  "legacy_id": 7003,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "45.5000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 5,
+                "unchanged": 1,
+                "quarantined": 0
+              },
+              "data": {
+                "epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+                "legacy_batches_complete": [
+                  "42cedf3d-95ff-4a5f-a5a1-c4e851530935"
+                ]
+              }
+            },
+            "alerts": {
+              "data_restored": 1,
+              "legacy_batch_replaced": 1
+            }
+          }
+        },
+        {
+          "name": "época 3: llega el lote A con «completed» y sus filas, que la nube ya tenía; el lote B no llega",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "97d9479a-4869-4bf0-83f9-56cd00ba075f",
+            "data_epoch": "c41d8e5a7b2f4093a6d1e8f7b0c9a2d4",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 5,
+              "sent_records": 5,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7002",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7002,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "80.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              },
+              {
+                "type": "ledger_checkpoint",
+                "id": "8719ba0a-4467-4073-b996-5f2789080574",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "legacy_payments",
+                      "rows": 2,
+                      "sums": {
+                        "amount": "200.0000"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 3,
+                "quarantined": 0
+              },
+              "data": {
+                "epoch": "c41d8e5a7b2f4093a6d1e8f7b0c9a2d4",
+                "legacy_batches_complete": [
+                  "7b048224-4b5b-4566-88d9-7aef0ca6ab91"
+                ],
+                "missing_after_restore": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "8719ba0a-4467-4073-b996-5f2789080574",
+                  "result": "match"
+                }
+              ]
+            },
+            "alerts": {
+              "data_restored": 2,
+              "legacy_batch_replaced": 2,
+              "control_mismatch": 0
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false,
+                "data": {
+                  "status": "completed"
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "42cedf3d-95ff-4a5f-a5a1-c4e851530935:7003",
+                "version": 1,
+                "deleted": false,
+                "missing_in_pos": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "legacy_first_import_while_linked",
+      "description": "El restaurante importa su historial por primera vez con la sucursal ya vinculada. Un lote que llega con la carga inicial de su época ya cerrada se guarda, pero no queda completo. El punto de venta empieza una época nueva a propósito, y el lote queda completo al cerrarse esa carga inicial. Nada queda reemplazado.",
+      "start_time": "2026-12-01T18:00:00.000000Z",
+      "setup": {
+        "accounts": [
+          {
+            "ref": "cuenta-1",
+            "name": "Restaurante de Pruebas, S.A. de C.V.",
+            "email": "dueno@example.com"
+          }
+        ],
+        "branches": [
+          {
+            "ref": "sucursal-1",
+            "account": "cuenta-1",
+            "name": "Centro",
+            "license_id": "10000000-0000-4000-8000-000000000101"
+          }
+        ],
+        "link_codes": [
+          {
+            "branch": "sucursal-1",
+            "code": "CLD-7K9M-2XQ4-HT6B"
+          }
+        ],
+        "links": [
+          {
+            "installation": "installation-fixture-a",
+            "link_code": "CLD-7K9M-2XQ4-HT6B",
+            "license": "cloud-by-plan"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "época 1: carga inicial sin historial anterior",
+          "time": "2026-12-01T18:01:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "22006e28-b32d-4fab-b84f-5471efb8862c",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 1,
+              "sent_records": 1,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "data": {
+                "legacy_batches_complete": []
+              }
+            }
+          }
+        },
+        {
+          "name": "época 1, live: el lote A llega después del cierre: se guarda, y todavía no está completo",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "8ba1b4a1-349d-48df-9ec2-176ec09e68b3",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 2,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "data": {
+                "legacy_batches_complete": []
+              }
+            },
+            "alerts": {
+              "legacy_batch_replaced": 0
+            }
+          }
+        },
+        {
+          "name": "época 2, a propósito: la carga inicial trae el lote A con sus filas y lo deja completo",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "e9dfb1f5-ef9b-49d0-bd89-4d32194e1920",
+            "data_epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 5,
+              "sent_records": 5,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "legacy_import_batches",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "status": "completed",
+                  "format_version": 1,
+                  "backup_taken_at": "2026-10-31T06:00:00Z",
+                  "timezone": "America/Mexico_City",
+                  "started_at": "2026-11-02T16:00:00Z",
+                  "completed_at": "2026-11-02T16:20:00Z",
+                  "sales_first_at": "2024-01-02T19:00:00Z",
+                  "sales_last_at": "2026-10-30T23:50:00Z",
+                  "counts": {
+                    "payments": 1,
+                    "sale_lines": 1,
+                    "sales": 1
+                  },
+                  "has_differences": false
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7001",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7001,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "120.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "legacy_payments",
+                "id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91:7002",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "batch_id": "7b048224-4b5b-4566-88d9-7aef0ca6ab91",
+                  "legacy_id": 7002,
+                  "legacy_sale_id": 5001,
+                  "method": "cash",
+                  "method_name": "Efectivo",
+                  "reference": "",
+                  "amount": "80.0000",
+                  "received_name": "Luis",
+                  "paid_at": "2026-10-30T21:10:00Z",
+                  "legacy_shift_id": 40,
+                  "sale_status": "paid",
+                  "flags": []
+                }
+              },
+              {
+                "type": "roles",
+                "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "330bfccc-0581-4309-880b-dbe41d419e98",
+                  "code": "role_1",
+                  "name": "Mesero"
+                }
+              },
+              {
+                "type": "ledger_checkpoint",
+                "id": "ddb6fa18-42b7-4a4b-9564-bacfd05f5e8c",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "legacy_payments",
+                      "rows": 2,
+                      "sums": {
+                        "amount": "200.0000"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 3,
+                "quarantined": 0
+              },
+              "data": {
+                "epoch": "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d",
+                "legacy_batches_complete": [
+                  "7b048224-4b5b-4566-88d9-7aef0ca6ab91"
+                ],
+                "missing_after_restore": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "ddb6fa18-42b7-4a4b-9564-bacfd05f5e8c",
+                  "result": "match"
+                }
+              ]
+            },
+            "alerts": {
+              "data_restored": 1,
+              "legacy_batch_replaced": 0,
+              "control_mismatch": 0,
+              "records_missing_after_restore": 0
+            }
+          }
+        }
+      ]
     }
   ],
   "checkpoint_scenarios": [
@@ -8523,7 +11531,7 @@
     },
     {
       "name": "not_compared_before_history_completes",
-      "description": "Un corte que llega antes de que la carga inicial de la época esté completa se guarda sin comparar: no hay alerta.",
+      "description": "Un corte que llega antes de que la carga inicial de la época esté completa se guarda sin comparar: no hay alerta. Ese corte no se vuelve a comparar aunque se reenvíe después del cierre: cada corte se compara una sola vez. Por eso el corte posterior a la carga inicial se manda después del 200 del lote con complete: true.",
       "start_time": "2026-12-01T18:00:00.000000Z",
       "setup": {
         "accounts": [
@@ -8632,6 +11640,659 @@
                 {
                   "id": "d628a19b-8e51-4107-b483-0861abae2506",
                   "result": "not_compared"
+                }
+              ]
+            },
+            "alerts": {
+              "control_mismatch": 0
+            }
+          }
+        },
+        {
+          "name": "la carga inicial se cierra",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "be921fe2-0af2-4004-a3e5-3c461f6d360b",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 1,
+              "sent_records": 1,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "payments",
+                "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "100.00",
+                  "tip": "10.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 0,
+                "unchanged": 1,
+                "quarantined": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "el mismo corte, reenviado después del cierre, no se vuelve a comparar: la respuesta trae el resultado guardado",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "0731cdd5-03c4-4af5-9499-e0916e3e4f35",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 2,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "ledger_checkpoint",
+                "id": "d628a19b-8e51-4107-b483-0861abae2506",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "payments",
+                      "rows": 99,
+                      "sums": {
+                        "amount": "1.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 2,
+              "duplicate": false,
+              "records": {
+                "applied": 0,
+                "unchanged": 1,
+                "quarantined": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "d628a19b-8e51-4107-b483-0861abae2506",
+                  "result": "not_compared"
+                }
+              ]
+            },
+            "alerts": {
+              "control_mismatch": 0
+            }
+          }
+        },
+        {
+          "name": "un corte nuevo, con otro id, sí se compara",
+          "time": "2026-12-01T18:04:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "f64c0788-95f7-4545-9e33-772ec02d115c",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 3,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "ledger_checkpoint",
+                "id": "8d885540-7b31-4043-82b3-060638afd291",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "payments",
+                      "rows": 1,
+                      "sums": {
+                        "amount": "100.00",
+                        "tip": "10.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 3,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "8d885540-7b31-4043-82b3-060638afd291",
+                  "result": "match"
+                }
+              ]
+            },
+            "alerts": {
+              "control_mismatch": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "after_the_initial_load",
+      "description": "El corte posterior a la carga inicial. La carga se lee por partes mientras el restaurante sigue operando, y un cobro llega por los dos flujos. El corte sale de una instantánea posterior a la última parte y se manda por live después del 200 del cierre: cuadra, y el cobro repetido cuenta una sola vez. Después, los registros de una instantánea ocupan dos lotes y el corte va al final del último.",
+      "start_time": "2026-12-01T18:00:00.000000Z",
+      "setup": {
+        "accounts": [
+          {
+            "ref": "cuenta-1",
+            "name": "Restaurante de Pruebas, S.A. de C.V.",
+            "email": "dueno@example.com"
+          }
+        ],
+        "branches": [
+          {
+            "ref": "sucursal-1",
+            "account": "cuenta-1",
+            "name": "Centro",
+            "license_id": "10000000-0000-4000-8000-000000000101"
+          }
+        ],
+        "link_codes": [
+          {
+            "branch": "sucursal-1",
+            "code": "CLD-7K9M-2XQ4-HT6B"
+          }
+        ],
+        "links": [
+          {
+            "installation": "installation-fixture-a",
+            "link_code": "CLD-7K9M-2XQ4-HT6B",
+            "license": "cloud-by-plan"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "history 1: la primera parte de la carga inicial, con dos cobros",
+          "time": "2026-12-01T18:01:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "c9b145f6-e73a-44c9-8da5-ff7bb7cca989",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 2,
+              "complete": false
+            },
+            "records": [
+              {
+                "type": "payments",
+                "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "2ccbcc74-ea09-4754-bdc1-e7d99ec7f834",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "100.00",
+                  "tip": "10.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              },
+              {
+                "type": "payments",
+                "id": "63788fe8-c301-424c-85c3-16ccd03df086",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "63788fe8-c301-424c-85c3-16ccd03df086",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "250.50",
+                  "tip": "0.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "live 1: un cobro hecho durante la carga inicial",
+          "time": "2026-12-01T18:02:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "02815b3f-54e5-4600-b500-00ffec1dc4dc",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 1,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "payments",
+                "id": "fc3155d1-1434-4ae2-a62a-88462991604b",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "fc3155d1-1434-4ae2-a62a-88462991604b",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "80.00",
+                  "tip": "5.50",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 1,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "history 2: la última parte trae ese mismo cobro y uno más, y cierra la carga inicial",
+          "time": "2026-12-01T18:03:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "97be135d-c470-4b40-b814-aa092b2e53ae",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "history",
+            "sequence": 2,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": {
+              "total_records": 4,
+              "sent_records": 4,
+              "complete": true
+            },
+            "records": [
+              {
+                "type": "payments",
+                "id": "fc3155d1-1434-4ae2-a62a-88462991604b",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "fc3155d1-1434-4ae2-a62a-88462991604b",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "80.00",
+                  "tip": "5.50",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              },
+              {
+                "type": "payments",
+                "id": "51b48726-c5b3-4f9f-9c46-8fcdb362e180",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "51b48726-c5b3-4f9f-9c46-8fcdb362e180",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "60.00",
+                  "tip": "0.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "history",
+              "accepted_sequence": 2,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 1,
+                "quarantined": 0
+              }
+            },
+            "alerts": {
+              "record_changed_same_version": 0
+            }
+          }
+        },
+        {
+          "name": "live 2: después del 200 del cierre, el corte posterior a la carga inicial: cuatro cobros",
+          "time": "2026-12-01T18:04:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "d2fb0c3f-252b-41f9-a009-f8f106bf2879",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 2,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "ledger_checkpoint",
+                "id": "8a2d0948-f13f-49ca-81e5-588a0bf043de",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "payments",
+                      "rows": 4,
+                      "sums": {
+                        "amount": "490.50",
+                        "tip": "15.50"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 2,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "8a2d0948-f13f-49ca-81e5-588a0bf043de",
+                  "result": "match"
+                }
+              ]
+            },
+            "alerts": {
+              "control_mismatch": 0
+            }
+          }
+        },
+        {
+          "name": "live 3: el primer lote de una instantánea que ocupa dos: todavía sin corte",
+          "time": "2026-12-01T18:05:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "36176b0c-cd35-4f53-a8d8-6dcef6fdc84a",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 3,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "payments",
+                "id": "fe4eba8b-1b43-4f48-9549-e65479c0b12d",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "fe4eba8b-1b43-4f48-9549-e65479c0b12d",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "40.00",
+                  "tip": "0.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 3,
+              "duplicate": false,
+              "records": {
+                "applied": 1,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "checkpoints": []
+            }
+          }
+        },
+        {
+          "name": "live 4: el último lote de esa instantánea, con el corte al final",
+          "time": "2026-12-01T18:06:00.000000Z",
+          "installation": "installation-fixture-a",
+          "action": "batch",
+          "batch": {
+            "schema_version": "1.0",
+            "batch_id": "390acf67-1bd9-4972-97d2-88af1f1f00b3",
+            "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+            "stream": "live",
+            "sequence": 4,
+            "created_at": "2026-12-01T17:59:00.000000Z",
+            "app_version": "0.19.0",
+            "pos_schema_version": 32,
+            "history": null,
+            "records": [
+              {
+                "type": "payments",
+                "id": "123848c2-935e-4f04-ad99-ef029530343e",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "id": "123848c2-935e-4f04-ad99-ef029530343e",
+                  "account_id": "00000000-0000-4000-8000-000000000000",
+                  "shift_id": "00000000-0000-4000-8000-000000000000",
+                  "register_id": "00000000-0000-4000-8000-000000000000",
+                  "method_id": "00000000-0000-4000-8000-000000000000",
+                  "method_name": "Efectivo",
+                  "is_cash": true,
+                  "kind": "general",
+                  "amount": "10.00",
+                  "tip": "2.00",
+                  "change_given": "0.00",
+                  "reference": "",
+                  "actor_id": "00000000-0000-4000-8000-000000000000",
+                  "device_id": "00000000-0000-4000-8000-000000000000",
+                  "operation_id": "00000000-0000-4000-8000-000000000000",
+                  "created_at": "2026-12-01T18:10:40Z"
+                }
+              },
+              {
+                "type": "ledger_checkpoint",
+                "id": "1dbc4142-08cf-4d5a-8a42-e02b677ad5bb",
+                "version": 1,
+                "deleted": false,
+                "data": {
+                  "taken_at": "2026-12-01T20:00:00Z",
+                  "tables": [
+                    {
+                      "table": "payments",
+                      "rows": 6,
+                      "sums": {
+                        "amount": "540.50",
+                        "tip": "17.50"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "error_code": null,
+            "response": {
+              "stream": "live",
+              "accepted_sequence": 4,
+              "duplicate": false,
+              "records": {
+                "applied": 2,
+                "unchanged": 0,
+                "quarantined": 0
+              },
+              "checkpoints": [
+                {
+                  "id": "1dbc4142-08cf-4d5a-8a42-e02b677ad5bb",
+                  "result": "match"
                 }
               ]
             },

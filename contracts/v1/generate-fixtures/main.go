@@ -84,7 +84,7 @@ func build(fixtures *licenseFixtures) object {
 
 	return object{
 		{"fixture_version", cloudcontract.ContractVersion},
-		{"contract", "Contrato v1 entre AD-EL POS y ADEL POS Cloud (versión 1.0, candidata 1)"},
+		{"contract", "Contrato v1 entre AD-EL POS y ADEL POS Cloud (versión " + cloudcontract.ContractVersion + ")"},
 		{"warning", "Archivo generado por contracts/v1/generate-fixtures: no lo edites a mano. Las semillas y las llaves son públicas y solo sirven para pruebas."},
 		{"environment", vectorEnvironment},
 		{"host", vectorHost},

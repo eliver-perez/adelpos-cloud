@@ -110,7 +110,7 @@ func newLegacy(base *Base, rng *rand.Rand, sales int, installedAt time.Time) *Le
 		"id": legacy.BatchID, "status": "completed", "format_version": 1,
 		"backup_taken_at": instant(installedAt.Add(-2 * time.Hour)), "timezone": timezoneName,
 		"started_at": instant(installedAt.Add(-30 * time.Minute)), "completed_at": importedAt, "replaced_at": nil,
-		"sales_first_at": firstSale, "sales_last_at": lastSale, "counts": countsJSON, "has_differences": false,
+		"replaced_by": nil, "sales_first_at": firstSale, "sales_last_at": lastSale, "counts": countsJSON, "has_differences": false,
 	})
 	return legacy
 }

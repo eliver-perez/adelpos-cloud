@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/payment_settings.schema.json",
   "title": "payment_settings",
-  "description": "Configuración de cobros: tasa de IVA, turnos compartidos y límites de efectivo. Copia la tabla app.payment_settings de AD-EL POS (migraciones 0006, 0007, 0008; esquema 31). Cambia: version crece con cada cambio. id: siempre «payment_settings».",
+  "description": "Configuración de cobros: tasa de IVA, turnos compartidos y límites de efectivo. Copia la tabla app.payment_settings de AD-EL POS (migraciones 0006, 0007, 0008; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: siempre «payment_settings».",
   "type": "object",
   "required": ["tax_rate", "shared_shifts", "revision", "updated_at"],
   "properties": {

@@ -47,6 +47,13 @@ func RoleFromURL(url string) (string, error) {
 //
 // Devuelve los nombres de las migraciones que aplicó en esta llamada.
 func Migrate(ctx context.Context, ownerURL string, appRole string) ([]string, error) {
+	return migrateUpTo(ctx, ownerURL, appRole, "")
+}
+
+// migrateUpTo hace el trabajo de Migrate. Con last distinto de "" se detiene después de la
+// migración con ese nombre: lo usan las pruebas para dejar una base como la tenía una versión
+// anterior y comprobar que la migración siguiente conserva sus datos.
+func migrateUpTo(ctx context.Context, ownerURL string, appRole string, last string) ([]string, error) {
 	if !roleNamePattern.MatchString(appRole) {
 		return nil, fmt.Errorf("el usuario de la aplicación %q no tiene un nombre admitido", appRole)
 	}
@@ -86,6 +93,9 @@ func Migrate(ctx context.Context, ownerURL string, appRole string) ([]string, er
 	}
 	var applied []string
 	for _, name := range names {
+		if last != "" && name > last {
+			break
+		}
 		var done bool
 		err := connection.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM ops.schema_migrations WHERE name = $1)", name).Scan(&done)
 		if err != nil {

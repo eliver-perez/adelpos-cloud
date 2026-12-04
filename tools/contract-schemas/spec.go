@@ -1,7 +1,7 @@
 package main
 
-// La lista de tipos de registro del contrato (secciones 5.8 y 5.9 del prompt de la etapa 1):
-// qué tabla copia cada uno, qué columnas viajan, cuál es su identificador y si cambia.
+// La lista de tipos de registro del contrato (secciones 9 y 10 del contrato): qué tabla copia
+// cada uno, qué columnas viajan, cuál es su identificador y si cambia.
 
 // fieldSpec describe un campo de un registro que arma el punto de venta. Sus tipos usan los
 // mismos nombres que PostgreSQL, más «object_list» y «decimal_map».
@@ -167,6 +167,17 @@ var typeSpecs = []typeSpec{
 		"Cierres de turno, con lo contado y su diferencia."),
 	table(groupOperation, "cash_closure_comments", false, byID, []string{"0008"}, ruleAll, nil,
 		"Comentarios de los cierres de turno."),
+	// Las versiones de cada partida vendida. No viaja «request», que trae las indicaciones
+	// libres de la partida. La columna «version» es un dato de la tabla (la versión de la
+	// partida): no es la «version» de la envoltura del registro, que aquí siempre es 1.
+	table(groupOperation, "restaurant_item_versions", false, byID, []string{"0004", "0006"},
+		ruleOnly, []string{"id", "item_id", "version", "quote_line", "created_at"},
+		"Cada versión de una partida, con su cotización (quote_line): el nombre, la variante, la categoría y los complementos elegidos. Para el reporte «Complementos seleccionados»."),
+	// Los cortes de caja de cada turno. No viaja «snapshot», que es el documento completo.
+	table(groupOperation, "cash_shift_reports", false, byID, []string{"0008"},
+		ruleOnly, []string{"id", "shift_id", "kind", "sequence", "previous_report_id", "covered_from", "covered_to",
+			"created_by", "device_id", "operation_id", "created_at"},
+		"Cortes de caja de un turno: los parciales y el definitivo, sin su contenido. Para contar los cortes parciales en «Turnos de caja»."),
 
 	// ----- Inventario (cambia) -----
 	table(groupInventory, "inventory_warehouses", true, byID, inventoryMigs,
@@ -187,8 +198,8 @@ var typeSpecs = []typeSpec{
 	// ----- Historial del sistema anterior (solo se agrega, salvo legacy_import_batches) -----
 	table(groupLegacy, "legacy_import_batches", true, byID, legacyMigs,
 		ruleOnly, []string{"id", "status", "timezone", "format_version", "backup_taken_at", "started_at", "completed_at",
-			"replaced_at", "sales_first_at", "sales_last_at", "counts", "has_differences"},
-		"Lotes de importación del sistema anterior. Es el único tipo del historial que cambia (su status)."),
+			"replaced_at", "replaced_by", "sales_first_at", "sales_last_at", "counts", "has_differences"},
+		"Lotes de importación del sistema anterior. Es el único tipo del historial que cambia: su status y, cuando otro lote lo reemplaza, replaced_at y replaced_by."),
 	table(groupLegacy, "legacy_sales", false, byLegacyID, legacyMigs, ruleAll, nil,
 		"Ventas del sistema anterior."),
 	table(groupLegacy, "legacy_sale_lines", false, byLegacyID, legacyMigs, ruleAll, nil,
@@ -216,7 +227,7 @@ var typeSpecs = []typeSpec{
 	{
 		Name: "unit_cancellation", Group: groupAssembled, Mutable: false,
 		IDKind: idColumns, IDColumns: []string{"unit_id"}, Rule: ruleContract,
-		Description: "Una unidad cancelada, con su motivo y su autor, para el reporte «Productos cancelados».",
+		Description: "Una unidad cancelada, con su motivo, su autor y la mesa del momento, para los reportes «Productos cancelados» y «Modificaciones de cantidades».",
 		Fields: []fieldSpec{
 			{Name: "unit_id", Type: "uuid"},
 			{Name: "account_id", Type: "uuid"},
@@ -238,6 +249,17 @@ var typeSpecs = []typeSpec{
 			{Name: "authorized_by", Type: "uuid", Nullable: true},
 			{Name: "device_id", Type: "uuid"},
 			{Name: "released_to_kitchen", Type: "boolean"},
+			// Los campos que siguen se agregaron en la candidata 2 y son todos opcionales:
+			// el evento que agrupa la cancelación, la partida y su versión, la cantidad que
+			// tenía la partida antes del cambio, y la mesa y la unión de ese momento.
+			{Name: "event_id", Type: "uuid", Nullable: true},
+			{Name: "item_id", Type: "uuid", Nullable: true},
+			{Name: "version_id", Type: "uuid", Nullable: true},
+			{Name: "quantity_before", Type: "integer", Nullable: true},
+			{Name: "table_id", Type: "uuid", Nullable: true},
+			{Name: "table_name", Type: "text", Nullable: true},
+			{Name: "table_union_id", Type: "uuid", Nullable: true},
+			{Name: "table_union_name", Type: "text", Nullable: true},
 		},
 	},
 	{

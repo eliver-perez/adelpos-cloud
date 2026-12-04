@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/open_accounts.schema.json",
   "title": "open_accounts",
-  "description": "Foto de las cuentas abiertas en este momento, para «Mesas abiertas ahora». Registro que arma el punto de venta; no copia una tabla. Cambia: version crece con cada cambio. id: siempre «current».",
+  "description": "Foto de las cuentas abiertas en este momento, para «Mesas abiertas ahora». Registro que arma el punto de venta; no copia una tabla. Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: siempre «current».",
   "type": "object",
   "required": ["taken_at", "accounts"],
   "properties": {

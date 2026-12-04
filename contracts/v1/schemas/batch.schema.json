@@ -118,7 +118,7 @@
           "pattern": "^[A-Za-z0-9._:-]{1,200}$"
         },
         "version": {
-          "description": "La versión del registro. Siempre 1 en los tipos que solo se agregan; un entero que crece en los que cambian. Se escribe sin punto decimal ni exponente.",
+          "description": "La versión del registro. Siempre 1 en los tipos que solo se agregan; en los que cambian, un entero que crece cada vez que ese registro cambia (contrato, sección 8.5). Se escribe sin punto decimal ni exponente.",
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991

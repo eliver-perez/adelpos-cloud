@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_sales_recognitions.schema.json",
   "title": "legacy_sales_recognitions",
-  "description": "El libro de ventas del sistema anterior, con importes de 4 decimales. Copia la tabla app.legacy_sales_recognitions de AD-EL POS (migraciones 0024; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <batch_id>:<sequence>.",
+  "description": "El libro de ventas del sistema anterior, con importes de 4 decimales. Copia la tabla app.legacy_sales_recognitions de AD-EL POS (migraciones 0024; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <batch_id>:<sequence>.",
   "type": "object",
   "required": ["sequence", "batch_id", "entry_kind", "legacy_sale_id", "sale_folio", "recognized_at", "opened_at", "mode", "tax_estimated", "quantity", "gross", "discount", "charge", "net", "base", "tax"],
   "properties": {

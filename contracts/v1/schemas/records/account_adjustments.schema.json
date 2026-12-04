@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/account_adjustments.schema.json",
   "title": "account_adjustments",
-  "description": "Descuentos, cortesías y cargos aplicados a una cuenta. Copia la tabla app.account_adjustments de AD-EL POS (migraciones 0006, 0009; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "Descuentos, cortesías y cargos aplicados a una cuenta. Copia la tabla app.account_adjustments de AD-EL POS (migraciones 0006, 0009; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "account_id", "kind", "scope", "method", "value", "amount", "courtesy", "concept", "reason", "actor_id", "device_id", "operation_id", "created_at"],
   "properties": {

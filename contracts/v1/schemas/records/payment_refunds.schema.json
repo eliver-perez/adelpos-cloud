@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/payment_refunds.schema.json",
   "title": "payment_refunds",
-  "description": "Devoluciones de cobros, con su desglose de impuestos (tax_breakdown). Copia la tabla app.payment_refunds de AD-EL POS (migraciones 0006; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "Devoluciones de cobros, con su desglose de impuestos (tax_breakdown). Copia la tabla app.payment_refunds de AD-EL POS (migraciones 0006; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "payment_id", "account_id", "kind", "shift_id", "register_id", "method_id", "method_name", "is_cash", "amount", "tip", "reason", "reference", "tax_breakdown", "actor_id", "device_id", "operation_id", "created_at"],
   "properties": {

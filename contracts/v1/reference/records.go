@@ -118,7 +118,7 @@ type RecordType struct {
 	Mutable bool
 	// ID es la regla de su identificador.
 	ID IDRule
-	// Migrations son las migraciones de AD-EL POS que definen su tabla (esquema 31).
+	// Migrations son las migraciones de AD-EL POS que definen su tabla.
 	Migrations []string
 	// ColumnsRule dice cómo se escogieron sus columnas, y Excluded cuáles no se envían.
 	ColumnsRule string

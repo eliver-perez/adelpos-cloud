@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/catalog_categories.schema.json",
   "title": "catalog_categories",
-  "description": "Categorías del menú. Copia la tabla app.catalog_categories de AD-EL POS (migraciones 0003, 0007, 0015; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Categorías del menú. Copia la tabla app.catalog_categories de AD-EL POS (migraciones 0003, 0007, 0015; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "description", "active", "sort_order", "revision", "updated_at"],
   "properties": {

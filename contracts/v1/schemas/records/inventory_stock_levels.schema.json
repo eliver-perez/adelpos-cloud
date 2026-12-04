@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/inventory_stock_levels.schema.json",
   "title": "inventory_stock_levels",
-  "description": "Mínimos y máximos de cada insumo en cada almacén. Copia la tabla app.inventory_stock_levels de AD-EL POS (migraciones 0010, 0011, 0014; esquema 31). Cambia: version crece con cada cambio. id: <item_id>:<warehouse_id>.",
+  "description": "Mínimos y máximos de cada insumo en cada almacén. Copia la tabla app.inventory_stock_levels de AD-EL POS (migraciones 0010, 0011, 0014; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <item_id>:<warehouse_id>.",
   "type": "object",
   "required": ["item_id", "warehouse_id", "revision", "updated_by", "updated_at"],
   "properties": {

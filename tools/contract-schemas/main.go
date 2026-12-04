@@ -32,9 +32,21 @@ const (
 	recordSchemasDir = "contracts/v1/schemas/records"
 	generatedGoPath  = "contracts/v1/reference/recordtypes_gen.go"
 	schemaIDBase     = "https://adelpos.example/cloud-contract/v1/schemas/"
-	contractVersion  = "1.0.0-rc.1"
-	posSchemaVersion = 31
+	contractVersion  = "1.0.0-rc.2"
+	// posSchemaVersion es el esquema de AD-EL POS contra el que se comprobaron las columnas.
+	// annexSchemaVersion es el esquema del que se extrajo el anexo A. Son distintos porque el
+	// anexo no se volvió a extraer: AD-EL POS comparó sus columnas del esquema 32 con
+	// record-types.json y no encontró ninguna diferencia (la migración 0032 solo agrega una
+	// tabla que no viaja).
+	posSchemaVersion   = 32
+	annexSchemaVersion = 31
 )
+
+// annexSource dice, en los archivos generados, de dónde salieron las columnas.
+func annexSource() string {
+	return annexPath + ", anexo A (extraído del esquema " + strconv.Itoa(annexSchemaVersion) +
+		" de AD-EL POS; las tablas del contrato no cambian en el esquema " + strconv.Itoa(posSchemaVersion) + ")"
+}
 
 // column es una columna de un tipo, ya resuelta: con su tipo del contrato y si admite null.
 type column struct {
@@ -351,9 +363,10 @@ func recordSchema(resolved resolvedType) object {
 		origin = "Copia la tabla app." + spec.Table + " de AD-EL POS (migraciones " +
 			strings.Join(spec.Migrations, ", ") + "; esquema " + strconv.Itoa(posSchemaVersion) + ")."
 	}
-	behaviour := "Solo se agrega: version siempre 1 y no admite deleted."
+	// «version» y «deleted» son los de la envoltura del registro, no columnas de «data».
+	behaviour := "Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted."
 	if spec.Mutable {
-		behaviour = "Cambia: version crece con cada cambio."
+		behaviour = "Cambia: la version de su envoltura crece cada vez que ese registro cambia."
 	}
 	schema := object{
 		{"$schema", "https://json-schema.org/draft/2020-12/schema"},
@@ -485,8 +498,12 @@ func recordTypesDocument(types []resolvedType) object {
 	return object{
 		{"contract_version", contractVersion},
 		{"source", object{
-			{"document", "docs/referencia/MODELO_DATOS_PARA_NUBE.md, anexo A"},
+			{"document", annexPath + ", anexo A"},
 			{"pos_schema_version", posSchemaVersion},
+			{"annex_schema_version", annexSchemaVersion},
+			{"note", "El anexo A se extrajo del esquema " + strconv.Itoa(annexSchemaVersion) +
+				" de AD-EL POS. Las tablas del contrato no cambian en el esquema " + strconv.Itoa(posSchemaVersion) +
+				": AD-EL POS comparó sus columnas con este archivo y no encontró diferencias."},
 		}},
 		{"forbidden_columns", object{
 			{"exact", stringList(forbiddenExact)},
@@ -535,7 +552,7 @@ func annexDocument(types []resolvedType, tables map[string]*annexTable) object {
 		})
 	}
 	return object{
-		{"source", "docs/referencia/MODELO_DATOS_PARA_NUBE.md, anexo A (esquema " + strconv.Itoa(posSchemaVersion) + " de AD-EL POS)"},
+		{"source", annexSource()},
 		{"note", "Lista extraída del anexo A por tools/contract-schemas. Sirve para probar que cada esquema de records/ coincide con su tabla."},
 		{"tables", list},
 	}
@@ -548,7 +565,9 @@ func goSource(types []resolvedType) ([]byte, error) {
 	source.WriteString("// docs/referencia/MODELO_DATOS_PARA_NUBE.md. NO EDITAR A MANO.\n")
 	source.WriteString("// Para regenerarlo, desde la raíz del repositorio: go run ./tools/contract-schemas\n\n")
 	source.WriteString("package cloudcontract\n\n")
-	source.WriteString("// POSSchemaVersion es el número de esquema de AD-EL POS del que salieron estas columnas.\n")
+	source.WriteString("// POSSchemaVersion es el número de esquema de AD-EL POS contra el que se comprobaron estas\n")
+	source.WriteString("// columnas. El anexo A se extrajo del esquema " + strconv.Itoa(annexSchemaVersion) +
+		"; las tablas del contrato no cambian en el " + strconv.Itoa(posSchemaVersion) + ".\n")
 	fmt.Fprintf(&source, "const POSSchemaVersion = %d\n\n", posSchemaVersion)
 	source.WriteString("// generatedRecordTypes es la lista de tipos de registro del contrato, en su orden.\n")
 	source.WriteString("var generatedRecordTypes = []*RecordType{\n")

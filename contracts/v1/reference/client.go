@@ -62,6 +62,12 @@ type Client struct {
 	Now func() time.Time
 }
 
+// HealthResponse es la respuesta de GET /api/health: si la nube está viva y de qué entorno es.
+type HealthResponse struct {
+	Status      string `json:"status"`
+	Environment string `json:"environment"`
+}
+
 // Challenge es la respuesta de POST /challenges.
 type Challenge struct {
 	ChallengeID string `json:"challenge_id"`
@@ -219,6 +225,52 @@ func HostFromBaseURL(baseURL string) (string, error) {
 		host = strings.TrimSuffix(host, ":80")
 	}
 	return host, nil
+}
+
+// apiSuffix es el final de la dirección base de la API. De ahí cuelgan todas las rutas, menos
+// la de salud.
+const apiSuffix = "/api/v1"
+
+// HealthURL devuelve la dirección de GET /api/health a partir de la dirección base de la API.
+// La ruta de salud está fuera de «/api/v1» (contrato, sección 6.4):
+//
+//	https://cloud.sicrat.com/api/v1   →  https://cloud.sicrat.com/api/health
+//	http://localhost:8710/api/v1      →  http://localhost:8710/api/health
+func HealthURL(baseURL string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSuffix(baseURL, "/"))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return "", errors.New("la dirección de la nube no es válida")
+	}
+	if !strings.HasSuffix(parsed.Path, apiSuffix) {
+		return "", errors.New("la dirección base de la nube debe terminar en /api/v1")
+	}
+	parsed.Path = strings.TrimSuffix(parsed.Path, apiSuffix) + "/api/health"
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String(), nil
+}
+
+// Health consulta GET /api/health, sin firma y sin desafío.
+//
+// El punto de venta la llama antes de vincularse (contrato, sección 3.2): si el entorno que
+// responde la nube no es el de la licencia de la instalación, no presenta la clave de conexión
+// y muestra «Esta dirección es de otro entorno». EnvironmentMatches hace esa comparación.
+func (client *Client) Health(ctx context.Context) (*HealthResponse, error) {
+	address, err := HealthURL(client.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	var response HealthResponse
+	if err := client.do(ctx, http.MethodGet, address, nil, nil, &response); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+// EnvironmentMatches dice si la nube es del mismo entorno para el que firma esta instalación
+// (client.Environment, que debe ser el de su licencia).
+func (client *Client) EnvironmentMatches(health *HealthResponse) bool {
+	return health != nil && health.Environment != "" && health.Environment == client.Environment
 }
 
 // RequestChallenge pide un desafío de un solo uso para el par de la instalación.
@@ -390,14 +442,19 @@ func (client *Client) signed(ctx context.Context, method string, route string, e
 	return client.send(ctx, method, route, headers, body, target)
 }
 
-// send hace la petición HTTP y lee la respuesta: con estado 200 la decodifica en target; con
-// cualquier otro devuelve un *APIError.
+// send hace una petición a una ruta de la API (las que cuelgan de la dirección base).
 func (client *Client) send(ctx context.Context, method string, route string, headers map[string]string, body []byte, target any) error {
+	return client.do(ctx, method, strings.TrimSuffix(client.BaseURL, "/")+route, headers, body, target)
+}
+
+// do hace la petición HTTP a una dirección completa y lee la respuesta: con estado 200 la
+// decodifica en target; con cualquier otro devuelve un *APIError.
+func (client *Client) do(ctx context.Context, method string, address string, headers map[string]string, body []byte, target any) error {
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
 	}
-	request, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(client.BaseURL, "/")+route, reader)
+	request, err := http.NewRequestWithContext(ctx, method, address, reader)
 	if err != nil {
 		return err
 	}

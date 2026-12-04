@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/inventory_warehouses.schema.json",
   "title": "inventory_warehouses",
-  "description": "Almacenes. Copia la tabla app.inventory_warehouses de AD-EL POS (migraciones 0010, 0011, 0014; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Almacenes. Copia la tabla app.inventory_warehouses de AD-EL POS (migraciones 0010, 0011, 0014; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "description", "active", "is_default", "revision", "updated_at"],
   "properties": {

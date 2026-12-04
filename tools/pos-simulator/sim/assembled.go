@@ -1,6 +1,8 @@
 package sim
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"math/rand/v2"
 	"time"
 )
@@ -99,20 +101,30 @@ func operationCheckpoint(base *Base) []any {
 }
 
 // legacyCheckpoint calcula las tablas de un corte de control del historial del sistema
-// anterior, limitado a su lote de importación.
-func legacyCheckpoint(legacy *LegacyState) []any {
+// anterior.
+//
+// Con onlyBatch el corte se limita a su lote de importación (batch_id): es el que cierra la
+// carga inicial. Sin él cuenta las tablas completas, como cualquier otro corte. En la base
+// solo están las filas del lote vigente (al reemplazar un lote, AD-EL POS borra sus filas),
+// así que la nube debe comparar contra los lotes vigentes y no contar las filas que conserva
+// de los reemplazados.
+func legacyCheckpoint(legacy *LegacyState, onlyBatch bool) []any {
+	var batchID any
+	if onlyBatch {
+		batchID = legacy.BatchID
+	}
 	return []any{
 		map[string]any{
 			"table": "legacy_sales_recognitions", "rows": legacy.RecognitionRows,
 			"sums": map[string]any{
 				"net": formatScaled(legacy.RecognitionNet, 4), "tax": formatScaled(legacy.RecognitionTax, 4),
 			},
-			"max_sequence": nil, "batch_id": legacy.BatchID,
+			"max_sequence": nil, "batch_id": batchID,
 		},
 		map[string]any{
 			"table": "legacy_payments", "rows": legacy.PaymentRows,
 			"sums":         map[string]any{"amount": formatScaled(legacy.PaymentAmount, 4)},
-			"max_sequence": nil, "batch_id": legacy.BatchID,
+			"max_sequence": nil, "batch_id": batchID,
 		},
 	}
 }
@@ -120,4 +132,28 @@ func legacyCheckpoint(legacy *LegacyState) []any {
 // checkpointRecord arma un registro «ledger_checkpoint» con las tablas dadas.
 func checkpointRecord(rng *rand.Rand, takenAt time.Time, tables []any) (id string, data map[string]any) {
 	return newUUID(rng), map[string]any{"taken_at": instant(takenAt), "tables": tables}
+}
+
+// dailyCheckpointDelay devuelve el retraso fijo de una instalación para su corte de control
+// diario: de 0 a 119 minutos, calculado con su server_id (los primeros 4 bytes de su SHA-256,
+// módulo 120). Así cada restaurante manda su corte siempre a la misma hora, y los de todos
+// los restaurantes quedan repartidos en dos horas (contrato, sección 12.3).
+func dailyCheckpointDelay(serverID string) time.Duration {
+	sum := sha256.Sum256([]byte(serverID))
+	return time.Duration(binary.BigEndian.Uint32(sum[:4])%120) * time.Minute
+}
+
+// dailyCheckpointClock devuelve la hora local a la que esta instalación manda su corte de
+// control diario: la hora de inicio del día del restaurante
+// (inventory_settings.operating_day_cutoff) más su retraso fijo. Devuelve también las dos
+// partes. Si la base no trae la hora de inicio del día, usa la de AD-EL POS: las 05:00.
+func dailyCheckpointClock(base *Base, serverID string) (clock string, cutoff string, delay time.Duration) {
+	start := time.Date(2000, 1, 1, 5, 0, 0, 0, time.UTC)
+	if settings := base.Get("inventory_settings", "inventory_settings"); settings != nil {
+		if parsed, err := time.Parse("15:04:05", textOf(settings.Data, "operating_day_cutoff")); err == nil {
+			start = parsed
+		}
+	}
+	delay = dailyCheckpointDelay(serverID)
+	return start.Add(delay).Format("15:04"), start.Format("15:04"), delay
 }

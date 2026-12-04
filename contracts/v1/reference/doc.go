@@ -17,8 +17,8 @@
 package cloudcontract
 
 // ContractVersion es la versión del contrato que implementa este código. La etiqueta del
-// repositorio es «v1.0.0-rc.1»: la versión 1.0, candidata 1.
-const ContractVersion = "1.0.0-rc.1"
+// repositorio es «v» seguida de esta versión.
+const ContractVersion = "1.0.0-rc.2"
 
 // SchemaVersion es el valor de «schema_version» en cada lote.
 const SchemaVersion = "1.0"

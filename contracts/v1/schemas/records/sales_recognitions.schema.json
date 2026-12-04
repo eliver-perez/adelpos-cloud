@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/sales_recognitions.schema.json",
   "title": "sales_recognitions",
-  "description": "El libro de ventas: un renglón por cada reconocimiento o reversa de venta, con su sequence. Copia la tabla app.sales_recognitions de AD-EL POS (migraciones 0017, 0031; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "El libro de ventas: un renglón por cada reconocimiento o reversa de venta, con su sequence. Copia la tabla app.sales_recognitions de AD-EL POS (migraciones 0017, 0031; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "sequence", "closing_id", "recognition_kind", "recognized_at", "account_id", "account_folio", "mode", "origin", "source_kind", "is_courtesy", "tax_rate", "quantity", "gross", "promotion", "discount", "courtesy", "charge", "net", "base", "tax", "recorded_at"],
   "properties": {

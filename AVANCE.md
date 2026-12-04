@@ -184,7 +184,8 @@ propietario conozca:
 
 ### Preguntas para la conversación de AD-EL POS
 
-Antes de publicar el contrato `v1.0.0` (están explicadas en `docs/INTEGRACION_ADEL_POS.md`, sección 16):
+Antes de publicar el contrato `v1.0.0`. **AD-EL POS las contestó todas en la etapa 2:** cómo quedó cada una está
+en `docs/INTEGRACION_ADEL_POS.md`, sección 16.1.
 
 1. ¿Es viable la **tabla de salida**, escrita en la misma transacción de cada operación y con su posición bajo
    el candado `7820148305`? ¿Qué módulos no toman hoy ese candado?
@@ -200,11 +201,259 @@ Antes de publicar el contrato `v1.0.0` (están explicadas en `docs/INTEGRACION_A
 
 ---
 
+## Etapa 2 — Contrato v1.0.0 (candidata 2) y correcciones de la instalación
+
+**Estado: terminada** el 4 de diciembre de 2026. Versión `1.0.0-rc.2`. Lo que falta ya no es de programación: es
+lo que le toca al propietario y la confirmación de AD-EL POS («Lo que le toca al propietario», más abajo).
+
+**Prompt:** `docs/ETAPAS/ETAPA_2_CONTRATO_V1_0_0_Y_CORRECCIONES.md`.
+
+**De dónde sale.** AD-EL POS revisó la candidata 1 contra su código y propuso 16 cambios
+(`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 4). El propietario aceptó 15 y decidió no aplicar uno: las
+notas de las cuentas se siguen enviando (D-087 y D-088). Además, el respaldo diario falló en el VPS y había que
+corregirlo.
+
+### Qué cambia, en corto
+
+- **Ninguna venta espera por la nube.** La tabla de salida de AD-EL POS ya no usa el candado de las ventas. Por
+  eso la versión de un registro solo tiene que crecer por registro, y el mismo registro puede llegar dos veces
+  (en la carga inicial y como cambio) sin que sea un error.
+- **Los cortes de control son uno al día,** y ya no cada hora ni al cerrar cada turno.
+- **El historial importado dos veces ya no se cuenta doble.** La nube lleva el estado de cada lote de importación:
+  un lote reemplazado conserva sus filas, pero deja de contar.
+- **Tres reportes que no se podían reproducir ya se pueden:** «Modificaciones de cantidades», «Complementos
+  seleccionados» y los cortes parciales de «Turnos de caja». Para eso hay ocho campos nuevos en las cancelaciones
+  y dos tipos de registro nuevos (son 55).
+- **Antes de vincularse, AD-EL POS pregunta a la nube de qué entorno es,** y avisa si no es el de su licencia, sin
+  gastar la clave de conexión.
+- **El punto de venta puede empezar una época nueva a propósito:** es la salida segura cuando ya no sabe qué
+  recibió la nube.
+- **El respaldo del VPS quedó corregido:** corre completo como el usuario `postgres`, sin cambiar de usuario.
+
+El detalle, cambio por cambio, está en `contracts/v1/CAMBIOS.md`.
+
+### Qué se hizo
+
+| Parte | Dónde |
+| --- | --- |
+| Las 7 decisiones del propietario y las 12 que se tomaron al programar | `docs/DECISIONS.md`, de D-087 a D-105 |
+| `docs/` entra al repositorio, después de buscar secretos | `.gitignore` |
+| El contrato, candidata 2: los 15 cambios en el documento, el OpenAPI, los esquemas, la referencia y los vectores | `contracts/v1/` |
+| Dos tipos de registro nuevos (55 en total) y campos nuevos en otros dos | `contracts/v1/schemas/`, `tools/contract-schemas/` |
+| **El documento de cambios para AD-EL POS** | `contracts/v1/CAMBIOS.md` |
+| El servicio: el historial importado dos veces (el estado de cada lote y la alerta `legacy_batch_replaced`) | `migrations/0002_historial_reemplazado.sql`, `internal/ingest/legacy.go` |
+| El servicio: sin alerta falsa cuando la carga inicial por partes repite un registro | `internal/records/` |
+| 7 escenarios y 9 casos nuevos en los vectores, todos recorridos por HTTP en las pruebas | `contracts/v1/fixtures/vectors.json`, `internal/integration/` |
+| La referencia y el simulador consultan el entorno de la nube antes de vincular | `contracts/v1/reference/client.go`, `tools/pos-simulator/` |
+| El simulador se comporta como el AD-EL POS del contrato nuevo, con dos comandos nuevos (`epoca-nueva` y `legacy-importar`) | `tools/pos-simulator/` |
+| La prueba de punta a punta, con tres recorridos nuevos (23 pasos) | `scripts/e2e-local.sh` |
+| El respaldo corregido: guion y unidad de systemd | `deploy/` |
+| La guía de instalación, con el paso nuevo 14 para actualizar el VPS | `docs/DEPLOY_TEST_UBUNTU_24_04.md` |
+| La guía de integración, reescrita con los cambios | `docs/INTEGRACION_ADEL_POS.md` |
+| Arquitectura y seguridad, al día | `docs/ARQUITECTURA.md`, `docs/SECURITY.md` |
+
+### Revisión de cierre
+
+La lista de la sección 8.1 del prompt, corrida completa el 4 de diciembre de 2026:
+
+| Qué | Resultado |
+| --- | --- |
+| `gofmt -l .` y `go vet ./...` (los tres módulos) | Sin nada que reportar |
+| `ADELCLOUD_REQUIRE_DB=1 go test ./...`, contra el clúster local | Pasan los 21 paquetes con pruebas |
+| Lo mismo con `-race` en `internal/integration` | Pasa |
+| `cd contracts/v1/reference && go test ./...` | Pasa |
+| Regenerar `vectors.json` dos veces | Idéntico las dos veces, e idéntico al guardado |
+| `scripts/validate-contract.sh --with-service` | Válido. Con **Redocly CLI 2.87.0**: `openapi.yaml` y sus ejemplos. Con **ajv 8.20.0**: 60 esquemas válidos, y 1,255 respuestas reales del servicio los cumplen |
+| `go run ./tools/contract-schemas -check` | 58 archivos generados al día, con los dos tipos nuevos |
+| `scripts/e2e-local.sh` | Todo bien: 23 pasos en 23 segundos |
+| La prueba de volumen | Pasa: 2 min 28 s (abajo). La primera corrida falló por un error de la propia prueba, que se corrigió |
+| `docs/` fuera de `.gitignore` y sin secretos | Se revisaron los 281 archivos que entran al repositorio: ninguna llave privada, ningún `.env` real y ninguna contraseña de la base local. Las cadenas de conexión que hay son ejemplos (`CAMBIA_ESTA_CONTRASENA`), variables, salidas enmascaradas o datos de prueba |
+| Los enlaces del contrato y de la guía | 86 enlaces entre archivos, en todos los documentos: ninguno roto en el contrato, en la guía ni en los demás documentos propios. Hay uno roto en la copia del contrato de licencias (abajo) |
+| Cada cambio, aplicado en todas sus piezas | `contracts/v1/CAMBIOS.md`, sección 2: se armó con la diferencia real contra la etiqueta `v1.0.0-rc.1` |
+| Los documentos | Al día: `AVANCE.md`, `README.md`, `docs/DECISIONS.md`, `docs/ARQUITECTURA.md`, `docs/SECURITY.md`, `docs/INTEGRACION_ADEL_POS.md` y la guía de instalación |
+
+Después de corregir la prueba de volumen se repitieron el formato, la compilación, `go vet` y todas las pruebas
+(también con `-race`): pasan. Lo demás de la lista no depende de ese archivo.
+
+### Prueba de volumen
+
+La misma prueba de la etapa 1, en la misma Mac, el 4 de diciembre de 2026 (qué mide y cómo repetirla: «Prueba de
+volumen» de la etapa 1). Con el simulador nuevo cambia una cosa: después de cada carga inicial manda un lote más,
+por `live`, con su corte de control (D-102). La prueba ahora cuenta y mide ese lote aparte.
+
+| Medida | Etapa 1 | Etapa 2 |
+| --- | --- | --- |
+| Registros de la carga inicial | 2,000,931 | 2,000,931 |
+| Lotes de la carga inicial | 401 | 401 |
+| Tiempo total, de punta a punta | 2 min 21 s | 2 min 28 s (incluye el lote nuevo del corte) |
+| Velocidad | 14,149 registros por segundo | 13,534 registros por segundo |
+| Tiempo de la nube por lote, promedio | 280 ms | 291 ms |
+| Primeros 20 lotes (tabla vacía) | 245 ms por lote | 251 ms por lote |
+| Últimos 20 lotes (tabla con 2 millones) | 469 ms por lote | 510 ms por lote |
+| Lote más lento | 4.2 s | 5.1 s |
+| El lote del corte de control posterior a la carga inicial | No existía | 598 ms |
+| Tamaño de `facts.records` con sus índices | 2,305 MB | 2,305 MB |
+| Tamaño de la base completa | 2,425 MB | 2,426 MB |
+
+Con la tabla ya llena:
+
+| Operación | Etapa 1 | Etapa 2 |
+| --- | --- | --- |
+| Un lote normal del día (40 cuentas con sus pagos y renglones) | 47 ms (26 ms en la nube) | 48 ms (30 ms en la nube) |
+| Un corte de control de 6 tablas | 530 ms | 607 ms (590 ms en la nube) |
+| Restaurar un respaldo y cerrar la carga inicial nueva | 1.4 s | 2.06 s: 1.4 s del lote que cierra la carga, igual que antes, y 625 ms del lote nuevo con su corte |
+
+**Conclusión: sigue sin hacer falta optimizar.** Lo que la candidata 2 agrega es un corte de control al terminar
+cada carga inicial, de unos 0.6 s con 2 millones de registros.
+
+**Lo que se midió de más, y lo que no se investigó:**
+
+- **El corte de control tarda un poco más, y se sabe por qué.** Al comparar el historial anterior, la nube ahora
+  toma solo los lotes vigentes, en lugar de un lote. Se midió con `EXPLAIN ANALYZE` sobre la tabla ya cargada, en
+  una de las tablas del historial (`legacy_sales_recognitions`, 682,435 filas): 319 ms con el filtro nuevo, 255 ms
+  con el de la candidata 1 y 244 ms sin filtro. El plan es el esperado (un recorrido en paralelo y una unión por
+  hash).
+- **Toda la corrida fue un 5% más lenta que en la etapa 1.** Las dos corridas de hoy dieron lo mismo (2 min 29 s
+  y 2 min 28 s), contra 2 min 21 s de las dos de la etapa 1. No se investigó si es la Mac o el código nuevo. No
+  cambia la conclusión.
+- **En la primera corrida, dos operaciones tardaron el doble:** el corte de control con la tabla llena (1.4 s) y
+  el lote que cierra la restauración (2.1 s). En la segunda no se repitió (607 ms y 1.4 s). Tampoco se investigó;
+  lo probable, sin comprobar, es el mantenimiento automático de PostgreSQL sobre una tabla recién cargada. Un
+  corte de control puede tardar entonces entre 0.6 y 1.4 s en esta Mac.
+- **No se repitió la medición con los límites de peticiones encendidos** (la de 5 min 45 s de la etapa 1). Los
+  límites no cambiaron; la carga inicial manda un lote más.
+
+### Lo que se encontró y se corrigió al cerrar
+
+- **La prueba de volumen no se había puesto al día con el simulador nuevo, y falló en la primera corrida.** Solo
+  corre cuando se pide, así que nadie la había corrido desde que el simulador manda, después de cada carga
+  inicial, un lote más con su corte de control. La prueba comparaba 401 lotes guardados contra 402 enviados. El
+  error era de la prueba, no del servicio: ahora cuenta y mide ese lote aparte.
+- **La guía de integración enlazaba dos veces un archivo que todavía no existía** (`contracts/v1/CAMBIOS.md`). Ya
+  existe, y también lo enlazan el contrato y los dos `README.md`.
+- **Dos reglas del contrato que no estaban en la lista de lo que AD-EL POS debe revisar:** que los campos nuevos
+  de las cancelaciones se envían «siempre que se tengan», y que el contrato no define el contenido de
+  `quote_line`. Se agregaron a `contracts/v1/CAMBIOS.md` (sección 4.1) y a la guía de integración (sección 16.2).
+
+### Decisiones tomadas sin consultar
+
+Están en `docs/DECISIONS.md`, de la D-094 a la D-105, cada una con su motivo:
+
+| Decisión | Qué |
+| --- | --- |
+| D-094 | Al versionar `docs/` entra también la copia del contrato de licencias (`third_party/…/docs/`), que la misma regla del `.gitignore` dejaba fuera |
+| D-095 | El contrato dice «esquema 32», y el anexo del modelo de datos (extraído del 31) no se vuelve a extraer: AD-EL POS ya comprobó que no hay diferencias |
+| D-096 | Los dos tipos nuevos. El contrato no define el contenido de `quote_line`: viaja tal cual, y el de los vectores es solo un ejemplo |
+| D-097 | En la carga inicial, la misma versión con otro contenido no deja alerta en los tipos que cambian. **Falta que AD-EL POS lo confirme** |
+| D-098 | Cuatro precisiones que el contrato agrega a las propuestas de AD-EL POS, para que nada quede implícito |
+| D-099 | El historial reemplazado en el servicio: el estado de cada lote, y cómo filtrarán los reportes |
+| D-100 | Los cortes de control nuevos no cambian la comparación del servicio, y por qué |
+| D-101 a D-103 | El simulador: versiones, época con semilla, qué corte manda cada comando, y lo que no recorre |
+| D-104 | El respaldo queda sin ninguna capacidad, y su guion se niega a correr como `root` |
+| D-105 | La referencia y el simulador consultan el entorno antes de vincular |
+
+### Lo que conviene que el propietario sepa
+
+- **Al subir esta etapa, `docs/` se hace público por primera vez** (el repositorio es público). No trae secretos,
+  pero sí el modelo de datos de AD-EL POS, los requisitos, las respuestas de AD-EL POS y los prompts de las dos
+  etapas. Si algo de eso no debe ser público, hay que decidirlo antes de subir.
+- **La unidad nueva del respaldo solo se revisó por lectura,** porque no hay systemd en la Mac. El guion sí se
+  corrió contra el clúster local. Se comprueba en el VPS con el paso 14.2 de la guía.
+- **Los motivos de D-089 y D-092** (el aviso de privacidad y la dirección del panel) los redactó Claude Code a
+  partir de lo que decidió el propietario. Conviene leerlos.
+- **La alerta `data_restored` también sale cuando el punto de venta empieza una época a propósito.** La nube no
+  distingue los dos casos.
+- **La migración `0002` no aplica hacia atrás la regla de «el lote no llegó en la época».** Deja como
+  reemplazados solo los lotes que el punto de venta ya había marcado así. La regla se aplica en el siguiente
+  cierre de carga inicial (D-099).
+- **La nube no rechaza lo que el contrato excluye, salvo las columnas prohibidas.** Si AD-EL POS enviara por error
+  las indicaciones de una partida (`request`) o el documento de un corte de caja (`snapshot`), la nube los
+  guardaría: acepta cualquier columna que no conozca, para no romper la sincronización cuando AD-EL POS agregue
+  columnas (`docs/SECURITY.md`, sección 3.4). **Queda como pregunta para el propietario:** ¿debe la nube mandar a
+  cuarentena esas dos columnas, como hace con una contraseña? Sería un cambio al contrato, y por eso no se hizo.
+- **Hay un enlace roto que no se puede corregir aquí:** la guía de la copia del contrato de licencias
+  (`third_party/adelpos-license-contract-v1.1.1/docs/INTEGRACION_CLOUD.md`) apunta a un archivo del proyecto de
+  licencias que no se copió. La copia va sin cambios y una prueba vigila su SHA-256.
+- **Al inicio de la etapa se corrió por error un `git stash`,** que se deshizo enseguida con
+  `git stash pop --index`. No se perdió nada.
+
+### Lo que le toca al propietario
+
+1. **Revisar y subir el código.** El mensaje de commit propuesto está abajo, en «Textos de la entrega». La
+   etiqueta es `v1.0.0-rc.2`.
+2. **Actualizar el VPS** con el paso 14 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`, «Actualizar de 1.0.0-rc.1 a
+   1.0.0-rc.2». Son cinco partes, en este orden: copiar `deploy/` otra vez, corregir el respaldo, programarlo,
+   actualizar el programa (con su respaldo previo y la migración `0002`) y comprobar con el simulador.
+3. **Llevar a la conversación de AD-EL POS** el mensaje de abajo, para que confirme la candidata 2 con
+   `contracts/v1/CAMBIOS.md`. Va después de subir la etiqueta: el mensaje la cita.
+4. **Cuando AD-EL POS confirme,** una sesión corta cambia `1.0.0-rc.2` por `1.0.0`, sin ningún otro cambio, y se
+   etiqueta `v1.0.0` (los pasos están en `docs/REANUDAR.md`). Si pide correcciones, se hace una candidata 3.
+5. **Sigue pendiente de la etapa 1,** antes de recibir restaurantes reales: una copia de los respaldos fuera del
+   VPS, y el límite de 60 desafíos por minuto si se quiere una carga inicial más rápida. El aviso de privacidad
+   ya está decidido (D-089): lo muestra AD-EL POS antes de conectar, y su redacción final es del propietario.
+
+### Textos de la entrega
+
+**El mensaje de commit propuesto** (la etiqueta es `v1.0.0-rc.2`):
+
+```text
+Etapa 2: contrato v1 candidata 2 y correcciones de la instalación (1.0.0-rc.2)
+
+- Contrato v1 (candidata 2): 15 de los 16 cambios que propuso AD-EL POS (C1 a C12 y C14 a C16),
+  en el documento, el OpenAPI, los esquemas, la referencia y los vectores. C13 no se aplicó.
+  El detalle está en contracts/v1/CAMBIOS.md.
+- Tabla de salida sin candado: la versión crece por registro, y el mismo registro puede llegar
+  por los dos flujos. Cortes de control una vez al día. Época con semilla propia y a propósito.
+- 55 tipos de registro: se agregan restaurant_item_versions y cash_shift_reports, ocho campos en
+  las cancelaciones de unidades y replaced_by en legacy_import_batches.
+- Servicio: el estado de cada lote del historial anterior (migración 0002) y la alerta
+  legacy_batch_replaced; sin alerta falsa cuando la carga inicial por partes repite un registro.
+- Consulta de entorno (GET /api/health) antes de vincular, en la referencia y el simulador.
+- Simulador con epoca-nueva y legacy-importar; prueba de punta a punta de 23 pasos.
+- deploy/: el respaldo corre como el usuario postgres. Guía de instalación con el paso 14, para
+  actualizar el VPS de la 1.0.0-rc.1 a la 1.0.0-rc.2.
+- docs/ entra al repositorio: guía de integración reescrita, arquitectura, seguridad y
+  decisiones D-087 a D-105.
+```
+
+**El mensaje para la conversación de AD-EL POS,** listo para pegar:
+
+```text
+La nube publicó la candidata 2 del contrato v1: versión `1.0.0-rc.2`, etiqueta `v1.0.0-rc.2` del
+repositorio de ADEL POS Cloud, carpeta `contracts/v1/`.
+
+De los 16 cambios que propusiste se aplicaron 15: C1 a C12 y C14 a C16. C13 no se aplicó, por decisión
+del propietario: `restaurant_accounts.notes` se sigue enviando.
+
+Lee `contracts/v1/CAMBIOS.md`; no hace falta releer el contrato completo. Revisa contra tu código:
+
+1. **Sección 2:** que cada cambio quedó como lo propusiste, en todas sus piezas.
+2. **Sección 4.1:** once precisiones que la nube agregó al contrato. Confírmalas una por una. Las dos
+   que más importan:
+   - la 1: en la carga inicial, la misma versión con otro contenido no deja alerta en los tipos que
+     cambian;
+   - la 10: el contrato da por hecho que toda cancelación de unidades trae `event_id`, `item_id`,
+     `version_id` y `quantity_before`. Confirma que es así en tus tres caminos de cancelación.
+3. **Sección 4.2:** seis sugerencias de la guía de integración (`docs/INTEGRACION_ADEL_POS.md`), que
+   no son parte del contrato. Di qué harás con cada una. La primera toca la exactitud de la carga
+   inicial: el cuidado al juntar la lectura por `ctid` con el filtro del disparador.
+
+Para comprobar la copia: `cd contracts/v1/reference && go test ./...`. El cambio exacto contra la
+candidata 1: `git diff v1.0.0-rc.1 v1.0.0-rc.2 -- contracts/v1/`.
+
+Contesta una de dos cosas: **«candidata 2 confirmada»**, o la lista de correcciones, cada una con la
+sección del contrato y el motivo. Si confirmas, la `v1.0.0` serán estos mismos archivos con solo el
+número de versión cambiado. Si hay correcciones, saldrá una candidata 3.
+```
+
+---
+
 ## Lo que sigue
 
 | Etapa | Qué |
 | --- | --- |
-| En AD-EL POS | La tabla de salida, el envío en segundo plano y la pantalla de configuración. Con sus respuestas se cierra el contrato `v1.0.0` |
-| Portal | Cuentas con contraseña; que el dueño vincule y desvincule sus sucursales; avisos por correo |
+| Contrato `v1.0.0` | Cuando AD-EL POS confirme la candidata 2: el mismo código con el número de versión cambiado, y la etiqueta `v1.0.0` |
+| En AD-EL POS | La tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea». AD-EL POS lo estimó en dos etapas (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
+| Portal | Cuentas con contraseña; que el dueño vincule y desvincule sus sucursales; avisos por correo. El panel de administración irá en `cloud-admin.sicrat.com` |
 | Reportes | Los reportes en línea, con el día comercial de cada restaurante |
 | Producción | Otro entorno, con las llaves de licencias de producción y respaldos fuera del servidor |

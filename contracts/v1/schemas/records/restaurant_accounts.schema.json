@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/restaurant_accounts.schema.json",
   "title": "restaurant_accounts",
-  "description": "Cuentas del restaurante, con los datos del cliente (customer_name, phone, name y notes). Copia la tabla app.restaurant_accounts de AD-EL POS (migraciones 0004, 0006; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Cuentas del restaurante, con los datos del cliente (customer_name, phone, name y notes). Copia la tabla app.restaurant_accounts de AD-EL POS (migraciones 0004, 0006; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "folio", "mode", "name", "price_list_id", "customer_name", "phone", "origin", "notes", "state", "opened_by", "assigned_user_id", "device_id", "created_at", "updated_at", "revision"],
   "properties": {

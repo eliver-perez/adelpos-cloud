@@ -378,12 +378,13 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 	contentHash string, request Request) (*Result, error) {
 	now := request.Now
 	scope := records.Scope{
-		AccountID: link.AccountID,
-		BranchID:  link.BranchID,
-		LinkID:    link.ID,
-		EpochID:   current.ID,
-		BatchID:   batch.BatchID,
-		Now:       now,
+		AccountID:   link.AccountID,
+		BranchID:    link.BranchID,
+		LinkID:      link.ID,
+		EpochID:     current.ID,
+		BatchID:     batch.BatchID,
+		InitialLoad: batch.Stream == cloudcontract.StreamHistory,
+		Now:         now,
 	}
 	checkpointScope := checkpoints.Scope{
 		AccountID:       link.AccountID,
@@ -407,6 +408,8 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 	outcomes := []wire.CheckpointResult{}
 	segment := make([]records.Row, 0, len(batch.Records))
 	var timezone *string
+	// legacyBatches: el lote trae algún renglón de legacy_import_batches (también borrado).
+	legacyBatches := false
 
 	flush := func() error {
 		partial, err := records.Apply(ctx, tx, scope, segment)
@@ -435,6 +438,9 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 
 		if row.Type == typeEstablishment && !row.Deleted {
 			timezone = timezoneOf(row.Data)
+		}
+		if row.Type == typeLegacyImportBatches {
+			legacyBatches = true
 		}
 		if row.Type == checkpoints.RecordType && !row.Deleted {
 			if err := flush(); err != nil {
@@ -492,6 +498,14 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 			},
 		}, now)
 		if err != nil {
+			return nil, err
+		}
+	}
+
+	// El historial del sistema anterior: si el lote trajo renglones de legacy_import_batches,
+	// el estado de esos lotes se pone al día con lo que quedó guardado.
+	if legacyBatches {
+		if err := syncLegacyBatches(ctx, tx, link, current, false, now); err != nil {
 			return nil, err
 		}
 	}

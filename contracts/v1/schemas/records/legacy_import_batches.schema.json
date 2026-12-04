@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_import_batches.schema.json",
   "title": "legacy_import_batches",
-  "description": "Lotes de importación del sistema anterior. Es el único tipo del historial que cambia (su status). Copia la tabla app.legacy_import_batches de AD-EL POS (migraciones 0024; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Lotes de importación del sistema anterior. Es el único tipo del historial que cambia: su status y, cuando otro lote lo reemplaza, replaced_at y replaced_by. Copia la tabla app.legacy_import_batches de AD-EL POS (migraciones 0024; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "status", "format_version", "timezone", "started_at", "counts", "has_differences"],
   "properties": {
@@ -44,6 +44,11 @@
       "type": ["string", "null"],
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
       "$comment": "timestamp with time zone"
+    },
+    "replaced_by": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
     },
     "sales_first_at": {
       "type": ["string", "null"],

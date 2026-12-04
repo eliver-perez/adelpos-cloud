@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/payment_authorizations.schema.json",
   "title": "payment_authorizations",
-  "description": "Autorizaciones de un supervisor. Copia la tabla app.payment_authorizations de AD-EL POS (migraciones 0006; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "description": "Autorizaciones de un supervisor. Copia la tabla app.payment_authorizations de AD-EL POS (migraciones 0006; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <id>.",
   "type": "object",
   "required": ["id", "operation_id", "scope", "account_id", "amount", "requested_by", "authorized_by", "device_id", "created_at"],
   "properties": {

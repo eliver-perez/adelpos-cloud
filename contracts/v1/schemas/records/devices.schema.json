@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/devices.schema.json",
   "title": "devices",
-  "description": "Terminales del restaurante. Nunca viaja su secreto. Copia la tabla app.devices de AD-EL POS (migraciones 0002, 0023; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Terminales del restaurante. Nunca viaja su secreto. Copia la tabla app.devices de AD-EL POS (migraciones 0002, 0023; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "name", "created_at", "kind"],
   "properties": {

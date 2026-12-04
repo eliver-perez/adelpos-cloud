@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	cloudcontract "adelpos.example/cloud-contract"
 
 	"github.com/eliver-perez/adelpos-cloud/internal/audit"
 	"github.com/eliver-perez/adelpos-cloud/internal/db"
@@ -387,11 +390,59 @@ type RecordCount struct {
 	LastUpdated time.Time
 }
 
-// Records cuenta los registros de una sucursal por tipo. Con recordType devuelve solo ese tipo.
-func (admin *Admin) Records(ctx context.Context, branchID string, recordType string) (*BranchInfo, []RecordCount, error) {
+// LegacyLot es un lote del historial del sistema anterior, con su estado en la nube
+// (contrato, sección 11.5).
+type LegacyLot struct {
+	ID string
+	// FirstSeenAt es cuándo conoció la nube el lote.
+	FirstSeenAt time.Time
+	// CompletedAt es cuándo quedó completo: cuando se cerró una carga inicial que lo traía.
+	// Es nil si todavía no lo está.
+	CompletedAt *time.Time
+	// ReplacedAt es cuándo quedó reemplazado, o nil si no lo está.
+	ReplacedAt *time.Time
+	// ReplacedReason es el motivo del reemplazo: alerts.LegacyReplacedByPOS (lo dijo el punto
+	// de venta) o alerts.LegacyNotInEpoch (no llegó en la carga inicial de una época nueva).
+	// Vacío si no está reemplazado.
+	ReplacedReason string
+	// Rows cuenta las filas legacy_* del lote que la nube guarda. Se conservan aunque el lote
+	// esté reemplazado.
+	Rows int64
+}
+
+// Current dice si el lote está vigente: completo y no reemplazado. Solo las filas de los
+// lotes vigentes cuentan en los reportes.
+func (lot LegacyLot) Current() bool {
+	return lot.CompletedAt != nil && lot.ReplacedAt == nil
+}
+
+// legacyPrefix es el prefijo de los tipos del historial del sistema anterior.
+const legacyPrefix = "legacy_"
+
+// IsLegacyType dice si un tipo de registro es del historial del sistema anterior.
+func IsLegacyType(recordType string) bool {
+	return strings.HasPrefix(recordType, legacyPrefix)
+}
+
+// legacyRowTypes devuelve los tipos del contrato cuyas filas pertenecen a un lote del
+// historial anterior: los «legacy_…» que tienen la columna batch_id.
+func legacyRowTypes() []string {
+	var names []string
+	for _, recordType := range cloudcontract.RecordTypes() {
+		if IsLegacyType(recordType.Name) && recordType.Column("batch_id") != nil {
+			names = append(names, recordType.Name)
+		}
+	}
+	return names
+}
+
+// Records cuenta los registros de una sucursal por tipo y devuelve los lotes del historial
+// del sistema anterior con su estado. Con recordType devuelve solo ese tipo, y los lotes solo
+// si el tipo es del historial anterior.
+func (admin *Admin) Records(ctx context.Context, branchID string, recordType string) (*BranchInfo, []RecordCount, []LegacyLot, error) {
 	info, err := admin.branchInfo(ctx, admin.Pool, branchID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	const query = `
 		SELECT type, bool_and(known_type), count(*),
@@ -404,24 +455,68 @@ func (admin *Admin) Records(ctx context.Context, branchID string, recordType str
 		ORDER BY type`
 	rows, err := admin.Pool.Query(ctx, query, info.ID, recordType)
 	if err != nil {
-		return nil, nil, fmt.Errorf("no se pudieron contar los registros: %w", err)
+		return nil, nil, nil, fmt.Errorf("no se pudieron contar los registros: %w", err)
 	}
 	defer rows.Close()
 	var list []RecordCount
 	for rows.Next() {
 		var item RecordCount
 		if err := rows.Scan(&item.Type, &item.Known, &item.Total, &item.Deleted, &item.Missing, &item.LastUpdated); err != nil {
-			return nil, nil, fmt.Errorf("no se pudo leer el conteo de registros: %w", err)
+			return nil, nil, nil, fmt.Errorf("no se pudo leer el conteo de registros: %w", err)
 		}
 		list = append(list, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("no se pudieron contar los registros: %w", err)
+		return nil, nil, nil, fmt.Errorf("no se pudieron contar los registros: %w", err)
 	}
 	rows.Close()
-	err = admin.auditRead(ctx, "admin.records", info.AccountID, info.ID, map[string]any{"type": recordType, "types": len(list)})
-	if err != nil {
-		return nil, nil, err
+
+	var lots []LegacyLot
+	if recordType == "" || IsLegacyType(recordType) {
+		lots, err = admin.legacyLots(ctx, info.ID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
 	}
-	return info, list, nil
+	err = admin.auditRead(ctx, "admin.records", info.AccountID, info.ID,
+		map[string]any{"type": recordType, "types": len(list), "legacy_batches": len(lots)})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return info, list, lots, nil
+}
+
+// legacyLots devuelve los lotes del historial anterior que la nube conoce de una sucursal,
+// del primero que conoció al último, cada uno con su estado y con cuántas filas guarda.
+func (admin *Admin) legacyLots(ctx context.Context, branchID string) ([]LegacyLot, error) {
+	const query = `
+		SELECT lb.legacy_batch_id::text, lb.first_seen_at, lb.completed_at, lb.replaced_at,
+		       coalesce(lb.replaced_reason, ''), coalesce(counts.total, 0)
+		FROM ingest.legacy_batches lb
+		LEFT JOIN (
+			SELECT r.data->>'batch_id' AS lot, count(*) AS total
+			FROM facts.records r
+			WHERE r.branch_id = $1 AND r.type = ANY($2::text[]) AND NOT r.deleted
+			GROUP BY 1
+		) counts ON counts.lot = lb.legacy_batch_id::text
+		WHERE lb.branch_id = $1
+		ORDER BY lb.first_seen_at, lb.legacy_batch_id`
+	rows, err := admin.Pool.Query(ctx, query, branchID, legacyRowTypes())
+	if err != nil {
+		return nil, fmt.Errorf("no se pudieron consultar los lotes del historial anterior: %w", err)
+	}
+	defer rows.Close()
+	var lots []LegacyLot
+	for rows.Next() {
+		var lot LegacyLot
+		err := rows.Scan(&lot.ID, &lot.FirstSeenAt, &lot.CompletedAt, &lot.ReplacedAt, &lot.ReplacedReason, &lot.Rows)
+		if err != nil {
+			return nil, fmt.Errorf("no se pudo leer un lote del historial anterior: %w", err)
+		}
+		lots = append(lots, lot)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("no se pudieron consultar los lotes del historial anterior: %w", err)
+	}
+	return lots, nil
 }

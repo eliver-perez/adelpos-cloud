@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_discounts.schema.json",
   "title": "legacy_discounts",
-  "description": "Descuentos del sistema anterior. Copia la tabla app.legacy_discounts de AD-EL POS (migraciones 0024; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <batch_id>:<position>.",
+  "description": "Descuentos del sistema anterior. Copia la tabla app.legacy_discounts de AD-EL POS (migraciones 0024; esquema 32). Solo se agrega: la version de su envoltura es siempre 1, y no admite deleted. id: <batch_id>:<position>.",
   "type": "object",
   "required": ["batch_id", "position", "legacy_sale_id", "description", "amount", "flags"],
   "properties": {

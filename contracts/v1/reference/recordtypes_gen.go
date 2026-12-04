@@ -4,8 +4,9 @@
 
 package cloudcontract
 
-// POSSchemaVersion es el número de esquema de AD-EL POS del que salieron estas columnas.
-const POSSchemaVersion = 31
+// POSSchemaVersion es el número de esquema de AD-EL POS contra el que se comprobaron estas
+// columnas. El anexo A se extrajo del esquema 31; las tablas del contrato no cambian en el 32.
+const POSSchemaVersion = 32
 
 // generatedRecordTypes es la lista de tipos de registro del contrato, en su orden.
 var generatedRecordTypes = []*RecordType{
@@ -796,6 +797,46 @@ var generatedRecordTypes = []*RecordType{
 		},
 	},
 	{
+		Name:        "restaurant_item_versions",
+		Group:       "operation",
+		Table:       "restaurant_item_versions",
+		Mutable:     false,
+		ID:          IDRule{Kind: "columns", Value: "", Columns: []string{"id"}},
+		Migrations:  []string{"0004", "0006"},
+		ColumnsRule: "only",
+		Excluded:    []string{"order_id", "request", "author_id", "device_id", "tax_rate"},
+		Columns: []Column{
+			{Name: "id", Kind: KindUUID},
+			{Name: "item_id", Kind: KindUUID},
+			{Name: "version", Kind: KindInteger},
+			{Name: "quote_line", Kind: KindJSON},
+			{Name: "created_at", Kind: KindTimestamp},
+		},
+	},
+	{
+		Name:        "cash_shift_reports",
+		Group:       "operation",
+		Table:       "cash_shift_reports",
+		Mutable:     false,
+		ID:          IDRule{Kind: "columns", Value: "", Columns: []string{"id"}},
+		Migrations:  []string{"0008"},
+		ColumnsRule: "only",
+		Excluded:    []string{"snapshot"},
+		Columns: []Column{
+			{Name: "id", Kind: KindUUID},
+			{Name: "shift_id", Kind: KindUUID},
+			{Name: "kind", Kind: KindText},
+			{Name: "sequence", Kind: KindInteger},
+			{Name: "previous_report_id", Kind: KindUUID, Nullable: true},
+			{Name: "covered_from", Kind: KindTimestamp},
+			{Name: "covered_to", Kind: KindTimestamp},
+			{Name: "created_by", Kind: KindUUID},
+			{Name: "device_id", Kind: KindUUID},
+			{Name: "operation_id", Kind: KindUUID},
+			{Name: "created_at", Kind: KindTimestamp},
+		},
+	},
+	{
 		Name:        "inventory_warehouses",
 		Group:       "inventory",
 		Table:       "inventory_warehouses",
@@ -926,7 +967,7 @@ var generatedRecordTypes = []*RecordType{
 		ID:          IDRule{Kind: "columns", Value: "", Columns: []string{"id"}},
 		Migrations:  []string{"0024"},
 		ColumnsRule: "only",
-		Excluded:    []string{"seq", "run_id", "package_fingerprint", "package_sha256", "package_bytes", "package_created_at", "package_tool", "package_product_version", "source", "imported_by", "imported_by_username", "imported_device", "replaced_by", "validation", "report"},
+		Excluded:    []string{"seq", "run_id", "package_fingerprint", "package_sha256", "package_bytes", "package_created_at", "package_tool", "package_product_version", "source", "imported_by", "imported_by_username", "imported_device", "validation", "report"},
 		Columns: []Column{
 			{Name: "id", Kind: KindUUID},
 			{Name: "status", Kind: KindText},
@@ -936,6 +977,7 @@ var generatedRecordTypes = []*RecordType{
 			{Name: "started_at", Kind: KindTimestamp},
 			{Name: "completed_at", Kind: KindTimestamp, Nullable: true},
 			{Name: "replaced_at", Kind: KindTimestamp, Nullable: true},
+			{Name: "replaced_by", Kind: KindUUID, Nullable: true},
 			{Name: "sales_first_at", Kind: KindTimestamp, Nullable: true},
 			{Name: "sales_last_at", Kind: KindTimestamp, Nullable: true},
 			{Name: "counts", Kind: KindJSON},
@@ -1297,6 +1339,14 @@ var generatedRecordTypes = []*RecordType{
 			{Name: "authorized_by", Kind: KindUUID, Nullable: true},
 			{Name: "device_id", Kind: KindUUID},
 			{Name: "released_to_kitchen", Kind: KindBoolean},
+			{Name: "event_id", Kind: KindUUID, Nullable: true},
+			{Name: "item_id", Kind: KindUUID, Nullable: true},
+			{Name: "version_id", Kind: KindUUID, Nullable: true},
+			{Name: "quantity_before", Kind: KindInteger, Nullable: true},
+			{Name: "table_id", Kind: KindUUID, Nullable: true},
+			{Name: "table_name", Kind: KindText, Nullable: true},
+			{Name: "table_union_id", Kind: KindUUID, Nullable: true},
+			{Name: "table_union_name", Kind: KindText, Nullable: true},
 		},
 	},
 	{

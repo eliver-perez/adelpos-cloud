@@ -3,23 +3,24 @@
 Esta carpeta es **todo lo que AD-EL POS necesita** para enviar sus datos a ADEL POS Cloud: qué manda, cómo lo firma
 y qué responde la nube. AD-EL POS la copia **sin cambios**.
 
-**Versión 1.0, candidata 1** (`1.0.0-rc.1`). Etiqueta del repositorio: `v1.0.0-rc.1`. La definitiva (`v1.0.0`) se
-publica cuando la conversación de AD-EL POS confirme lo que lista la sección 17.3 del contrato.
+**Versión 1.0, candidata 2** (`1.0.0-rc.2`). Etiqueta del repositorio: `v1.0.0-rc.2`. La definitiva (`v1.0.0`) se
+publica cuando la conversación de AD-EL POS confirme esta candidata (sección 17.3 del contrato).
 
 ## Qué hay aquí
 
 | Archivo | Qué es | Cómo se mantiene |
 | --- | --- | --- |
 | [`CONTRATO_NUBE_ADEL_POS.md`](CONTRATO_NUBE_ADEL_POS.md) | **El contrato**, en español. Si otro archivo difiere, **manda este** | A mano |
+| [`CAMBIOS.md`](CAMBIOS.md) | Lo que cambió de la candidata 1 a la candidata 2, cambio por cambio: qué secciones del contrato, qué esquemas, qué parte de la referencia y qué vectores. Es lo que hay que leer para confirmar la candidata 2 | A mano |
 | [`openapi.yaml`](openapi.yaml) | OpenAPI 3.1: las rutas, los encabezados, los cuerpos, las respuestas y los errores, con ejemplos | A mano |
 | [`schemas/batch.schema.json`](schemas/batch.schema.json) | El sobre de un lote y la envoltura de cada registro | A mano |
 | [`schemas/record.schema.json`](schemas/record.schema.json) | La envoltura de un registro suelto. Apunta a la definición que está en el esquema del lote | A mano |
 | [`schemas/requests.schema.json`](schemas/requests.schema.json) | Los cuerpos de pedir un desafío, vincular, entregar una licencia y desvincularse, y los formatos de texto (UUID, llave, firma, instante, clave de conexión) | A mano |
 | [`schemas/responses.schema.json`](schemas/responses.schema.json) | Las respuestas `200` de cada ruta | A mano |
 | [`schemas/error.schema.json`](schemas/error.schema.json) | La forma de un error y lo que trae `details` con cada código | A mano |
-| [`schemas/records/`](schemas/records/) | **Un esquema por tipo de registro** (53): las columnas de `data` | Generado |
+| [`schemas/records/`](schemas/records/) | **Un esquema por tipo de registro** (55): las columnas de `data` | Generado |
 | [`schemas/record-types.json`](schemas/record-types.json) | La lista de los tipos de registro, legible por un programa: su regla de `id`, sus columnas, si cambian o solo se agregan, y las columnas prohibidas | Generado |
-| [`schemas/annex-columns.json`](schemas/annex-columns.json) | Las columnas de cada tabla de AD-EL POS (esquema 31) de las que salieron los esquemas. Sirve para probarlos | Generado |
+| [`schemas/annex-columns.json`](schemas/annex-columns.json) | Las columnas de cada tabla de AD-EL POS de las que salieron los esquemas (extraídas del esquema 31; las tablas del contrato no cambian en el 32). Sirve para probarlos | Generado |
 | [`reference/`](reference/) | Código de referencia en Go, **solo con la biblioteca estándar** (módulo `adelpos.example/cloud-contract`, Go 1.22) | A mano, salvo `recordtypes_gen.go` |
 | [`fixtures/vectors.json`](fixtures/vectors.json) | Los vectores de prueba: casos con su resultado esperado | Generado |
 | [`generate-fixtures/`](generate-fixtures/) | El programa que genera los vectores, de forma determinista | A mano |
@@ -39,8 +40,9 @@ Todos los esquemas son JSON Schema 2020-12.
    - la comparación de la hora (`clock.go`);
    - el catálogo de errores, con lo que debe hacer el punto de venta en cada uno (`errors.go`);
    - un cliente de ejemplo, que pide el desafío, firma y envía cada petición, y obtiene de la dirección base el
-     host que se firma (`client.go`). En AD-EL POS la firma debe pasar por su módulo de licencias: la llave
-     privada no sale de ahí.
+     host que se firma (`client.go`). También consulta el entorno de la nube antes de vincular (`Health` y
+     `EnvironmentMatches`; contrato, sección 3.2). En AD-EL POS la firma debe pasar por su módulo de licencias:
+     la llave privada no sale de ahí.
 3. **Pasa los vectores con tu propio código.** Las secciones 1 a 7 y 13 de `fixtures/vectors.json` no necesitan un
    servidor (contrato, sección 18). Las secciones 8 a 12 son escenarios paso a paso y sirven como ejemplos de cada
    respuesta de la nube; `scenario_format`, dentro del archivo, explica cómo se leen.
@@ -50,8 +52,11 @@ Todos los esquemas son JSON Schema 2020-12.
    - un esquema no puede comprobar que una fecha exista, ni que el `id` de un registro coincida con sus columnas.
 
    El código de `reference/` sí revisa todo eso, igual que la nube: la nube valida con ese mismo código.
-5. **Prueba contra una nube.** La guía de integración (`docs/INTEGRACION_ADEL_POS.md`, en el repositorio de
-   ADEL POS Cloud) explica cómo levantar una nube local y cómo usar el entorno de prueba `cloud.sicrat.com`.
+5. **Prueba contra una nube.** La guía de integración
+   ([`docs/INTEGRACION_ADEL_POS.md`](../../docs/INTEGRACION_ADEL_POS.md)) explica cómo levantar una nube local y
+   cómo usar el entorno de prueba `cloud.sicrat.com`. La guía no es parte de esta carpeta: está en el repositorio
+   de ADEL POS Cloud (`github.com/eliver-perez/adelpos-cloud`), en la misma etiqueta que este contrato, y el enlace
+   solo funciona ahí.
 
 Las semillas y las llaves de los vectores son **públicas y solo sirven para pruebas**. Una nube que confíe en esas
 llaves solo debe existir en la computadora de un desarrollador.
@@ -65,7 +70,8 @@ cd reference && go test ./...
 ```
 
 Esas pruebas ejecutan los vectores contra el código de referencia y comparan el contrato en español con el código:
-la tabla de errores, las tablas de tipos de registro, los ejemplos de mensajes firmados y los límites.
+la tabla de errores, las tablas de tipos de registro, los ejemplos de mensajes firmados y los límites. También
+prueban, contra un servidor de mentira, la consulta de entorno del cliente de ejemplo.
 
 Las demás comprobaciones se hacen en el repositorio de ADEL POS Cloud, desde su raíz:
 

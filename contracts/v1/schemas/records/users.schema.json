@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/users.schema.json",
   "title": "users",
-  "description": "Usuarios del punto de venta. Nunca viajan su contraseña ni su PIN. Copia la tabla app.users de AD-EL POS (migraciones 0002, 0025; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "description": "Usuarios del punto de venta. Nunca viajan su contraseña ni su PIN. Copia la tabla app.users de AD-EL POS (migraciones 0002, 0025; esquema 32). Cambia: la version de su envoltura crece cada vez que ese registro cambia. id: <id>.",
   "type": "object",
   "required": ["id", "username", "display_name", "role_id", "active", "created_at", "updated_at"],
   "properties": {

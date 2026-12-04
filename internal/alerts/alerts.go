@@ -30,17 +30,33 @@ const (
 	// TypeEpochSuperseded: llegó un lote de una época anterior a la vigente. Hay dos bases
 	// enviando a la vez.
 	TypeEpochSuperseded = "epoch_superseded"
-	// TypeDataRestored: se restauró un respaldo en el restaurante (época nueva).
+	// TypeDataRestored: empezó una época nueva. Se restauró un respaldo en el restaurante, o el
+	// punto de venta la empezó a propósito (contrato, sección 11.2): la nube no los distingue.
 	TypeDataRestored = "data_restored"
 	// TypeRecordsMissingAfterRestore: después de restaurar, hay registros que la nube tiene y
 	// el punto de venta ya no.
 	TypeRecordsMissingAfterRestore = "records_missing_after_restore"
+	// TypeLegacyBatchReplaced: un lote del historial del sistema anterior quedó reemplazado. El
+	// punto de venta lo envió con status «replaced», o no llegó en la carga inicial de una época
+	// nueva. Sus filas se conservan y dejan de contar en los reportes.
+	TypeLegacyBatchReplaced = "legacy_batch_replaced"
 	// TypeControlMismatch: un corte de control no cuadra con lo que tiene la nube.
 	TypeControlMismatch = "control_mismatch"
 	// TypeRecordChangedSameVersion: llegó un registro con la misma versión y otro contenido.
 	TypeRecordChangedSameVersion = "record_changed_same_version"
 	// TypeRecordQuarantined: uno o más registros de un lote no cumplieron su esquema.
 	TypeRecordQuarantined = "record_quarantined"
+)
+
+// Motivos por los que un lote del historial anterior queda reemplazado (contrato, sección
+// 11.5). Van en el campo «reason» del detalle de TypeLegacyBatchReplaced y en el estado del
+// lote (ingest.legacy_batches.replaced_reason).
+const (
+	// LegacyReplacedByPOS: el punto de venta envió el lote con status «replaced», o borrado.
+	LegacyReplacedByPOS = "replaced_by_pos"
+	// LegacyNotInEpoch: se cerró la carga inicial de una época y el renglón del lote no llegó
+	// en ella: la base del punto de venta ya no lo tiene.
+	LegacyNotInEpoch = "not_in_epoch"
 )
 
 // descriptions es el texto en español de cada tipo, para los listados de administración.
@@ -51,8 +67,9 @@ var descriptions = map[string]string{
 	TypeSequenceConflict:           "Secuencia repetida con otro contenido: posible copia del equipo o máquina virtual restaurada",
 	TypeBatchIDConflict:            "Identificador de lote repetido con otra secuencia",
 	TypeEpochSuperseded:            "Llegó un lote de una época anterior: hay dos bases enviando a la vez",
-	TypeDataRestored:               "Se restauró un respaldo en el restaurante",
+	TypeDataRestored:               "Empezó una época nueva: se restauró un respaldo en el restaurante, o el punto de venta la empezó a propósito",
 	TypeRecordsMissingAfterRestore: "Después de restaurar, hay registros que ya no están en el punto de venta",
+	TypeLegacyBatchReplaced:        "Un lote del historial anterior quedó reemplazado: sus filas ya no cuentan en los reportes",
 	TypeControlMismatch:            "Un corte de control no cuadra",
 	TypeRecordChangedSameVersion:   "Llegó un registro con la misma versión y otro contenido",
 	TypeRecordQuarantined:          "Hay registros en cuarentena",
