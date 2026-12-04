@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/requests.schema.json",
+  "title": "Peticiones",
+  "description": "Los cuerpos de las peticiones que no son lotes, y los formatos de texto que comparten con los encabezados de firma (contrato, secciones 2.2, 4, 5.2, 6.1 y 15.2). Cada esquema está en $defs. Si un cuerpo no cumple el suyo, la nube responde 400 invalid_request con el campo en details.field. Los campos desconocidos se ignoran.",
+  "$defs": {
+    "ChallengeRequest": {
+      "title": "Pedir un desafío",
+      "description": "El cuerpo de POST /api/v1/challenges (contrato, sección 4).",
+      "type": "object",
+      "required": ["purpose", "server_id", "installation_public_key"],
+      "properties": {
+        "purpose": {
+          "description": "Para qué es el desafío: «link» para vincular; «request» para cualquier petición firmada.",
+          "type": "string",
+          "enum": ["link", "request"]
+        },
+        "server_id": {
+          "$ref": "#/$defs/serverId"
+        },
+        "installation_public_key": {
+          "$ref": "#/$defs/publicKey"
+        }
+      },
+      "additionalProperties": true
+    },
+    "LinkRequest": {
+      "title": "Vincular",
+      "description": "El cuerpo de POST /api/v1/links (contrato, sección 5.2). No lleva encabezados de firma: la prueba de posesión va en «proof».",
+      "type": "object",
+      "required": [
+        "link_code",
+        "server_id",
+        "installation_public_key",
+        "license_jws",
+        "app_version",
+        "pos_time",
+        "challenge_id",
+        "proof"
+      ],
+      "properties": {
+        "link_code": {
+          "$ref": "#/$defs/linkCode"
+        },
+        "server_id": {
+          "$ref": "#/$defs/serverId"
+        },
+        "installation_public_key": {
+          "$ref": "#/$defs/publicKey"
+        },
+        "license_jws": {
+          "$ref": "#/$defs/licenseJws"
+        },
+        "app_version": {
+          "$ref": "#/$defs/appVersion"
+        },
+        "pos_time": {
+          "description": "La hora del punto de venta al firmar. Entra en el mensaje firmado tal como viaja aquí.",
+          "$ref": "#/$defs/instant"
+        },
+        "challenge_id": {
+          "description": "El challenge_id de un desafío con purpose «link», pedido para este par.",
+          "$ref": "#/$defs/uuid"
+        },
+        "proof": {
+          "description": "La prueba de posesión: la firma Ed25519 del mensaje ADELPOS-CLOUD-V1-LINK (contrato, sección 5.3).",
+          "$ref": "#/$defs/signature"
+        }
+      },
+      "additionalProperties": true
+    },
+    "LicenseRequest": {
+      "title": "Entregar una licencia",
+      "description": "El cuerpo de PUT /api/v1/license (contrato, sección 15.2).",
+      "type": "object",
+      "required": ["license_jws"],
+      "properties": {
+        "license_jws": {
+          "$ref": "#/$defs/licenseJws"
+        }
+      },
+      "additionalProperties": true
+    },
+    "UnlinkRequest": {
+      "title": "Desvincularse",
+      "description": "El cuerpo de POST /api/v1/unlink: va vacío (cero bytes) o con un objeto JSON, cuyo contenido se ignora (contrato, sección 6.4).",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "uuid": {
+      "title": "UUID",
+      "description": "Un UUID en minúsculas, con guiones (8-4-4-4-12).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "serverId": {
+      "title": "server_id",
+      "description": "El identificador de la instalación: un UUID versión 4, en minúsculas. Es el del contrato de licencias.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "publicKey": {
+      "title": "installation_public_key",
+      "description": "La llave pública Ed25519 de la instalación: 32 bytes en base64url sin relleno y canónico (43 caracteres). Es la del contrato de licencias.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+    },
+    "signature": {
+      "title": "Firma",
+      "description": "Una firma Ed25519: 64 bytes en base64url sin relleno y canónico (86 caracteres).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{85}[AQgw]$"
+    },
+    "instant": {
+      "title": "Instante",
+      "description": "RFC 3339 en UTC, terminado en «Z», con «T» y «Z» en mayúsculas y de 0 a 9 decimales en los segundos. La fecha debe existir (el esquema no puede comprobarlo).",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "licenseJws": {
+      "title": "license_jws",
+      "description": "La licencia vigente de la instalación, tal como la entrega el servidor de licencias: tres partes en base64url separadas por puntos, de 16 KiB como máximo.",
+      "type": "string",
+      "maxLength": 16384,
+      "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+    },
+    "appVersion": {
+      "title": "app_version",
+      "description": "La versión de AD-EL POS: de 1 a 100 caracteres, sin caracteres de control.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+    },
+    "linkCode": {
+      "title": "Clave de conexión",
+      "description": "La clave tal como se capturó o ya normalizada: «CLD» y 12 caracteres de base32 de Crockford. Se admiten minúsculas, espacios, tabuladores, saltos de línea y guiones, y las letras O, I y L en lugar de 0 y 1; la nube la normaliza (contrato, sección 5.1).",
+      "type": "string",
+      "pattern": "^[ \\t\\n\\r-]*[Cc][ \\t\\n\\r-]*[Ll][ \\t\\n\\r-]*[Dd]([ \\t\\n\\r-]*[0-9A-TV-Za-tv-z]){12}[ \\t\\n\\r-]*$"
+    }
+  }
+}

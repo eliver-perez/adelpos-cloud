@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/catalog_products.schema.json",
+  "title": "catalog_products",
+  "description": "Productos del menú. Copia la tabla app.catalog_products de AD-EL POS (migraciones 0003, 0007, 0015; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "type": "object",
+  "required": ["id", "category_id", "name", "description", "code", "kind", "base_price", "active", "archived", "temporary_unavailable", "sort_order", "revision", "updated_at", "price_can_decrease"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "category_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "name": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "description": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "code": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "barcode": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "kind": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "base_price": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,11})(\\.[0-9]{1,2})?$",
+      "$comment": "numeric(14,2) NOT NULL"
+    },
+    "active": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "archived": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "temporary_unavailable": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "sort_order": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone NOT NULL"
+    },
+    "tax_rate": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "price_can_decrease": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "sold_out_at": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone"
+    },
+    "sold_out_until": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone"
+    },
+    "sold_out_by": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

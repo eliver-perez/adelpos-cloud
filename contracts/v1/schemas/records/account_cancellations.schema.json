@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/account_cancellations.schema.json",
+  "title": "account_cancellations",
+  "description": "Cancelaciones de cuentas completas. Copia la tabla app.account_cancellations de AD-EL POS (migraciones 0021, 0031; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <account_id>.",
+  "type": "object",
+  "required": ["account_id", "operation_id", "reason_id", "reason_name", "prepared_is_waste", "cancelled_by", "device_id", "cancelled_units", "cancelled_amount", "created_at"],
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "reason_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "reason_name": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "description": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "prepared_is_waste": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "cancelled_by": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "authorized_by": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "cancelled_units": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "cancelled_amount": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,15})(\\.[0-9]{1,2})?$",
+      "$comment": "numeric(18,2) NOT NULL"
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone NOT NULL"
+    },
+    "table_union_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "table_union_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

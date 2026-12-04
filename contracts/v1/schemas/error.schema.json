@@ -1,0 +1,525 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/error.schema.json",
+  "title": "Error",
+  "description": "La forma de toda respuesta de la nube que no es 200 (contrato, sección 7). El punto de venta decide qué hacer con «error.code», nunca con el texto. Las reglas de «allOf» dicen qué trae «details» con cada código (contrato, sección 7.3). Una versión 1.x posterior puede agregar códigos y datos: un código desconocido se trata según «retryable».",
+  "type": "object",
+  "required": ["error", "server_time"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "required": ["code", "message", "retryable", "details"],
+      "properties": {
+        "code": {
+          "description": "El código estable del error.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "examples": [
+            "invalid_request",
+            "challenge_invalid",
+            "signature_invalid",
+            "installation_not_linked",
+            "installation_unlinked",
+            "cloud_inactive",
+            "account_suspended",
+            "not_found",
+            "method_not_allowed",
+            "sequence_gap",
+            "sequence_conflict",
+            "batch_id_conflict",
+            "epoch_superseded",
+            "installation_linked_elsewhere",
+            "relink_too_soon",
+            "payload_too_large",
+            "unsupported_media_type",
+            "invalid_batch",
+            "license_rejected",
+            "link_code_invalid",
+            "license_invalid",
+            "license_not_assigned",
+            "rate_limited",
+            "internal_error",
+            "unavailable"
+          ]
+        },
+        "message": {
+          "description": "Un texto en español de México, sin términos técnicos, que el punto de venta puede mostrar tal cual.",
+          "type": "string"
+        },
+        "retryable": {
+          "description": "true si tiene sentido repetir la misma petición más tarde sin cambiarle nada.",
+          "type": "boolean"
+        },
+        "details": {
+          "description": "Los datos del error. Siempre es un objeto; puede venir vacío.",
+          "type": "object"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "enum": ["invalid_request", "invalid_batch"]
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/fieldProblem"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "installation_unlinked"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/installationUnlinked"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "cloud_inactive"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/cloudInactive"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "sequence_gap"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/sequenceGap"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "sequence_conflict"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/sequenceConflict"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "batch_id_conflict"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/batchIdConflict"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "epoch_superseded"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/epochSuperseded"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "payload_too_large"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/payloadTooLarge"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "unsupported_media_type"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/unsupportedMediaType"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "enum": ["license_invalid", "license_rejected"]
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/licenseReason"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "enum": ["relink_too_soon", "rate_limited", "unavailable"]
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "details": {
+                "$ref": "#/$defs/retryAfter"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
+    "server_time": {
+      "description": "La hora de la nube.",
+      "$ref": "#/$defs/instant"
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "fieldProblem": {
+      "title": "details de invalid_request y de invalid_batch",
+      "type": "object",
+      "required": ["field", "problem"],
+      "properties": {
+        "field": {
+          "description": "El campo o el encabezado con el problema: «server_id», «X-AdelPOS-POS-Time», «sequence», «history.complete», «records[12].id»… «(cuerpo)» si el problema es del cuerpo completo.",
+          "type": "string"
+        },
+        "problem": {
+          "description": "La explicación, en español. Es para el registro del punto de venta, no para mostrarla.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "installationUnlinked": {
+      "title": "details de installation_unlinked",
+      "type": "object",
+      "required": ["reason", "unlinked_at"],
+      "properties": {
+        "reason": {
+          "description": "Quién cerró la vinculación (contrato, sección 6.3).",
+          "type": "string",
+          "examples": ["by_owner", "by_admin", "by_installation", "replaced"]
+        },
+        "unlinked_at": {
+          "description": "Cuándo se cerró.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "cloudInactive": {
+      "title": "details de cloud_inactive",
+      "description": "Los mismos datos del objeto «cloud» (contrato, sección 15.3).",
+      "type": "object",
+      "required": ["reason", "license_id", "license_revision", "until", "grace_ends_at"],
+      "properties": {
+        "reason": {
+          "description": "Por qué la función cloud no está activa.",
+          "type": "string",
+          "examples": [
+            "expired",
+            "license_expired",
+            "license_revoked",
+            "not_in_features",
+            "without_terms",
+            "malformed_terms",
+            "license_missing"
+          ]
+        },
+        "license_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "license_revision": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "until": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grace_ends_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "sequenceGap": {
+      "title": "details de sequence_gap",
+      "type": "object",
+      "required": ["stream", "expected_sequence"],
+      "properties": {
+        "stream": {
+          "type": "string",
+          "enum": ["live", "history"]
+        },
+        "expected_sequence": {
+          "description": "La secuencia que la nube espera en ese flujo. El punto de venta reenvía desde ella.",
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": true
+    },
+    "sequenceConflict": {
+      "title": "details de sequence_conflict",
+      "type": "object",
+      "required": ["stream", "sequence", "last_sequence"],
+      "properties": {
+        "stream": {
+          "type": "string",
+          "enum": ["live", "history"]
+        },
+        "sequence": {
+          "description": "La secuencia del lote rechazado.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "last_sequence": {
+          "description": "La última secuencia que la nube aceptó en ese flujo.",
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": true
+    },
+    "batchIdConflict": {
+      "title": "details de batch_id_conflict",
+      "type": "object",
+      "required": ["batch_id", "stream", "sequence"],
+      "properties": {
+        "batch_id": {
+          "description": "El batch_id del lote rechazado.",
+          "$ref": "#/$defs/uuid"
+        },
+        "stream": {
+          "description": "El flujo con el que la nube ya tiene ese batch_id.",
+          "type": "string",
+          "enum": ["live", "history"]
+        },
+        "sequence": {
+          "description": "La secuencia con la que la nube ya tiene ese batch_id.",
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": true
+    },
+    "epochSuperseded": {
+      "title": "details de epoch_superseded",
+      "type": "object",
+      "required": ["current_epoch"],
+      "properties": {
+        "current_epoch": {
+          "description": "La época vigente en la nube.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "additionalProperties": true
+    },
+    "payloadTooLarge": {
+      "title": "details de payload_too_large",
+      "type": "object",
+      "required": ["limit_bytes"],
+      "properties": {
+        "limit_bytes": {
+          "description": "El límite que se pasó, en bytes.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "decompressed": {
+          "description": "true cuando lo que pasó del límite fue el lote ya descomprimido. Si no, no viene.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "unsupportedMediaType": {
+      "title": "details de unsupported_media_type",
+      "description": "Trae «expected», «content_encoding» o los dos.",
+      "type": "object",
+      "anyOf": [
+        {
+          "required": ["expected"]
+        },
+        {
+          "required": ["content_encoding"]
+        }
+      ],
+      "properties": {
+        "expected": {
+          "description": "Lo que la ruta admite: «application/json» si el problema fue el Content-Type, o «gzip» si fue la compresión de un lote.",
+          "type": "string"
+        },
+        "content_encoding": {
+          "description": "El Content-Encoding que llegó, cuando el problema fue la compresión. En una ruta que no admite ninguna compresión viene solo este dato.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "licenseReason": {
+      "title": "details de license_invalid y de license_rejected",
+      "type": "object",
+      "required": ["reason"],
+      "properties": {
+        "reason": {
+          "description": "Por qué no se aceptó la licencia (contrato, sección 15.2). «license_not_assigned» solo viene con license_rejected.",
+          "type": "string",
+          "examples": [
+            "malformed_jws",
+            "invalid_header",
+            "unknown_kid",
+            "invalid_signature",
+            "incompatible_schema",
+            "invalid_content",
+            "other_product",
+            "environment_mismatch",
+            "other_installation",
+            "stale_revision",
+            "license_not_assigned"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "retryAfter": {
+      "title": "details de rate_limited, de unavailable y de relink_too_soon",
+      "type": "object",
+      "required": ["retry_after"],
+      "properties": {
+        "retry_after": {
+          "description": "Los segundos que hay que esperar. Con rate_limited y unavailable es el mismo número del encabezado Retry-After.",
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": true
+    },
+    "uuid": {
+      "title": "UUID",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "instant": {
+      "title": "Instante",
+      "description": "RFC 3339 en UTC, terminado en «Z». La nube escribe los suyos siempre con seis decimales en los segundos.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    }
+  }
+}

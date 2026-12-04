@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_sale_lines.schema.json",
+  "title": "legacy_sale_lines",
+  "description": "Renglones de las ventas del sistema anterior. Copia la tabla app.legacy_sale_lines de AD-EL POS (migraciones 0024; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <batch_id>:<legacy_id>.",
+  "type": "object",
+  "required": ["batch_id", "legacy_id", "legacy_sale_id", "legacy_product_id", "product_name", "quantity", "subtotal", "tax", "total", "tax_estimated", "complements_count", "complements_subtotal", "complements_tax", "complements_total", "notes", "flags"],
+  "properties": {
+    "batch_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "legacy_id": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "legacy_sale_id": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "legacy_product_id": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "product_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "product_code": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "product_name": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "legacy_category_id": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "category_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "category_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "quantity": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,15})(\\.[0-9]{1,3})?$",
+      "$comment": "numeric(19,3) NOT NULL"
+    },
+    "original_quantity": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,15})(\\.[0-9]{1,3})?$",
+      "$comment": "numeric(19,3)"
+    },
+    "subtotal": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "tax": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "total": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "tax_rate": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "tax_estimated": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "complements_count": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "complements_subtotal": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "complements_tax": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "complements_total": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "notes": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "$comment": "text[] NOT NULL"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

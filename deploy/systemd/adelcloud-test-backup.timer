@@ -1,0 +1,18 @@
+# ADEL POS Cloud, entorno «test»: cuándo corre el respaldo diario.
+#
+# Se instala en /etc/systemd/system/adelcloud-test-backup.timer (paso 11 de
+# docs/DEPLOY_TEST_UBUNTU_24_04.md).
+
+[Unit]
+Description=ADEL POS Cloud (test): respaldo diario, cada madrugada
+
+[Timer]
+# Todos los días a las 10:10 UTC: las 4:10 de la mañana en el centro de México, cuando los
+# restaurantes están cerrados.
+OnCalendar=*-*-* 10:10:00 UTC
+RandomizedDelaySec=5min
+# Si el VPS estaba apagado a esa hora, corre en cuanto enciende.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

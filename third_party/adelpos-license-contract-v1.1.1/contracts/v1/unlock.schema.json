@@ -1,0 +1,76 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://licensing.sicrat.com/contracts/v1/unlock.schema.json",
+	"title": "Contenido del desbloqueo de hora de AD-EL POS",
+	"description": "Contenido (payload) del JWS de un desbloqueo de hora («.unlock»), según la sección 9.3 del contrato de licencias V1.1. Viaja como JWS Compact con el encabezado exacto {\"alg\":\"EdDSA\",\"kid\":\"<kid>\",\"typ\":\"adelpos-unlock+jws\"}, firmado con la llave activa del entorno. El contenido es exacto: los diez campos, todos obligatorios, y ninguno más. El servidor emite los instantes con seis decimales y «expires_at» es «issued_at» + 24 horas; un esquema no puede comprobar esa diferencia. AD-EL POS lo acepta solo si además es para su instalación y para su licencia aceptada más reciente, su «unlock_id» nunca se usó y la hora local del equipo está entre «issued_at» − 10 minutos (incluido) y «expires_at» (excluido).",
+	"type": "object",
+	"additionalProperties": false,
+	"required": [
+		"schema_version",
+		"product_id",
+		"environment",
+		"unlock_id",
+		"license_id",
+		"activation_id",
+		"server_id",
+		"installation_public_key",
+		"issued_at",
+		"expires_at"
+	],
+	"properties": {
+		"schema_version": {
+			"description": "El desbloqueo de hora existe desde la 1.1.",
+			"const": "1.1"
+		},
+		"product_id": {
+			"description": "Producto. Es fijo.",
+			"const": "adel_pos"
+		},
+		"environment": {
+			"description": "Entorno de firma. Debe coincidir con el entorno de la llave «kid» que firmó.",
+			"enum": ["test", "production"]
+		},
+		"unlock_id": {
+			"description": "Identificador del desbloqueo. La instalación lo guarda al aceptarlo y nunca acepta otro igual.",
+			"$ref": "#/$defs/uuid"
+		},
+		"license_id": {
+			"description": "Licencia aceptada más reciente de la instalación.",
+			"$ref": "#/$defs/uuid"
+		},
+		"activation_id": {
+			"description": "Activación de esa licencia.",
+			"$ref": "#/$defs/uuid"
+		},
+		"server_id": {
+			"description": "Identidad de la instalación: UUID versión 4, en minúsculas.",
+			"type": "string",
+			"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+		},
+		"installation_public_key": {
+			"description": "Llave pública Ed25519 de licencias de la instalación: 32 bytes en base64url sin relleno, en su forma canónica.",
+			"type": "string",
+			"pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+		},
+		"issued_at": {
+			"description": "Hora del servidor al firmar. Al aceptarlo, la última hora confiable pasa a ser este instante, aunque sea menor que la guardada.",
+			"$ref": "#/$defs/instant"
+		},
+		"expires_at": {
+			"description": "Fin exclusivo de la vigencia: «issued_at» + 24 horas.",
+			"$ref": "#/$defs/instant"
+		}
+	},
+	"$defs": {
+		"uuid": {
+			"description": "UUID en minúsculas.",
+			"type": "string",
+			"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+		},
+		"instant": {
+			"description": "Instante RFC 3339 en UTC terminado en «Z», con 0 a 9 decimales. Nunca una hora local con desfase.",
+			"type": "string",
+			"pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+		}
+	}
+}

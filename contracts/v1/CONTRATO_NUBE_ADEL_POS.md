@@ -1,0 +1,1681 @@
+# Contrato v1 entre AD-EL POS y ADEL POS Cloud
+
+**Versión 1.0, candidata 1** (`1.0.0-rc.1`). Etiqueta del repositorio: `v1.0.0-rc.1`.
+
+La versión definitiva (`v1.0.0`) se publicará cuando la conversación de AD-EL POS revise este contrato. Lo que
+falta confirmar está en la sección 17.3.
+
+Este documento es el contrato. Si otro archivo de esta carpeta (el OpenAPI, un esquema, el código de referencia o
+un vector de prueba) dice algo distinto, **manda este documento**.
+
+---
+
+## 1. Qué es este contrato
+
+ADEL POS Cloud («la nube») recibe los datos de los restaurantes que usan AD-EL POS («el punto de venta») para sus
+reportes en línea. Este contrato define, completo:
+
+- cómo se **vincula** una instalación de AD-EL POS con una sucursal de la nube;
+- cómo **firma** cada petición, sin llaves ni secretos nuevos;
+- cómo **envía sus datos** en lotes, sin duplicar ni perder nada, aunque se corte la conexión, se repita un
+  envío o se restaure un respaldo;
+- qué **responde** la nube en cada caso y qué debe hacer el punto de venta con cada respuesta.
+
+AD-EL POS copia esta carpeta (`contracts/v1/`) **sin cambios**. Todo lo necesario para implementar el lado del
+punto de venta está en ella.
+
+### 1.1 Palabras que usa este contrato
+
+| Palabra | Qué es |
+| --- | --- |
+| **Instalación** | Una copia de AD-EL POS instalada en una computadora: el servidor principal de un restaurante. |
+| **Par** | Lo que identifica a una instalación: su `server_id` y su `installation_public_key`, los mismos del contrato de licencias. Siempre se comprueban los dos juntos. |
+| **Cuenta** | Un cliente de ADEL POS Cloud: una empresa con una o varias sucursales. |
+| **Sucursal** | Un restaurante dentro de una cuenta. El propietario de AD-EL POS registra en cada sucursal el `license_id` de su licencia. |
+| **Clave de conexión** | El texto `CLD-XXXX-XXXX-XXXX` que se captura una sola vez en el punto de venta para vincularlo con una sucursal. |
+| **Vinculación** | La relación entre un par y una sucursal. Una sucursal tiene una sola vinculación activa, y un par también. |
+| **Lote** | Un envío: un grupo de 1 a 5000 registros con su sobre. |
+| **Registro** | Un renglón de una tabla de AD-EL POS (o uno de los tres que arma el punto de venta), con su tipo, su identificador y su versión. |
+| **Flujo** | `history` (la carga inicial) o `live` (los cambios posteriores). Cada uno lleva su propia secuencia. |
+| **Época** | Un texto que identifica a la base de datos del punto de venta y que cambia solo cuando esa base se restaura de un respaldo. |
+| **Corte de control** | Un registro con conteos y sumas de las tablas principales, para comprobar que la nube tiene lo mismo que el punto de venta. |
+
+### 1.2 El recorrido completo
+
+1. El propietario de AD-EL POS crea en la nube la cuenta y la sucursal, y registra en la sucursal el `license_id`
+   de la licencia de ese restaurante.
+2. La nube genera una **clave de conexión** para la sucursal. Vale una sola vez y vence en 24 horas.
+3. En el punto de venta se captura la clave. La instalación pide un **desafío** (sección 4) y se **vincula**
+   (sección 5), presentando su licencia y una firma que prueba que tiene la llave privada del par.
+4. Desde ese momento la instalación manda **lotes** (sección 8): primero su carga inicial por el flujo `history`
+   y, al mismo tiempo, los cambios nuevos por el flujo `live`. Antes de cada petición pide un desafío y firma
+   (sección 6).
+5. Cada vez que la instalación recibe una licencia nueva, se la **entrega** a la nube (sección 15). La nube decide
+   si acepta envíos solo con esa licencia firmada y con su propia hora.
+6. De vez en cuando la instalación manda un **corte de control** (sección 12), y puede consultar el **estado**
+   (sección 13).
+7. Si en el restaurante se **restaura un respaldo**, la época cambia sola y la instalación vuelve a mandar su carga
+   inicial (sección 11). La nube no duplica nada y conserva, marcado, lo que el restaurante perdió.
+
+### 1.3 Relación con el contrato de licencias
+
+Este contrato se apoya en el **contrato de licencias de AD-EL POS, versión 1.1.1** (el SHA-256 de
+`CONTRATO_LICENCIAS_ADEL_POS.md` es `4c9ca4f6fea4e35c2c09549d6772a9c3e807aa8a778e47a921faeedad4459ef0`):
+
+- la identidad de la instalación (el par) es la de su sección 2;
+- la licencia que viaja en `license_jws` es la que define ese contrato, y la nube la verifica con sus reglas
+  (secciones 10 y 10.1);
+- la función `cloud` se evalúa con su regla de «función activa» (sección 4.1).
+
+Este contrato **no cambia nada** del contrato de licencias. Una firma hecha para la nube no sirve ante el servidor
+de licencias, y al revés (sección 3.4).
+
+### 1.4 Cómo leer los ejemplos
+
+- En los ejemplos, `…` significa «aquí va un valor» y no forma parte de JSON.
+- Los ejemplos completos usan las instalaciones de prueba del contrato de licencias (`installation-fixture-a` y
+  `installation-fixture-b`), cuyas semillas son públicas. Todos están en `fixtures/vectors.json` con su resultado.
+- «Debe» indica una regla obligatoria. «Puede» indica algo permitido y opcional.
+
+---
+
+## 2. Formatos
+
+### 2.1 Transporte
+
+- **HTTPS siempre**, con certificado válido. El punto de venta no acepta certificados inválidos. La única
+  excepción es una nube local de pruebas (`http://localhost:8710`), que solo existe en el entorno `test`.
+- **Dirección base:** `https://cloud.sicrat.com/api/v1`. Es configurable en AD-EL POS.
+- Los cuerpos son **JSON en UTF-8**, con `Content-Type: application/json`.
+- Todas las respuestas de la nube, también las de error, son JSON, con
+  `Content-Type: application/json; charset=utf-8` y `Cache-Control: no-store`.
+- Los nombres de los campos distinguen mayúsculas de minúsculas.
+- **Campos desconocidos:** la nube ignora los campos que no conoce en las peticiones, y el punto de venta debe
+  ignorar los que no conozca en las respuestas. Así una versión 1.x posterior puede agregar campos opcionales sin
+  romper nada (sección 17).
+
+### 2.2 Textos con formato
+
+| Dato | Formato |
+| --- | --- |
+| Llaves, firmas y desafíos (`nonce`) | **Base64url sin relleno y canónico** (RFC 4648, sección 5, sin `=`). Canónico quiere decir que, al decodificar y volver a codificar, sale exactamente el mismo texto. Si no lo es, se rechaza. |
+| Llave pública (`installation_public_key`) | Base64url de exactamente 32 bytes (43 caracteres). |
+| Firma (`proof`, `X-AdelPOS-Signature`) | Base64url de exactamente 64 bytes (86 caracteres). |
+| `nonce` | Base64url de exactamente 32 bytes (43 caracteres). |
+| Hashes | SHA-256 en **hexadecimal en minúsculas** (64 caracteres). |
+| UUID | En **minúsculas**, con guiones (`8-4-4-4-12`). El `server_id` es además un UUID versión 4. |
+| Instantes | **RFC 3339, en UTC, terminado en `Z`**, con `T` y `Z` en mayúsculas y de 0 a 9 decimales en los segundos: `2026-12-01T18:00:00Z`, `2026-12-01T18:00:00.123456Z`. No se admite ningún otro desplazamiento (`-06:00`, `+00:00`), ni fechas que no existen, ni el segundo 60. La nube escribe los suyos siempre con seis decimales. |
+| Enteros | Número JSON **sin punto decimal ni exponente** (`42`, no `42.0` ni `4.2e1`), entre −(2^53 − 1) y 2^53 − 1. |
+
+### 2.3 Texto decimal exacto
+
+Los importes y las cantidades viajan como **texto**, nunca como número JSON, para que ningún programa los convierta
+a punto flotante.
+
+- Forma: `-?[0-9]+(\.[0-9]{1,s})?`, donde `s` es la escala de la columna.
+- Sin exponente, sin `+`, sin espacios y sin separadores de miles.
+- Sin ceros a la izquierda en la parte entera, salvo el propio `0`.
+- Si lleva punto, lleva al menos un decimal y como máximo `s`.
+- En una columna `numeric(p,s)`, la parte entera tiene como máximo `p − s` dígitos.
+- `"12.5"` y `"12.50"` valen lo mismo. La nube guarda la forma completa (`"12.50"` en una columna de 2 decimales),
+  y `"-0"` como `"0"`.
+
+| Texto | En una columna `numeric(18,2)` |
+| --- | --- |
+| `"0"`, `"12.5"`, `"12.50"`, `"-3.25"` | Válido |
+| `"1e3"`, `"+1"`, `"01"`, `"1."`, `".5"`, `"1,000.00"` | Inválido |
+| `"12.345"` | Inválido: tiene más decimales que la columna |
+| `12.5` (número JSON) | Inválido: debe ser texto |
+
+### 2.4 Columnas de PostgreSQL en JSON
+
+Los registros de la sección 9 copian columnas de las tablas de AD-EL POS. Cada tipo de columna viaja así:
+
+| Tipo en AD-EL POS | En JSON |
+| --- | --- |
+| `uuid` | Texto, en minúsculas |
+| `text` | Texto. No puede traer el carácter nulo (U+0000) |
+| `integer` | Número entero JSON, de −2 147 483 648 a 2 147 483 647 |
+| `smallint` | Número entero JSON, de −32 768 a 32 767 |
+| `bigint` | Número entero JSON, de −(2^53 − 1) a 2^53 − 1 |
+| `numeric(p,s)` | Texto decimal exacto (sección 2.3), con la precisión y la escala **de esa columna** |
+| `boolean` | `true` o `false` |
+| `timestamp with time zone` | Instante (sección 2.2) |
+| `date` | `AAAA-MM-DD`, una fecha que exista |
+| `time` | `hh:mm:ss`, de `00:00:00` a `23:59:59` |
+| `jsonb` | El valor JSON tal cual |
+| `text[]` | Lista de textos |
+
+- Una columna **`NOT NULL` es obligatoria**: debe venir y no puede ser `null`.
+- Una columna que admite nulo puede venir en `null` o no venir. Para la nube es lo mismo.
+- Un valor `jsonb` (y cualquier columna desconocida) admite hasta 32 niveles de objetos y listas, y números de
+  hasta 64 caracteres con un exponente de hasta 3 dígitos. Tampoco puede traer el carácter nulo en un texto.
+
+---
+
+## 3. La instalación, el entorno y el host
+
+### 3.1 El par
+
+Una instalación se identifica con su **par**: `server_id` (UUID versión 4, en minúsculas) e
+`installation_public_key` (llave pública Ed25519, en base64url). Son los del contrato de licencias, sección 2.
+
+- No hay llaves, contraseñas ni secretos nuevos en el punto de venta: se firma con **la misma llave Ed25519 de
+  licencias**.
+- La llave privada no sale del módulo de licencias de AD-EL POS. Toda firma para la nube pasa por ese módulo, de
+  modo que una instalación copiada o sin identidad comprobada no pueda firmar.
+- La nube siempre comprueba el par completo: los dos valores juntos.
+
+### 3.2 El entorno
+
+El **entorno** es `test` o `production`.
+
+- `https://cloud.sicrat.com` es el entorno **`test`**. Usa licencias de prueba, firmadas con llaves `test`.
+- El entorno va dentro de cada mensaje firmado. Una nube rechaza una firma hecha para otro entorno, y solo confía
+  en las llaves de licencias de su propio entorno.
+- Como una nube solo acepta licencias de su mismo entorno, el entorno que firma el punto de venta es el de su
+  propia licencia (su campo `environment`).
+
+### 3.3 El host
+
+El **host** es el nombre de la nube tal como lo configura el punto de venta, sin esquema ni ruta. También va dentro
+de cada mensaje firmado, y la nube rechaza una firma hecha para otro host.
+
+Se obtiene de la dirección base configurada, así:
+
+1. se toma el nombre, en minúsculas;
+2. se le agrega el puerto (`:8710`) **solo** si la dirección lo trae y no es el normal de su esquema (443 en
+   `https`, 80 en `http`).
+
+| Dirección base | Host |
+| --- | --- |
+| `https://cloud.sicrat.com/api/v1` | `cloud.sicrat.com` |
+| `https://cloud.sicrat.com:443/api/v1` | `cloud.sicrat.com` |
+| `http://localhost:8710/api/v1` | `localhost:8710` |
+
+### 3.4 Las firmas
+
+- **Algoritmo:** Ed25519 (RFC 8032), sin hash previo, sobre los bytes exactos del mensaje en UTF-8.
+- **Mensaje:** renglones de texto unidos con un salto de línea (`\n`, el byte `0x0A`), **sin** salto de línea al
+  final. Ningún valor de los renglones puede traer un salto de línea.
+- **Firma:** los 64 bytes, en base64url.
+- Hay dos mensajes, cada uno con su primer renglón fijo:
+
+| Primer renglón | Para qué | Sección |
+| --- | --- | --- |
+| `ADELPOS-CLOUD-V1-LINK` | La prueba de posesión al vincular | 5 |
+| `ADELPOS-CLOUD-V1-REQ` | Toda petición de una instalación vinculada | 6 |
+
+Estos prefijos son distintos de los del contrato de licencias (`ADELPOS-LIC-V1`, `ADELPOS-LICREQ-V1`). Por eso una
+firma hecha para la nube **nunca** sirve ante el servidor de licencias, y una hecha para licencias nunca sirve ante
+la nube. Tampoco sirve una prueba de vinculación como firma de una petición, ni al revés.
+
+---
+
+## 4. Desafío
+
+Antes de vincularse, y antes de **cada** petición firmada, la instalación pide un desafío: un número al azar que
+entra en el mensaje que va a firmar. Así una petición capturada no se puede repetir (su desafío ya se usó), y no se
+depende del reloj del punto de venta.
+
+`POST /api/v1/challenges`, sin firma:
+
+```json
+{
+  "purpose": "request",
+  "server_id": "22222222-2222-4222-8222-222222222222",
+  "installation_public_key": "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw"
+}
+```
+
+| Campo | Regla |
+| --- | --- |
+| `purpose` | `link` para vincular; `request` para cualquier petición firmada |
+| `server_id` | UUID versión 4, en minúsculas |
+| `installation_public_key` | Llave pública Ed25519, en base64url |
+
+**Respuesta `200`:**
+
+```json
+{
+  "challenge_id": "6c064bce-cf94-45d0-a3d6-2da7e6130b72",
+  "nonce": "oFlyewOvtcAUXE1Sss2p-IvEsH0zI4hY_ONiVxF8_XQ",
+  "expires_at": "2026-12-01T18:05:00.000000Z",
+  "server_time": "2026-12-01T18:00:00.000000Z"
+}
+```
+
+**Reglas:**
+
+- Cada desafío es de **un solo uso**, vence a los **5 minutos** y solo sirve para **ese propósito y ese par**.
+- **Se consume en el primer intento**, salga bien o mal la verificación de la firma. Si una petición falla por
+  cualquier motivo, para reintentarla hay que pedir un desafío nuevo.
+- Con `purpose: "request"`, si el par no tiene una vinculación activa la nube no entrega el desafío: responde
+  `403 installation_not_linked` (el par nunca se vinculó) o `403 installation_unlinked` (su vinculación se cerró;
+  ver la sección 6.3). Así una instalación desvinculada se entera desde este paso.
+- Tiene límite de peticiones por dirección IP y por par (sección 16.2).
+
+**Errores:** `400 invalid_request`, `403 installation_not_linked`, `403 installation_unlinked`,
+`413 payload_too_large`, `415 unsupported_media_type` y `429 rate_limited`.
+
+---
+
+## 5. Vincular
+
+### 5.1 La clave de conexión
+
+- **Forma:** `CLD-` y 12 caracteres de **base32 de Crockford** (los dígitos y las letras mayúsculas, sin `I`,
+  `L`, `O` ni `U`), en tres grupos de 4: `CLD-7K9M-2XQ4-HT6B`. Son 60 bits de azar.
+- La genera la nube. Es de **un solo uso** y vence en **24 horas** (la nube puede configurar otro plazo).
+- La nube guarda **solo su SHA-256**.
+
+**Normalización.** Una persona puede escribir la clave en minúsculas, con espacios o confundiendo letras. Antes de
+firmarla (el punto de venta) y de compararla (la nube), la clave se normaliza así, en este orden:
+
+1. las letras `a`–`z` pasan a mayúsculas;
+2. se quitan los espacios, los tabuladores, los saltos de línea y los guiones;
+3. el texto debe empezar con `CLD` y medir 15 caracteres;
+4. en los 12 caracteres que siguen al prefijo, `O` se cambia por `0`, e `I` y `L` por `1`. **El prefijo `CLD` no
+   se transforma**;
+5. esos 12 caracteres deben ser del alfabeto de Crockford (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`).
+
+La forma normalizada mide 15 caracteres y no lleva guiones: `CLD7K9M2XQ4HT6B`. Si algún paso falla, la clave no es
+válida y el punto de venta puede decirlo sin llamar a la nube.
+
+| Lo que se escribió | Normalizada |
+| --- | --- |
+| `CLD-7K9M-2XQ4-HT6B` | `CLD7K9M2XQ4HT6B` |
+| `cld 7k9m 2xq4 ht6b` | `CLD7K9M2XQ4HT6B` |
+| `CLD-O1IL-0000-0000` | `CLD011100000000` |
+| `CLD-7K9M-2XQ4-HT6U` | Inválida: `U` no es del alfabeto |
+| `C1D-7K9M-2XQ4-HT6B` | Inválida: no empieza con `CLD` |
+
+### 5.2 La petición
+
+`POST /api/v1/links`, **sin** encabezados de firma: la prueba va en el cuerpo.
+
+```json
+{
+  "link_code": "CLD-7K9M-2XQ4-HT6B",
+  "server_id": "22222222-2222-4222-8222-222222222222",
+  "installation_public_key": "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw",
+  "license_jws": "…",
+  "app_version": "0.19.0",
+  "pos_time": "2026-12-01T18:00:00.000000Z",
+  "challenge_id": "1fb7c185-8f2b-477e-aee1-449989c64080",
+  "proof": "Nae8-5dIexp5nqstjf7rZzasgI-wR2V8TayHlNy6U1pkEaGlDoWNNrdz-muNQ0dJ7oCMMt6dq5wWLMQy8jNRBA"
+}
+```
+
+| Campo | Regla |
+| --- | --- |
+| `link_code` | La clave, tal como se capturó o ya normalizada. La nube la normaliza |
+| `server_id`, `installation_public_key` | El par |
+| `license_jws` | La licencia vigente de la instalación, tal como la entrega el servidor de licencias: tres partes en base64url separadas por puntos, de 16 KiB como máximo |
+| `app_version` | La versión de AD-EL POS: de 1 a 100 caracteres, sin caracteres de control |
+| `pos_time` | La hora del punto de venta al firmar (instante) |
+| `challenge_id` | El de un desafío con `purpose: "link"` pedido para este par |
+| `proof` | La firma Ed25519 del mensaje de la sección 5.3 |
+
+### 5.3 El mensaje firmado
+
+Diez renglones unidos con `\n`, sin `\n` al final:
+
+```
+ADELPOS-CLOUD-V1-LINK
+<entorno>
+<host>
+<challenge_id>
+<nonce>
+<server_id>
+<installation_public_key>
+<sha256 hex de la clave normalizada>
+<sha256 hex de license_jws, tal como viaja>
+<pos_time, tal como viaja>
+```
+
+**Ejemplo completo** (caso `installation_a` de `link_proofs` en los vectores). Con el entorno `test`, el host
+`cloud.sicrat.com`, la clave `CLD-7K9M-2XQ4-HT6B` y la licencia de prueba `cloud-by-plan`, el mensaje es:
+
+```
+ADELPOS-CLOUD-V1-LINK
+test
+cloud.sicrat.com
+1fb7c185-8f2b-477e-aee1-449989c64080
+sq8ZCowXOJ9oUs4It-4NrJwPz6v-WtDgDj8p9nyEX-I
+22222222-2222-4222-8222-222222222222
+QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw
+23a92b5146483e47509caf3d085c82e2552cf3a2867ef4ed2d89936691d1ea8e
+65a54a05284cf5e96d08091b60698867eb044ab877579e843f010e28edee1725
+2026-12-01T18:00:00.000000Z
+```
+
+y su firma con la llave de `installation-fixture-a` es
+`Nae8-5dIexp5nqstjf7rZzasgI-wR2V8TayHlNy6U1pkEaGlDoWNNrdz-muNQ0dJ7oCMMt6dq5wWLMQy8jNRBA`.
+
+### 5.4 Comprobaciones
+
+La nube las hace **en este orden**. La primera que falla decide el error:
+
+| # | Qué comprueba | Si falla |
+| --- | --- | --- |
+| 1 | El formato de todos los campos | `400 invalid_request`, con `details.field` |
+| 2 | El desafío existe, no se usó, no venció, es `link` y es de ese par. **Se consume** | `401 challenge_invalid` |
+| 3 | La prueba de posesión es una firma válida, hecha con la llave enviada | `401 signature_invalid` |
+| 4 | La clave existe, no se usó, no se canceló, no venció, y su sucursal y su cuenta están activas | `422 link_code_invalid`. Un solo código: no dice cuál falló |
+| 5 | La licencia es válida para este par, con las llaves del entorno de la nube, y no es una revisión anterior a la que la nube ya tiene de ese `license_id` | `422 license_invalid`, con `details.reason` (sección 15.2) |
+| 6 | El `license_id` de la licencia es el registrado en la sucursal de la clave | `422 license_not_assigned` |
+| 7 | El par no tiene una vinculación activa en **otra** sucursal | `409 installation_linked_elsewhere` |
+| 8 | **Reservado:** límite de revinculación | `409 relink_too_soon`, con `details.retry_after`. Apagado en esta versión |
+
+- Un rechazo no deja nada escrito: **la clave no se consume** y se puede volver a intentar con ella (con un
+  desafío nuevo).
+- Cada intento rechazado cuenta para el límite de intentos fallidos por dirección IP (sección 16.2).
+- **Se puede vincular sin la función `cloud`.** Una licencia válida que no incluye `cloud` (o que ya la tiene
+  vencida) pasa la comprobación 5. La instalación queda vinculada, pero sus lotes se rechazan con
+  `403 cloud_inactive` hasta que entregue una licencia con `cloud` activa.
+
+### 5.5 Si todo cuadra
+
+En una sola transacción, la nube:
+
+- consume la clave;
+- guarda la licencia (sección 15.1);
+- si la sucursal tenía **otra** instalación vinculada, cierra esa vinculación con el motivo `replaced`. La
+  computadora anterior recibirá `403 installation_unlinked` en su siguiente petición;
+- crea la vinculación. Si el mismo par ya estaba vinculado a esa misma sucursal, **conserva** la que tenía, con su
+  época y sus secuencias: no es un error ni una vinculación nueva (la clave sí se consume);
+- lo registra en su bitácora y crea la alerta `link_created`.
+
+### 5.6 Respuesta `200`
+
+```json
+{
+  "link": {
+    "link_id": "f6cd33f9-849f-4f11-884d-c4888a22492b",
+    "branch_name": "Centro",
+    "account_name": "Restaurante de Pruebas, S.A. de C.V.",
+    "linked_at": "2026-12-01T18:01:00.000000Z"
+  },
+  "cloud": {
+    "active": true,
+    "reason": "active",
+    "license_id": "10000000-0000-4000-8000-000000000101",
+    "license_revision": 1,
+    "until": "2026-12-16T06:30:00.000000Z",
+    "grace_ends_at": "2026-12-21T06:30:00.000000Z",
+    "evaluated_at": "2026-12-01T18:01:00.000000Z"
+  },
+  "data": {
+    "epoch": null,
+    "streams": {
+      "live": { "last_sequence": 0, "last_batch_at": null },
+      "history": { "last_sequence": 0, "last_batch_at": null, "complete": false, "sent_records": 0, "total_records": 0 }
+    },
+    "legacy_batches_complete": [],
+    "quarantined_records": 0,
+    "missing_after_restore": 0
+  },
+  "clock": {
+    "pos_time": "2026-12-01T18:01:00.000000Z",
+    "server_time": "2026-12-01T18:01:00.000000Z",
+    "skew_seconds": 0,
+    "warning": false
+  },
+  "server_time": "2026-12-01T18:01:00.000000Z"
+}
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `link.link_id` | El identificador de la vinculación |
+| `link.branch_name`, `link.account_name` | El nombre de la sucursal y el de la cuenta, para mostrarlos en Configuración › ADEL POS Cloud |
+| `link.linked_at` | Cuándo se creó la vinculación |
+| `cloud` | El estado de la función `cloud` (sección 15.3) |
+| `data` | Lo que la nube ha recibido de esta vinculación (sección 13) |
+| `clock` | La comparación de la hora (sección 14) |
+| `server_time` | La hora de la nube |
+
+### 5.7 Qué hace el punto de venta después de vincularse
+
+Las secuencias de los lotes se llevan **por vinculación y por época** (sección 8.3). Por eso, al recibir la
+respuesta, el punto de venta compara `data` con lo que él tiene anotado como enviado:
+
+| Lo que dice `data` | Qué hace el punto de venta |
+| --- | --- |
+| `data.epoch` es `null`, o no es la época de su base | Es una vinculación nueva: empieza las dos secuencias en 1 y manda su carga inicial completa (sección 8.2) |
+| `data.epoch` es su época y las secuencias de `data.streams` coinciden con lo que tiene confirmado (o van un lote adelante, si se perdió una respuesta) | Continúa donde se quedó |
+| `data.epoch` es su época pero las secuencias no coinciden | No debería pasar. La salida segura es empezar una época nueva (sección 11.2) y mandar la carga inicial otra vez |
+
+---
+
+## 6. Peticiones firmadas
+
+Todas las peticiones de una instalación vinculada, después de vincularse, van firmadas.
+
+### 6.1 Los encabezados
+
+| Encabezado | Valor |
+| --- | --- |
+| `X-AdelPOS-Server-Id` | `server_id` |
+| `X-AdelPOS-Public-Key` | `installation_public_key` |
+| `X-AdelPOS-Challenge-Id` | El `challenge_id` de un desafío con `purpose: "request"` |
+| `X-AdelPOS-POS-Time` | La hora del punto de venta al firmar (instante) |
+| `X-AdelPOS-Signature` | La firma Ed25519 del mensaje de la sección 6.2, en base64url |
+| `Content-Encoding` | `gzip`, solo en los lotes; si no, se omite |
+| `Content-Type` | `application/json`, en las peticiones con cuerpo |
+
+### 6.2 El mensaje firmado
+
+Doce renglones unidos con `\n`, sin `\n` al final:
+
+```
+ADELPOS-CLOUD-V1-REQ
+<entorno>
+<host>
+<MÉTODO en mayúsculas>
+<ruta exacta como se envió, p. ej. /api/v1/batches>
+<Content-Encoding, o "-" si no se envía>
+<challenge_id>
+<nonce>
+<server_id>
+<installation_public_key>
+<pos_time, tal como viaja en X-AdelPOS-POS-Time>
+<sha256 hex del cuerpo tal como viaja>
+```
+
+- **La ruta** es la de la petición tal como se envía, completa (`/api/v1/status`), con su consulta si la llevara.
+  Ninguna ruta de la versión 1 lleva consulta.
+- **El cuerpo** se toma **tal como viaja**: si el lote va con gzip, se firma el SHA-256 de los bytes ya
+  comprimidos. Sin cuerpo, es el SHA-256 de cero bytes:
+  `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+- **La firma se hace al enviar**, no al armar el lote: cada intento lleva su desafío y su hora.
+
+**Ejemplo completo** (caso `status_without_body` de `request_signatures` en los vectores):
+
+```
+ADELPOS-CLOUD-V1-REQ
+test
+cloud.sicrat.com
+GET
+/api/v1/status
+-
+6c064bce-cf94-45d0-a3d6-2da7e6130b72
+oFlyewOvtcAUXE1Sss2p-IvEsH0zI4hY_ONiVxF8_XQ
+22222222-2222-4222-8222-222222222222
+QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw
+2026-12-01T18:00:00.000000Z
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+```
+
+y su firma con la llave de `installation-fixture-a` es
+`xpRvswNFi6DwnAgR7YhGABYdTzlPbRwI82bdh8qvJ0njNNo9avYj9BF16c64BgKxvkGamQQnXjmEJ0z9uuAOBw`.
+
+Los vectores traen también un lote sin comprimir, el mismo lote con gzip, la entrega de una licencia y una
+desvinculación, cada uno con su mensaje exacto y su firma.
+
+### 6.3 Verificación
+
+La nube verifica **en este orden**. La primera que falla decide el error:
+
+| # | Qué comprueba | Si falla |
+| --- | --- | --- |
+| 1 | Los cinco encabezados de firma tienen formato válido; `Content-Encoding` y `Content-Type` son los que la ruta admite; el cuerpo no pasa del tamaño máximo | `400 invalid_request` (con `details.field`), `415 unsupported_media_type` o `413 payload_too_large` |
+| 2 | El desafío existe, no se usó, no venció, es `request` y es de ese par. **Se consume** | `401 challenge_invalid` |
+| 3 | La firma es válida | `401 signature_invalid` |
+| 4 | El par tiene una vinculación activa | `403 installation_not_linked`, o `403 installation_unlinked` con `details.reason` y `details.unlinked_at` |
+| 5 | La cuenta y la sucursal están activas | `403 account_suspended` |
+| 6 | Se anotan la última comunicación y la diferencia de hora (sección 14) | No falla: la hora nunca rechaza |
+| 7 | Si el cuerpo viene con gzip, se descomprime con límite (sección 16.1) | `400 invalid_request` si no es gzip válido; `413 payload_too_large` si descomprimido pasa del límite |
+| 8 | La lógica de la ruta | Los errores propios de cada ruta |
+
+- El tamaño del cuerpo tal como viaja se revisa **antes** que la firma: para verificarla hay que leerlo completo,
+  y no se lee sin límite el cuerpo de una petición que todavía no se sabe de quién es. Un cuerpo demasiado grande
+  responde `413` aunque la firma fuera inválida.
+- Entre el paso 3 y el 4 se aplica el límite de peticiones por instalación (`429 rate_limited`, sección 16.2). Va
+  después de la firma para que nadie más pueda gastar las peticiones de una instalación.
+- **Motivos de `installation_unlinked`** (`details.reason`):
+
+| `reason` | Quién cerró la vinculación |
+| --- | --- |
+| `by_owner` | El dueño del restaurante, desde el portal |
+| `by_admin` | El personal de AD-EL POS |
+| `by_installation` | La propia instalación, con `POST /unlink` |
+| `replaced` | Otra instalación se vinculó a la misma sucursal y la reemplazó |
+
+  Si el motivo es `replaced` y esa instalación sigue intentando, la nube crea la alerta
+  `replaced_installation_active` (una por vinculación y por día): la computadora anterior sigue encendida.
+- Con la cuenta o la sucursal suspendidas, **todas** las rutas firmadas responden `403 account_suspended`,
+  también el estado.
+
+### 6.4 Las rutas firmadas
+
+| Ruta | Qué hace | Cuerpo |
+| --- | --- | --- |
+| `GET /api/v1/status` | Devuelve el estado (sección 13). Responde aunque `cloud` esté inactiva. Cuenta como «última comunicación» | Sin cuerpo |
+| `PUT /api/v1/license` | Entrega una licencia nueva (sección 15.2). Se acepta aunque `cloud` esté inactiva | `{ "license_jws": "…" }` |
+| `POST /api/v1/batches` | Envía un lote (sección 8). Es la única ruta que admite `Content-Encoding: gzip` | El lote |
+| `POST /api/v1/unlink` | La instalación se desvincula a sí misma (motivo `by_installation`) | Vacío o `{}` |
+
+**`POST /api/v1/unlink`.** Respuesta `200`:
+
+```json
+{ "unlinked": true, "unlinked_at": "2026-12-01T18:03:00.000000Z", "server_time": "2026-12-01T18:03:00.000000Z" }
+```
+
+Después de desvincularse, el par recibe `403 installation_unlinked` (motivo `by_installation`) hasta que se vincule
+otra vez con una clave nueva. La nube conserva todos los datos de la sucursal.
+
+Además existe `GET /api/health`, sin firma, que responde `{ "status": "ok", "environment": "test" }`. Sirve para
+vigilar el servicio; el punto de venta no lo necesita.
+
+---
+
+## 7. Errores
+
+### 7.1 La forma de un error
+
+Toda respuesta que no es `200` tiene esta forma:
+
+```json
+{
+  "error": {
+    "code": "cloud_inactive",
+    "message": "Tu licencia no incluye ADEL POS Cloud o ya venció. Los datos se guardan en el restaurante y se enviarán cuando se active.",
+    "retryable": false,
+    "details": {
+      "reason": "not_in_features",
+      "license_id": "10000000-0000-4000-8000-000000000104",
+      "license_revision": 1,
+      "until": null,
+      "grace_ends_at": null
+    }
+  },
+  "server_time": "2026-12-01T18:02:00.000000Z"
+}
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `error.code` | El código estable. El punto de venta decide qué hacer **con este campo**, nunca con el texto |
+| `error.message` | Un texto en español de México, sin términos técnicos, que el punto de venta puede mostrar tal cual |
+| `error.retryable` | `true` si tiene sentido repetir la misma petición más tarde sin cambiarle nada |
+| `error.details` | Datos del error. Siempre es un objeto; puede venir vacío |
+| `server_time` | La hora de la nube |
+
+### 7.2 Todos los códigos
+
+| HTTP | Código | `retryable` | Qué hace el punto de venta | Texto que envía la nube en `message` |
+| --- | --- | --- | --- | --- |
+| 400 | `invalid_request` | `false` | No reintenta: es un error del programa. Lo registra. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
+| 401 | `challenge_invalid` | `true` | Pide un desafío nuevo y reintenta una vez. | No se pudo comprobar la conexión con ADEL POS Cloud. Se intentará de nuevo. |
+| 401 | `signature_invalid` | `false` | No reintenta. Lo registra y lo muestra. | ADEL POS Cloud no reconoció la firma de esta computadora. Contacta a soporte. |
+| 403 | `installation_not_linked` | `false` | Deja de enviar y muestra «Esta sucursal ya no está conectada a ADEL POS Cloud». | Esta sucursal no está conectada a ADEL POS Cloud. |
+| 403 | `installation_unlinked` | `false` | Deja de enviar y muestra «Esta sucursal ya no está conectada a ADEL POS Cloud». | Esta sucursal ya no está conectada a ADEL POS Cloud. |
+| 403 | `cloud_inactive` | `false` | Pausa sin perder nada. Reintenta cada hora y entrega su licencia cuando cambie. | Tu licencia no incluye ADEL POS Cloud o ya venció. Los datos se guardan en el restaurante y se enviarán cuando se active. |
+| 403 | `account_suspended` | `false` | Pausa; reintenta cada hora. | Tu cuenta de ADEL POS Cloud está suspendida. Los datos se guardan en el restaurante y se enviarán cuando se reactive. |
+| 404 | `not_found` | `false` | No reintenta: la dirección o la ruta están mal. Lo registra. | La dirección de ADEL POS Cloud no es correcta. Revísala en Configuración. |
+| 405 | `method_not_allowed` | `false` | No reintenta: es un error del programa. Lo registra. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
+| 409 | `sequence_gap` | `false` | Reenvía desde details.expected_sequence. | ADEL POS Cloud espera un envío anterior. Se reenviará en orden. |
+| 409 | `sequence_conflict` | `false` | Detiene ese flujo y muestra «Contacta a soporte». | ADEL POS Cloud ya recibió un envío distinto con este número. Puede haber una copia de esta computadora enviando datos. Contacta a soporte. |
+| 409 | `batch_id_conflict` | `false` | Igual que sequence_conflict: detiene ese flujo y muestra «Contacta a soporte». | ADEL POS Cloud ya recibió este envío con otro número. Contacta a soporte. |
+| 409 | `epoch_superseded` | `false` | Deja de enviar y muestra «Contacta a soporte». | ADEL POS Cloud ya recibe datos de una base más reciente de esta sucursal. Contacta a soporte. |
+| 409 | `installation_linked_elsewhere` | `false` | Muestra el motivo. | Esta computadora ya está conectada a otra sucursal de ADEL POS Cloud. Desconéctala primero. |
+| 409 | `relink_too_soon` | `false` | Muestra el motivo y cuándo puede intentarlo otra vez (details.retry_after, en segundos). | Esta sucursal cambió de computadora hace poco. Intenta más tarde o contacta a soporte. |
+| 413 | `payload_too_large` | `false` | Divide el lote. | El envío a ADEL POS Cloud es demasiado grande. Se dividirá y se enviará de nuevo. |
+| 415 | `unsupported_media_type` | `false` | No reintenta. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
+| 422 | `invalid_batch` | `false` | No reintenta: es un error del programa. | ADEL POS Cloud no pudo leer el envío. Actualiza AD-EL POS o contacta a soporte. |
+| 422 | `license_rejected` | `false` | Conserva su licencia y lo registra. | ADEL POS Cloud no aceptó la licencia de esta computadora. Tu licencia sigue funcionando aquí. |
+| 422 | `link_code_invalid` | `false` | Muestra el motivo en Configuración › ADEL POS Cloud. | La clave de conexión no es válida o ya venció. Pide una nueva. |
+| 422 | `license_invalid` | `false` | Muestra el motivo en Configuración › ADEL POS Cloud. | ADEL POS Cloud no pudo comprobar la licencia de esta computadora. Actualiza tu licencia e intenta de nuevo. |
+| 422 | `license_not_assigned` | `false` | Muestra el motivo en Configuración › ADEL POS Cloud. | La licencia de esta computadora no corresponde a la sucursal de esta clave de conexión. |
+| 429 | `rate_limited` | `true` | Espera lo que diga Retry-After. | Se hicieron demasiados intentos. Espera un momento. |
+| 500 | `internal_error` | `true` | Reintenta con espera creciente, de 30 s a 30 min. | ADEL POS Cloud tuvo un problema. Tus datos están a salvo en el restaurante y se enviarán más tarde. |
+| 503 | `unavailable` | `true` | Reintenta con espera creciente, de 30 s a 30 min. | ADEL POS Cloud no está disponible en este momento. Tus datos están a salvo en el restaurante y se enviarán más tarde. |
+
+Reglas generales para el punto de venta:
+
+- **Nunca borra un lote de su cola hasta recibir `200`.** Ningún error hace que se pierdan datos: en el peor caso
+  se pausa el envío y los lotes esperan.
+- **Espera creciente:** en `internal_error`, `unavailable` y cuando no hay conexión, reintenta a los 30 s y va
+  alargando la espera (por ejemplo, al doble cada vez) hasta un máximo de 30 min.
+- **`Retry-After`:** `rate_limited` y `unavailable` traen el encabezado `Retry-After` con los segundos que hay que
+  esperar (el mismo número viene en `details.retry_after`). Se respeta siempre.
+- **`challenge_invalid`:** el desafío venció o ya se usó. Se pide uno nuevo y se reintenta una vez.
+- **Un código que el punto de venta no conoce** (de una versión 1.x posterior): si `retryable` es `true`,
+  reintenta con espera creciente; si no, lo registra y no reintenta.
+- **Una respuesta que no tiene esta forma** (por ejemplo, un error del servidor web antes de llegar al servicio):
+  con estado 5xx se trata como `unavailable`; con `413`, como `payload_too_large`; con cualquier otro, se
+  registra y no se reintenta.
+
+### 7.3 Lo que trae `details`
+
+| Código | `details` |
+| --- | --- |
+| `invalid_request` | `field` (el campo o el encabezado con el problema) y `problem` (la explicación, para el registro) |
+| `installation_unlinked` | `reason` (sección 6.3) y `unlinked_at` |
+| `cloud_inactive` | `reason`, `license_id`, `license_revision`, `until` y `grace_ends_at`: los del objeto `cloud` (sección 15.3) |
+| `sequence_gap` | `stream` y `expected_sequence`: la secuencia que la nube espera en ese flujo |
+| `sequence_conflict` | `stream`, `sequence` y `last_sequence` (la última que la nube aceptó en ese flujo) |
+| `batch_id_conflict` | `batch_id`, y el `stream` y la `sequence` con que la nube ya tiene ese `batch_id` |
+| `epoch_superseded` | `current_epoch`: la época vigente en la nube |
+| `payload_too_large` | `limit_bytes`, y `decompressed: true` cuando lo que pasó del límite fue el lote ya descomprimido |
+| `unsupported_media_type` | Si el problema fue el `Content-Type`: `expected` (`application/json`). Si fue la compresión: `content_encoding` (lo que llegó) y, en los lotes, `expected` (`gzip`); en las demás rutas, que no admiten ninguna compresión, viene solo `content_encoding` |
+| `invalid_batch` | `field` (por ejemplo `sequence`, `history.complete` o `records[12].id`) y `problem` |
+| `license_invalid`, `license_rejected` | `reason` (sección 15.2) |
+| `relink_too_soon`, `rate_limited`, `unavailable` | `retry_after`: segundos de espera |
+| Los demás | Vacío |
+
+Con `405 method_not_allowed`, la respuesta trae además el encabezado `Allow` con los métodos de la ruta.
+
+---
+
+## 8. Lotes
+
+`POST /api/v1/batches`, firmada, con `Content-Type: application/json` y, de forma opcional,
+`Content-Encoding: gzip`. Se recomienda comprimir: en las pruebas, un lote con gzip mide entre 6 y 9 veces menos.
+
+### 8.1 El sobre
+
+<!-- ejemplo-verificado: lote -->
+```json
+{
+  "schema_version": "1.0",
+  "batch_id": "8eeaef12-f83e-40ea-9f84-704cd015ae54",
+  "data_epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+  "stream": "live",
+  "sequence": 42,
+  "created_at": "2026-12-01T19:31:00.000000Z",
+  "app_version": "0.19.0",
+  "pos_schema_version": 31,
+  "history": null,
+  "records": [
+    {
+      "type": "roles",
+      "id": "14380181-0886-441e-8d21-344b8a41b1f4",
+      "version": 1205,
+      "deleted": false,
+      "data": { "id": "14380181-0886-441e-8d21-344b8a41b1f4", "code": "waiter", "name": "Mesero" }
+    },
+    {
+      "type": "takeaway_deliveries",
+      "id": "39ccc425-8dc3-41d6-a218-5c255f933c66",
+      "version": 1,
+      "data": {
+        "account_id": "39ccc425-8dc3-41d6-a218-5c255f933c66",
+        "actor_id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+        "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+        "operation_id": "0f6db504-f645-4dbf-a345-0fe235322d5d",
+        "delivered_at": "2026-12-01T19:30:00Z"
+      }
+    }
+  ]
+}
+```
+
+| Campo | Regla |
+| --- | --- |
+| `schema_version` | `"1.0"`. La nube acepta cualquier `"1.x"` |
+| `batch_id` | Un UUID en minúsculas que genera el punto de venta al armar el lote. Identifica al lote dentro de su vinculación y su época |
+| `data_epoch` | La época de la base del punto de venta (sección 11): de 1 a 128 caracteres de `[A-Za-z0-9._:-]` |
+| `stream` | `live` o `history` (sección 8.2) |
+| `sequence` | Entero de 1 a 2^53 − 1: el número del lote dentro de su vinculación, su época y su flujo |
+| `created_at` | La hora en que el punto de venta armó el lote (instante) |
+| `app_version` | La versión de AD-EL POS: de 1 a 100 caracteres, sin caracteres de control |
+| `pos_schema_version` | Entero de 1 a 2 147 483 647: el número de esquema de la base de AD-EL POS. Es informativo: la nube lo guarda por sucursal |
+| `history` | Obligatorio en el flujo `history` (sección 8.2). En `live` se omite o va en `null` |
+| `records` | Lista de 1 a 5000 registros (sección 8.5) |
+
+Un **sobre inválido** rechaza el lote completo con `422 invalid_batch`, y `details.field` dice qué campo falló. Son
+parte del sobre los cuatro campos que envuelven a cada registro (`type`, `id`, `version` y `deleted`) y que `data`,
+si viene, sea un objeto. El **contenido** de `data` no es parte del sobre: un registro con contenido inválido no
+rechaza el lote (sección 8.6).
+
+### 8.2 Los dos flujos
+
+- **`history`: la carga inicial.** Todo lo que ya existía en la base del punto de venta cuando se vinculó o cuando
+  empezó una época nueva, incluido el historial del sistema anterior (los tipos `legacy_*`).
+- **`live`: los cambios posteriores**, en el orden en que ocurrieron.
+- **Cada flujo lleva su propia secuencia**, que empieza en 1 para cada vinculación y cada época. Así lo nuevo sigue
+  llegando mientras se sube el historial: los dos flujos se pueden intercalar como convenga.
+- Cualquier tipo de registro puede ir en cualquiera de los dos flujos.
+- Los lotes de un mismo flujo se envían **de uno en uno y en orden**: el siguiente sale cuando el anterior recibió
+  `200`.
+
+**El campo `history`** es obligatorio en los lotes del flujo `history`:
+
+```json
+"history": { "total_records": 1950000, "sent_records": 20000, "complete": false }
+```
+
+| Campo | Regla |
+| --- | --- |
+| `total_records` | Entero de 0 en adelante: el total de registros que el punto de venta calcula que va a mandar en la carga inicial. Puede ser un cálculo aproximado y cambiar de un lote a otro |
+| `sent_records` | Entero de 0 en adelante: los registros mandados hasta este lote, incluido |
+| `complete` | `true` **solo en el último lote** de la carga inicial; `false` en los demás |
+
+La nube guarda el último avance y lo devuelve en el estado; con él se puede mostrar «Cargando historial: 45 %».
+
+**Cuando llega `complete: true`** por primera vez en una época, la nube cierra la carga inicial de esa época:
+
+1. a partir de ese momento compara los cortes de control (sección 12);
+2. anota qué lotes del historial anterior quedaron completos (sección 11.5);
+3. si la sucursal ya tenía datos de otra época, marca lo que no llegó en esta (sección 11.4).
+
+Un lote `history` que llegue después del cierre se aplica igual, pero ya no cierra nada.
+
+### 8.3 Orden de las comprobaciones
+
+Con la petición ya verificada (sección 6.3), la nube revisa el lote **en este orden**:
+
+| # | Qué comprueba | Si falla |
+| --- | --- | --- |
+| 1 | La función `cloud` está activa para la sucursal (sección 15.3) | `403 cloud_inactive` |
+| 2 | El sobre es válido (sección 8.1) | `422 invalid_batch` |
+| 3 | La época (sección 11.3) | `409 epoch_superseded` |
+| 4 | El `batch_id` y la secuencia (sección 8.4) | `409 batch_id_conflict`, `409 sequence_conflict` o `409 sequence_gap` |
+
+Si pasa las cuatro, el lote se aplica. Guardar el lote, aplicar sus registros y avanzar la secuencia ocurre en
+**una sola transacción**: o queda todo, o no queda nada y el punto de venta puede reintentar el mismo lote.
+
+### 8.4 Reglas de secuencia
+
+Se aplican por vinculación, época y flujo. «Última» es la última secuencia que la nube aceptó en ese flujo (0 si
+todavía no hay ninguna). El **contenido** de un lote es el SHA-256 de su cuerpo **ya descomprimido**.
+
+Primero se busca el `batch_id` entre los lotes ya recibidos en la época, en los dos flujos:
+
+| El `batch_id` ya existe y… | Respuesta |
+| --- | --- |
+| es del mismo flujo, con la misma secuencia y el mismo contenido | `200` con `duplicate: true`. No se aplica otra vez, y la respuesta trae los mismos conteos que la primera vez |
+| es del mismo flujo y la misma secuencia, pero con otro contenido | `409 sequence_conflict` y alerta |
+| tiene otra secuencia o es del otro flujo | `409 batch_id_conflict` y alerta |
+
+Si el `batch_id` es nuevo:
+
+| Llega | Respuesta |
+| --- | --- |
+| `sequence = última + 1` | Se guarda y se aplica. `200` con `duplicate: false` |
+| `sequence > última + 1` | `409 sequence_gap`, con `details.expected_sequence` |
+| `sequence ≤ última` | `409 sequence_conflict` y alerta: ese número ya se recibió con otro lote. Indica una copia del equipo o una máquina virtual restaurada |
+
+Para el punto de venta:
+
+- **Repetir un lote es seguro.** Si se pierde la respuesta, reenvía el mismo lote (el mismo `batch_id` y
+  **exactamente los mismos bytes** una vez descomprimido) y recibe `duplicate: true`. Por eso el lote se arma una
+  sola vez y se guarda tal cual; no se vuelve a generar al reintentar. La compresión sí puede cambiar de un
+  intento a otro.
+- Con **`sequence_gap`**, reenvía desde `details.expected_sequence`. Si ya no tiene esos lotes, la salida segura es
+  empezar una época nueva (sección 11.2).
+- Con **`sequence_conflict`** o **`batch_id_conflict`**, detiene ese flujo y muestra «Contacta a soporte»: hay otra
+  base enviando con la misma identidad, y seguir enviando mezclaría los datos de las dos.
+
+### 8.5 Los registros
+
+```json
+{ "type": "payments", "id": "…", "version": 1, "deleted": false, "data": { … } }
+```
+
+| Campo | Regla |
+| --- | --- |
+| `type` | El tipo de registro (secciones 9 y 10): de 1 a 64 caracteres de `[a-z0-9_]`, empezando con una letra |
+| `id` | Identifica al registro dentro de su tipo y su sucursal: de 1 a 200 caracteres de `[A-Za-z0-9._:-]`, con la regla de cada tipo. En las tablas con llave UUID es el UUID; en las de llave compuesta, sus partes unidas con `:` |
+| `version` | Entero de 1 a 2^53 − 1 |
+| `deleted` | `true` si el registro se borró en el punto de venta. Opcional: si no viene, es `false` |
+| `data` | Un objeto con las columnas del registro. Obligatorio, salvo en un registro borrado |
+
+**La versión.** Hay dos clases de tipos:
+
+- **Tipos que solo se agregan:** el renglón nunca cambia después de escribirse (un pago, un renglón del libro de
+  ventas). Su `version` es **siempre `1`** y no admiten `deleted: true`.
+- **Tipos que cambian:** su `version` es un entero que **crece** cada vez que el registro cambia. Se recomienda
+  usar la posición del cambio en la tabla de salida del punto de venta, que ya crece sola y sigue el orden de
+  confirmación.
+
+**Lo que hace la nube con cada registro.** Conserva uno por sucursal, tipo e `id`:
+
+| Llega | Qué pasa |
+| --- | --- |
+| Un registro que la nube no tenía | Se guarda |
+| Una versión **mayor** que la guardada | Reemplaza a la guardada |
+| Una versión **igual** | No cambia nada. Si además el contenido es distinto, se conserva el guardado y se crea la alerta `record_changed_same_version` |
+| Una versión **menor** | Se ignora |
+| El primer envío del registro **en una época nueva** | Reemplaza al guardado sin comparar versiones (sección 11.4) |
+
+- **`deleted: true`** marca el registro como borrado. La nube conserva su último contenido conocido. El borrado
+  sigue las mismas reglas de versión: debe llegar con una versión mayor que la guardada.
+- **El mismo registro dos veces en un lote:** queda el de la versión mayor; si empatan, el primero.
+- Los registros de un lote se aplican juntos. El orden dentro del lote solo importa para los cortes de control
+  (sección 12.3).
+
+### 8.6 Registros inválidos: la cuarentena
+
+Un registro cuyo contenido no cumple el contrato **no rechaza el lote**: va a **cuarentena**. La nube guarda el
+motivo, crea la alerta `record_quarantined` (una por lote) y lo cuenta en la respuesta y en el estado. Los demás
+registros del lote se aplican. Así un registro defectuoso no detiene la sincronización.
+
+Van a cuarentena, con estos motivos:
+
+| Motivo | Cuándo |
+| --- | --- |
+| `append_only_deleted` | Un tipo que solo se agrega llegó con `deleted: true` |
+| `append_only_version` | Un tipo que solo se agrega llegó con una `version` distinta de 1 |
+| `data_missing` | El registro no está borrado y no trae `data` |
+| `forbidden_column` | `data` trae una columna prohibida (sección 9.2). Su contenido **no se guarda** |
+| `missing_column` | Falta una columna obligatoria, o viene en `null` |
+| `invalid_value` | El valor de una columna no cumple su tipo o su formato (sección 2.4) |
+| `id_mismatch` | El `id` no cumple la regla de su tipo: no coincide con las columnas de `data` que lo forman |
+| `unsafe_json` | `data` trae algo que la nube no guarda: el carácter nulo, más de 32 niveles o un número desmedido |
+
+Para ser tolerante con las versiones futuras de AD-EL POS:
+
+- **Un `type` desconocido se acepta** y se guarda sin validar, marcado como desconocido. Así AD-EL POS puede
+  agregar tipos antes que la nube. Solo se revisa que no traiga columnas prohibidas ni contenido que la nube no
+  pueda guardar (`unsafe_json`).
+- **Una columna desconocida** dentro de `data` **se acepta** y se guarda. Así AD-EL POS puede agregar columnas sin
+  romper la sincronización.
+- **Los valores permitidos** de columnas como `status`, `mode` o `kind` **no se validan**: AD-EL POS puede agregar
+  un valor nuevo sin que se rechace nada.
+
+Una cuarentena se resuelve sola cuando después llega una versión válida del mismo registro (el mismo tipo y el
+mismo `id`). Un registro en cuarentena **no** se reenvía por su cuenta: si el punto de venta manda registros que
+caen en cuarentena, es un error del programa que hay que corregir.
+
+### 8.7 Respuesta `200`
+
+```json
+{
+  "stream": "live",
+  "accepted_sequence": 1,
+  "duplicate": false,
+  "records": { "applied": 1, "unchanged": 0, "quarantined": 0 },
+  "checkpoints": [
+    { "id": "102d49fc-1677-40d1-b864-601fc1c4d03b", "result": "match" }
+  ],
+  "cloud": {
+    "active": true,
+    "reason": "active",
+    "license_id": "10000000-0000-4000-8000-000000000101",
+    "license_revision": 1,
+    "until": "2026-12-16T06:30:00.000000Z",
+    "grace_ends_at": "2026-12-21T06:30:00.000000Z",
+    "evaluated_at": "2026-12-01T18:02:00.000000Z"
+  },
+  "data": {
+    "epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+    "streams": {
+      "live": { "last_sequence": 1, "last_batch_at": "2026-12-01T18:02:00.000000Z" },
+      "history": { "last_sequence": 1, "last_batch_at": "2026-12-01T18:01:00.000000Z", "complete": true, "sent_records": 4, "total_records": 4 }
+    },
+    "legacy_batches_complete": [],
+    "quarantined_records": 0,
+    "missing_after_restore": 0
+  },
+  "clock": {
+    "pos_time": "2026-12-01T18:02:00.000000Z",
+    "server_time": "2026-12-01T18:02:00.000000Z",
+    "skew_seconds": 0,
+    "warning": false
+  },
+  "server_time": "2026-12-01T18:02:00.000000Z"
+}
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `stream`, `accepted_sequence` | El flujo y la secuencia del lote aceptado |
+| `duplicate` | `true` si la nube ya tenía este mismo lote y no lo aplicó otra vez |
+| `records.applied` | Registros nuevos o que reemplazaron al guardado |
+| `records.unchanged` | Registros que la nube ya tenía igual o con una versión mayor, y los repetidos dentro del lote |
+| `records.quarantined` | Registros que fueron a cuarentena |
+| `checkpoints` | Un elemento por cada corte de control del lote, en su orden, con su `id` y su `result`: `match`, `mismatch` o `not_compared` (sección 12.4). Lista vacía si el lote no trae cortes |
+| `cloud`, `data`, `clock`, `server_time` | Como en las demás respuestas (secciones 15.3, 13 y 14) |
+
+Con `200`, el punto de venta borra el lote de su cola. Con cualquier otra respuesta lo conserva.
+
+---
+
+## 9. Tipos de registro: tablas de AD-EL POS
+
+### 9.1 La regla general
+
+- Cada tipo se llama **como su tabla** de AD-EL POS, sin el prefijo `app.`.
+- Su `data` trae **las columnas de esa tabla, con los mismos nombres**, convertidas con la tabla de la sección 2.4.
+- Las columnas salen del esquema **31** de AD-EL POS. La columna «Migraciones» de las tablas de abajo dice qué
+  migraciones de AD-EL POS definen cada tabla.
+- **«Todas»** quiere decir todas las columnas de la tabla, salvo las prohibidas. **«Solo»** quiere decir que se
+  envían esas columnas y ninguna otra de la tabla.
+- Las columnas exactas de cada tipo, con su tipo de dato y si admiten nulo, están en
+  `schemas/records/<tipo>.schema.json` y, todas juntas, en `schemas/record-types.json`. Esos archivos se generan
+  del modelo de datos de AD-EL POS y **son parte de este contrato**.
+- **Cambia** y **Solo se agrega** son las dos clases de la sección 8.5.
+
+### 9.2 Columnas prohibidas
+
+Nunca se envían contraseñas, PIN, hashes de secretos, llaves ni tokens. Una clave de primer nivel de `data` está
+**prohibida**, en cualquier tipo (también en los desconocidos), si, sin distinguir mayúsculas:
+
+- se llama `password_hash`, `pin_hash` o `secret_hash`; o
+- su nombre contiene `password`, `passwd`, `secret`, `token`, `private_key` o `api_key`.
+
+Un registro con una columna prohibida va a cuarentena y la nube **no guarda su contenido**: solo su tipo, su `id`
+y el motivo. Si hay varias, se señala la primera en orden alfabético.
+
+### 9.3 Configuración
+
+| Tipo | `id` | Columnas en `data` | Cambia | Migraciones |
+| --- | --- | --- | --- | --- |
+| `establishment` | Siempre `"establishment"` | Solo `name`, `timezone`, `currency`, `phone`, `email`, `address`, `updated_at` | Cambia | 0002 |
+| `inventory_settings` | Siempre `"inventory_settings"` | Solo `operating_day_cutoff`, `revision`, `updated_at` | Cambia | 0010 |
+| `payment_settings` | Siempre `"payment_settings"` | Solo `tax_rate`, `shared_shifts`, `refund_authorization_threshold`, `revision`, `updated_at`, `cash_limit_mxn`, `cash_limit_usd` | Cambia | 0006, 0007, 0008 |
+| `establishment_features` | `<code>` | Solo `code`, `enabled`, `revision`, `updated_at`, `enabled_at` | Cambia | 0010 |
+
+La nube toma de `establishment.timezone` la zona horaria de la sucursal (un nombre de la base de datos de zonas
+horarias, como `America/Mexico_City`). Con ella y con `inventory_settings.operating_day_cutoff` se calculará el día
+comercial de los reportes, con la misma regla que AD-EL POS.
+
+### 9.4 Catálogos
+
+| Tipo | `id` | Columnas en `data` | Cambia | Migraciones |
+| --- | --- | --- | --- | --- |
+| `users` | `<id>` | Solo `id`, `username`, `display_name`, `role_id`, `active`, `created_at`, `updated_at`, `short_name` | Cambia | 0002, 0025 |
+| `roles` | `<id>` | Solo `id`, `code`, `name` | Cambia | 0002 |
+| `devices` | `<id>` | Solo `id`, `name`, `register_id`, `created_at`, `revoked_at`, `kind` | Cambia | 0002, 0023 |
+| `registers` | `<id>` | Todas (5) | Cambia | 0002 |
+| `restaurant_areas` | `<id>` | Todas (7) | Cambia | 0004 |
+| `restaurant_tables` | `<id>` | Solo `id`, `area_id`, `name`, `seats`, `active`, `out_of_service`, `revision`, `updated_at` | Cambia | 0004 |
+| `catalog_categories` | `<id>` | Todas, salvo `color`, `image_id`, `availability` (7) | Cambia | 0003, 0007, 0015 |
+| `catalog_products` | `<id>` | Todas, salvo `image_id`, `availability` (19) | Cambia | 0003, 0007, 0015 |
+| `catalog_variants` | `<id>` | Todas, salvo `availability` (7) | Cambia | 0003, 0007, 0015 |
+| `catalog_price_lists` | `<id>` | Solo `id`, `name`, `active`, `is_default`, `updated_at`, `revision` | Cambia | 0003, 0007, 0015 |
+| `payment_methods` | `<id>` | Todas (13) | Cambia | 0006 |
+| `discount_reasons` | `<id>` | Todas (8) | Cambia | 0009 |
+| `account_cancel_reasons` | `<id>` | Todas (9) | Cambia | 0021 |
+| `cash_expense_categories` | `<id>` | Todas (6) | Cambia | 0008 |
+
+De `users` y de `devices` se envían **solo** las columnas listadas: nunca `password_hash`, `pin_hash`,
+`secret_hash` ni nada que sirva para entrar al punto de venta.
+
+### 9.5 Operación
+
+| Tipo | `id` | Columnas en `data` | Cambia | Migraciones |
+| --- | --- | --- | --- | --- |
+| `restaurant_accounts` | `<id>` | Todas (21) | Cambia | 0004, 0006 |
+| `sales_recognitions` | `<id>` | Todas (57) | Solo se agrega | 0017, 0031 |
+| `takeaway_deliveries` | `<account_id>` | Todas (5) | Solo se agrega | 0006 |
+| `payments` | `<id>` | Todas (23) | Solo se agrega | 0006, 0007 |
+| `payment_refunds` | `<id>` | Todas (19) | Solo se agrega | 0006 |
+| `account_adjustments` | `<id>` | Todas (18) | Solo se agrega | 0006, 0009 |
+| `account_adjustment_voids` | `<adjustment_id>` | Todas (7) | Solo se agrega | 0006 |
+| `payment_authorizations` | `<id>` | Todas (9) | Solo se agrega | 0006 |
+| `account_cancellations` | `<account_id>` | Todas (14) | Solo se agrega | 0021, 0031 |
+| `cash_shifts` | `<id>` | Todas (23) | Cambia | 0006, 0008 |
+| `cash_movements` | `<id>` | Todas (24) | Solo se agrega | 0006, 0007 |
+| `cash_operations` | `<id>` | Todas (23) | Solo se agrega | 0008 |
+| `cash_shift_closures` | `<shift_id>` | Todas (18) | Solo se agrega | 0008 |
+| `cash_closure_comments` | `<id>` | Todas (7) | Solo se agrega | 0008 |
+
+`restaurant_accounts` lleva todas sus columnas, incluidas las de datos del cliente (`customer_name`, `phone`,
+`name` y `notes`).
+
+### 9.6 Inventario
+
+| Tipo | `id` | Columnas en `data` | Cambia | Migraciones |
+| --- | --- | --- | --- | --- |
+| `inventory_warehouses` | `<id>` | Solo `id`, `name`, `description`, `active`, `is_default`, `revision`, `updated_at` | Cambia | 0010, 0011, 0014 |
+| `inventory_units` | `<id>` | Solo `id`, `code`, `name`, `dimension`, `factor`, `system`, `active`, `revision`, `updated_at` | Cambia | 0010, 0011, 0014 |
+| `inventory_categories` | `<id>` | Todas (7) | Cambia | 0010, 0011, 0014 |
+| `inventory_items` | `<id>` | Todas (17) | Cambia | 0010, 0011, 0014 |
+| `inventory_stock` | `<item_id>:<warehouse_id>` | Todas (4) | Cambia | 0010, 0011, 0014 |
+| `inventory_stock_levels` | `<item_id>:<warehouse_id>` | Todas (7) | Cambia | 0010, 0011, 0014 |
+
+### 9.7 Historial del sistema anterior
+
+Son los datos importados del sistema que el restaurante usaba antes de AD-EL POS. Viajan en el flujo `history`.
+
+| Tipo | `id` | Columnas en `data` | Cambia | Migraciones |
+| --- | --- | --- | --- | --- |
+| `legacy_import_batches` | `<id>` | Solo `id`, `status`, `format_version`, `backup_taken_at`, `timezone`, `started_at`, `completed_at`, `replaced_at`, `sales_first_at`, `sales_last_at`, `counts`, `has_differences` | Cambia | 0024 |
+| `legacy_sales` | `<batch_id>:<legacy_id>` | Todas (40) | Solo se agrega | 0024 |
+| `legacy_sale_lines` | `<batch_id>:<legacy_id>` | Todas (23) | Solo se agrega | 0024 |
+| `legacy_payments` | `<batch_id>:<legacy_id>` | Todas (15) | Solo se agrega | 0024 |
+| `legacy_cancellations` | `<batch_id>:<legacy_id>` | Todas (7) | Solo se agrega | 0024 |
+| `legacy_cash_shifts` | `<batch_id>:<legacy_id>` | Todas (20) | Solo se agrega | 0024 |
+| `legacy_cash_withdrawals` | `<batch_id>:<legacy_id>` | Todas (10) | Solo se agrega | 0024 |
+| `legacy_line_complements` | `<batch_id>:<position>` | Todas (14) | Solo se agrega | 0024 |
+| `legacy_quantity_changes` | `<batch_id>:<position>` | Todas (10) | Solo se agrega | 0024 |
+| `legacy_discounts` | `<batch_id>:<position>` | Todas (8) | Solo se agrega | 0024 |
+| `legacy_cash_expenses` | `<batch_id>:<position>` | Todas (9) | Solo se agrega | 0024 |
+| `legacy_sales_recognitions` | `<batch_id>:<sequence>` | Todas (37) | Solo se agrega | 0024 |
+
+- `legacy_import_batches` es el único tipo del historial que cambia (su `status`). Sus renglones se envían
+  **siempre**, en la carga inicial de cada época: son pocos y dicen qué lotes de importación existen.
+- Los otros once tipos no cambian nunca, y el punto de venta puede no reenviarlos cuando la nube ya los tiene
+  completos (sección 11.5).
+- `legacy_price_history`, `legacy_id_map` y `legacy_import_runs` no se envían.
+
+### 9.8 Lo que nunca se envía
+
+Sesiones, intentos de acceso, permisos, emparejamiento de terminales, la licencia y el contenido de `identity/`,
+colas de impresión y de cocina, documentos, la auditoría interna, borradores (`restaurant_draft_items`), eventos
+(`restaurant_events`, `realtime_events`), `restaurant_operations` y los detalles internos de la captura
+(`restaurant_orders`, `restaurant_items`, `restaurant_item_versions`, `restaurant_item_units` y las asignaciones).
+
+Lo que la nube necesita de esos detalles llega en los registros de la sección 10.
+
+---
+
+## 10. Registros que arma el punto de venta
+
+Son los únicos tres tipos que no copian una tabla. Sus campos los define este contrato, y sus esquemas están en
+`schemas/records/`.
+
+| Tipo | `id` | Columnas en `data` | Cambia | Migraciones |
+| --- | --- | --- | --- | --- |
+| `unit_cancellation` | `<unit_id>` | Solo `unit_id`, `account_id`, `account_folio`, `product_id`, `product_name`, `product_code`, `variant_id`, `variant_name`, `category_id`, `category_name`, `subtotal`, `discount`, `total`, `cancelled_at`, `event_kind`, `reason`, `author_id`, `authorized_by`, `device_id`, `released_to_kitchen` | Solo se agrega | — |
+| `open_accounts` | Siempre `"current"` | Solo `taken_at`, `accounts` | Cambia | — |
+| `ledger_checkpoint` | Un UUID propio del registro | Solo `taken_at`, `tables` | Solo se agrega | — |
+
+### 10.1 `unit_cancellation`
+
+Una por **cada unidad cancelada**, para el reporte «Productos cancelados». Solo se agrega; su `id` es el `id` de la
+unidad cancelada (`unit_id`).
+
+| Campo | Tipo | Obligatorio | Qué es |
+| --- | --- | --- | --- |
+| `unit_id` | `uuid` | Sí | La unidad cancelada |
+| `account_id` | `uuid` | Sí | Su cuenta |
+| `account_folio` | `bigint` | Sí | El folio de la cuenta |
+| `product_id` | `uuid` | Sí | El producto, de la versión vigente de la unidad al cancelarse |
+| `product_name` | `text` | Sí | Su nombre en ese momento |
+| `product_code` | `text` | No | Su código |
+| `variant_id`, `variant_name` | `uuid`, `text` | No | La variante |
+| `category_id`, `category_name` | `uuid`, `text` | No | La categoría |
+| `subtotal`, `discount`, `total` | `numeric(18,2)` | Sí | Los importes de la unidad |
+| `cancelled_at` | Instante | Sí | La hora de la cancelación |
+| `event_kind` | `text` | Sí | `item.cancelled`, `item.modified` o `account.cancelled` |
+| `reason` | `text` | No | El motivo |
+| `author_id` | `uuid` | Sí | Quién canceló |
+| `authorized_by` | `uuid` | No | Quién autorizó |
+| `device_id` | `uuid` | Sí | En qué terminal |
+| `released_to_kitchen` | `boolean` | Sí | Si la unidad ya se había liberado a cocina |
+
+### 10.2 `open_accounts`
+
+Una **foto de las cuentas abiertas**, para «Mesas abiertas ahora». Su `id` es siempre `"current"`: cada foto
+reemplaza a la anterior, así que su `version` debe crecer con cada envío.
+
+| Campo | Tipo | Obligatorio | Qué es |
+| --- | --- | --- | --- |
+| `taken_at` | Instante | Sí | La hora de la foto |
+| `accounts` | Lista de objetos | Sí | Una entrada por cuenta abierta. Puede venir vacía |
+
+Cada elemento de `accounts`:
+
+| Campo | Tipo | Obligatorio | Qué es |
+| --- | --- | --- | --- |
+| `account_id` | `uuid` | Sí | La cuenta |
+| `folio` | `bigint` | Sí | Su folio |
+| `mode`, `origin` | `text` | Sí | El modo y el origen de la cuenta |
+| `name`, `customer_name`, `phone` | `text` | Sí | El nombre de la cuenta y los datos del cliente. Texto vacío si no hay |
+| `table_id`, `table_name` | `uuid`, `text` | No | La mesa |
+| `table_union_id`, `table_union_name` | `uuid`, `text` | No | La unión de mesas |
+| `area_id`, `area_name` | `uuid`, `text` | No | El área |
+| `assigned_user_id` | `uuid` | Sí | El mesero asignado |
+| `opened_at` | Instante | Sí | Cuándo se abrió |
+| `reopened` | `boolean` | Sí | Si ya se había cerrado antes |
+| `paid_not_delivered` | `boolean` | Sí | Para llevar: cobrada y sin entregar |
+| `units` | `integer` | Sí | Unidades activas |
+| `total`, `paid`, `balance` | `numeric(18,2)` | Sí | El total, lo pagado y el saldo, calculados con las funciones de AD-EL POS |
+
+### 10.3 `ledger_checkpoint`
+
+Un **corte de control**. Solo se agrega; su `id` es un UUID que el punto de venta genera para el corte. Su contenido
+y sus reglas están en la sección 12.
+
+---
+
+## 11. Épocas: restaurar un respaldo
+
+### 11.1 El problema
+
+Cuando en el restaurante se restaura un respaldo, la base del punto de venta regresa al pasado: desaparece lo que
+se capturó después del respaldo, y sus contadores (las secuencias de los lotes y las versiones de los registros)
+pueden retroceder. Sin una señal, la nube rechazaría los lotes nuevos como repetidos, o conservaría sin saberlo
+datos que el restaurante ya no tiene.
+
+### 11.2 `data_epoch`
+
+La señal es la **época**: un texto que identifica a la base de datos del punto de venta y que **cambia solo cuando
+esa base se restaura** o se crea de nuevo.
+
+- Es un texto de 1 a 128 caracteres de `[A-Za-z0-9._:-]`. Va en **cada lote** (`data_epoch`).
+- Lo calcula el punto de venta. AD-EL POS ya tiene una fórmula con esa propiedad para su catálogo:
+  `md5(catalog_epoch.epoch ‖ OID de la base ‖ system_identifier del clúster)`, que da 32 caracteres
+  hexadecimales. Restaurar un respaldo crea la base de nuevo, así que el resultado cambia. Puede usarse esa
+  fórmula u otra con la misma propiedad.
+- Para la nube es un texto opaco: solo lo compara con los que ya vio.
+- El punto de venta también puede **empezar una época nueva a propósito** (si su fórmula incluye un valor que
+  pueda cambiar): es la salida segura cuando ya no sabe qué recibió la nube. El efecto es el mismo que el de una
+  restauración.
+
+### 11.3 Lo que hace la nube
+
+La nube lleva las épocas **por vinculación**, y guarda cuál es la **vigente**:
+
+| Llega un lote con… | Qué pasa |
+| --- | --- |
+| La primera época de la vinculación | Al aceptarse el lote, pasa a ser la vigente. Sin alerta |
+| La época vigente | Las reglas de secuencia de la sección 8.4 |
+| Una época que la vinculación **no había visto** | Es una base nueva: sus secuencias empiezan en 1 en los dos flujos. Al aceptarse su primer lote pasa a ser la vigente, y se crea la alerta `data_restored` («Se restauró un respaldo en el restaurante») |
+| Una época **anterior** a la vigente | `409 epoch_superseded`, con `details.current_epoch`, y alerta. Indica dos bases enviando a la vez (por ejemplo, una copia del equipo) |
+
+- Una época nueva se estrena con un lote **aceptado**: el primero de un flujo debe llevar `sequence: 1`. Si lleva
+  otra, la respuesta es `409 sequence_gap` con `expected_sequence: 1`, y la época vigente no cambia.
+- Una época que dejó de ser la vigente no vuelve a serlo.
+
+### 11.4 Después de restaurar
+
+El punto de venta, al notar que su época cambió:
+
+1. regresa a 1 las dos secuencias;
+2. vuelve a mandar su **carga inicial completa** por el flujo `history`, con la época nueva;
+3. sigue mandando por `live` los cambios que ocurran desde ese momento.
+
+Los identificadores de los registros son los mismos, así que **nada se duplica**: cada registro reemplaza al que la
+nube ya tenía.
+
+**Las versiones solo se comparan dentro de una época.** El primer envío de un registro en la época nueva reemplaza
+al guardado, sea cual sea su versión: al restaurar, el contador de versiones del punto de venta pudo retroceder.
+Después, dentro de la época nueva, aplican otra vez las reglas de mayor, igual y menor.
+
+**Lo que se perdió queda marcado, nunca borrado.** La nube guarda, en cada registro, la última época que lo
+envió. Cuando la carga inicial de la época nueva llega con `complete: true`:
+
+- los registros que la nube tiene de la sucursal y que **no** llegaron en esa época quedan marcados como **«ya no
+  está en el punto de venta»**;
+- **se conservan siempre**: la nube no borra nada por su cuenta;
+- se crea la alerta `records_missing_after_restore`, con cuántos hay por tipo;
+- el estado informa el total en `data.missing_after_restore`;
+- si uno de esos registros llega después, se le quita la marca.
+
+No se marcan:
+
+- los tipos `legacy_*`: el historial anterior no cambia al restaurar y puede no reenviarse (sección 11.5);
+- `ledger_checkpoint` y `open_accounts`: no son datos del restaurante que se puedan perder;
+- los registros que ya estaban borrados.
+
+Por eso `complete: true` debe ir **solo cuando ya se mandó todo** lo que existía en la base.
+
+Lo mismo pasa cuando **otra computadora** se vincula a la sucursal (un cambio de equipo o una transferencia de
+licencia): su vinculación es nueva y manda su carga inicial desde cero. Al cerrarla, lo que la sucursal tenía y no
+llegó de la computadora nueva queda marcado.
+
+### 11.5 Para no volver a subir todo el historial anterior
+
+El historial del sistema anterior puede ser casi todo el volumen de la carga inicial, y no cambia nunca. Para no
+subirlo otra vez en cada época:
+
+- la nube anota qué **lotes de importación** (`legacy_import_batches`) tiene completos: los que llegaron con
+  `status: "completed"` en una carga inicial que se cerró con `complete: true`;
+- el estado los informa en `data.legacy_batches_complete` (sus `id`). La lista es de la sucursal: sirve también
+  para una vinculación nueva;
+- en una carga inicial posterior, el punto de venta **puede no reenviar** las filas de los otros once tipos
+  `legacy_*` cuyo `batch_id` esté en esa lista;
+- los renglones de `legacy_import_batches` se envían siempre.
+
+---
+
+## 12. Totales de control
+
+### 12.1 Para qué sirven
+
+Un **corte de control** dice, por tabla, cuántos renglones tiene el punto de venta y cuánto suman algunas de sus
+columnas. La nube calcula lo mismo con sus registros y lo compara. Si no coincide, algo se perdió o se duplicó en
+el camino, y la nube lo avisa con una alerta.
+
+### 12.2 El registro `ledger_checkpoint`
+
+```json
+{
+  "type": "ledger_checkpoint",
+  "id": "3e6ee9fa-e996-47f9-8059-5e9ccf483e54",
+  "version": 1,
+  "data": {
+    "taken_at": "2026-12-01T20:00:00Z",
+    "tables": [
+      { "table": "sales_recognitions", "rows": 152340, "sums": { "net": "1234567.89", "tax": "98765.43" }, "max_sequence": 152340 },
+      { "table": "payments", "rows": 48211, "sums": { "amount": "1301234.50", "tip": "45210.00" } },
+      { "table": "payment_refunds", "rows": 120, "sums": { "amount": "3400.00" } },
+      { "table": "cash_movements", "rows": 48330, "sums": { "net_amount": "1342000.50" } }
+    ]
+  }
+}
+```
+
+| Campo | Tipo | Obligatorio | Qué es |
+| --- | --- | --- | --- |
+| `taken_at` | Instante | Sí | La hora del corte |
+| `tables` | Lista de objetos | Sí | Una entrada por tabla |
+| `tables[].table` | `text` | Sí | El nombre de un tipo de registro de este contrato |
+| `tables[].rows` | `bigint` | Sí | Cuántos renglones tiene esa tabla en el punto de venta |
+| `tables[].sums` | Objeto | Sí | Por cada columna a sumar, su nombre y la suma como texto decimal exacto (hasta 10 decimales). Puede venir vacío. Las columnas deben ser numéricas |
+| `tables[].max_sequence` | `bigint` | No | El valor mayor de la columna `sequence` de la tabla. Solo para tablas que la tienen, como el libro de ventas |
+| `tables[].batch_id` | `uuid` | No | Solo para tablas `legacy_*`: limita el corte a los renglones de ese lote de importación |
+
+### 12.3 Cómo lo arma el punto de venta
+
+- Lo calcula **en la misma transacción** en que lo escribe en su tabla de salida. Así refleja exactamente lo
+  enviado hasta ese punto: ni un renglón más, ni uno menos.
+- Cuenta y suma **todos** los renglones de cada tabla en ese momento, no solo los nuevos.
+- Viaja en el flujo `live`, en su lugar dentro del orden de los cambios. La nube lo compara contra lo que tiene
+  aplicado **hasta la posición del corte dentro del lote**: los registros que van antes en el mismo lote ya
+  cuentan; los que van después, todavía no.
+- Sugerencia: uno cada hora y uno al cerrar cada turno de caja.
+- Para el historial anterior, el último lote de la carga inicial puede traer, después de sus registros, un corte
+  de `legacy_sales_recognitions` y `legacy_payments`.
+
+### 12.4 Cómo lo compara la nube
+
+- **Tablas que no son `legacy_*`:** se comparan solo si el corte llega por `live` y la carga inicial de la época
+  vigente ya estaba completa antes de ese lote. La nube cuenta los registros de ese tipo que recibió **en la época
+  vigente** y que no están borrados.
+- **Tablas `legacy_*`:** se comparan siempre, en cualquiera de los dos flujos, contra todos los registros de ese
+  tipo de la sucursal (o solo los del `batch_id` indicado).
+- Las sumas se comparan como números: `"490.5"` y `"490.50"` son la misma suma.
+- Un mismo corte (el mismo `id`) se compara **una sola vez** por época. Si el lote se repite, la respuesta trae el
+  resultado guardado.
+
+El resultado de cada corte viene en `checkpoints` de la respuesta del lote (sección 8.7):
+
+| `result` | Qué significa |
+| --- | --- |
+| `match` | Todas las tablas del corte se compararon y coinciden |
+| `mismatch` | Al menos una tabla no coincide. La nube crea la alerta `control_mismatch`, con lo que dijo el punto de venta y lo que tiene la nube, tabla por tabla |
+| `not_compared` | Al menos una tabla no se pudo comparar, y ninguna resultó distinta: la carga inicial todavía no termina, el corte de una tabla que no es `legacy_*` llegó por `history`, el corte nombra una tabla o una columna que la nube no conoce, o no trae tablas |
+
+Qué hace el punto de venta: con `match`, nada. Con `mismatch`, lo registra y sigue enviando; el personal de soporte
+ve la alerta en la nube. Con `not_compared`, nada: el siguiente corte se comparará cuando la carga inicial termine.
+
+---
+
+## 13. Estado
+
+`GET /api/v1/status`, firmada. Responde aunque `cloud` esté inactiva, y cuenta como «última comunicación».
+
+**Respuesta `200`:**
+
+```json
+{
+  "link": {
+    "link_id": "a0185c08-b83c-4e78-94a2-83f3de89736c",
+    "branch_name": "Centro",
+    "account_name": "Restaurante de Pruebas, S.A. de C.V.",
+    "linked_at": "2026-12-01T18:00:00.000000Z"
+  },
+  "cloud": {
+    "active": true,
+    "reason": "active",
+    "license_id": "10000000-0000-4000-8000-000000000101",
+    "license_revision": 1,
+    "until": "2026-12-16T06:30:00.000000Z",
+    "grace_ends_at": "2026-12-21T06:30:00.000000Z",
+    "evaluated_at": "2026-12-01T18:03:00.000000Z"
+  },
+  "data": {
+    "epoch": "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c",
+    "streams": {
+      "live": { "last_sequence": 2, "last_batch_at": "2026-12-01T18:02:00.000000Z" },
+      "history": { "last_sequence": 0, "last_batch_at": null, "complete": false, "sent_records": 0, "total_records": 0 }
+    },
+    "legacy_batches_complete": [],
+    "quarantined_records": 0,
+    "missing_after_restore": 0
+  },
+  "last_contact_at": "2026-12-01T18:02:00.000000Z",
+  "clock": {
+    "pos_time": "2026-12-01T18:03:00.000000Z",
+    "server_time": "2026-12-01T18:03:00.000000Z",
+    "skew_seconds": 0,
+    "warning": false
+  },
+  "server_time": "2026-12-01T18:03:00.000000Z"
+}
+```
+
+El objeto **`data`** se repite en las respuestas de vincular y de lotes:
+
+| Campo | Qué es |
+| --- | --- |
+| `data.epoch` | La época vigente de la vinculación. `null` antes de su primer lote |
+| `data.streams.live.last_sequence` | La última secuencia aceptada del flujo `live` en la época vigente. `0` si no hay ninguna |
+| `data.streams.live.last_batch_at` | Cuándo recibió la nube ese lote. `null` si no hay ninguno |
+| `data.streams.history.last_sequence`, `last_batch_at` | Lo mismo, del flujo `history` |
+| `data.streams.history.complete` | `true` si la carga inicial de la época vigente ya se cerró |
+| `data.streams.history.sent_records`, `total_records` | El último avance que mandó el punto de venta (sección 8.2) |
+| `data.legacy_batches_complete` | Los lotes del historial anterior que la nube tiene completos (sección 11.5), ordenados. Es de la sucursal |
+| `data.quarantined_records` | Registros de la sucursal en cuarentena sin resolver (sección 8.6) |
+| `data.missing_after_restore` | Registros de la sucursal marcados «ya no está en el punto de venta» (sección 11.4) |
+
+Y solo en el estado:
+
+| Campo | Qué es |
+| --- | --- |
+| `last_contact_at` | La hora de la comunicación anterior a esta petición: otra petición firmada o la vinculación. `null` si no hubo ninguna |
+
+El punto de venta puede consultar el estado al arrancar, para saber dónde va la nube, y mientras sus envíos estén
+en pausa, para saber si `cloud` ya está activa.
+
+---
+
+## 14. La hora
+
+La hora del punto de venta va dentro de lo que firma (`pos_time`, `X-AdelPOS-POS-Time`). La nube la compara con la
+suya y devuelve el resultado en el objeto **`clock`** de las respuestas de vincular, estado, licencia y lotes:
+
+```json
+{ "pos_time": "2026-12-01T18:00:00.000000Z", "server_time": "2026-12-01T18:00:12.000000Z", "skew_seconds": -12, "warning": false }
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `pos_time` | La hora que firmó el punto de venta |
+| `server_time` | La hora de la nube al recibir la petición |
+| `skew_seconds` | La hora del punto de venta **menos** la de la nube, en segundos enteros (la fracción se descarta). Positivo si el reloj del punto de venta va adelantado |
+| `warning` | `true` si el valor absoluto de `skew_seconds` es **mayor** que el umbral. El umbral es de 86 400 s (24 horas); la nube puede configurar otro |
+
+Con `warning: true`:
+
+- el punto de venta muestra: **«La fecha u hora de esta computadora está mal. Corrígela para que tus reportes en
+  línea sean correctos.»**;
+- la nube crea la alerta `clock_skew`, una por vinculación y por día.
+
+**Nunca se rechaza nada por la hora.** Con una diferencia menor al umbral, la nube solo la anota.
+
+Esta hora es **solo un aviso**. No sirve para la licencia: la «última hora confiable» del contrato de licencias no
+cambia con ella, y el punto de venta no debe usar `server_time` para decidir nada sobre su licencia.
+
+---
+
+## 15. Licencias y el objeto `cloud`
+
+La nube decide si recibe los datos de una sucursal **solo con la licencia firmada** que le entregó su instalación,
+con la regla de «función activa» del contrato de licencias y **con su propia hora**. Nunca consulta al servidor de
+licencias.
+
+### 15.1 Qué guarda la nube
+
+Por cada `license_id`, la licencia con la **revisión más alta**, con las reglas del contrato de licencias
+(secciones 10 y 10.1):
+
+- una revisión **menor** que la guardada se rechaza;
+- una revisión **igual con otro contenido** se rechaza;
+- una revisión **igual e idéntica** no cambia nada.
+
+Toda licencia se verifica contra el **par vinculado** (o el que se está vinculando) y con las llaves de licencias
+del entorno de la nube.
+
+### 15.2 Entregar una licencia
+
+El punto de venta entrega su licencia en dos momentos:
+
+- **al vincularse**, en `license_jws` (sección 5.2);
+- **cada vez que recibe una revisión nueva** del servidor de licencias, con `PUT /api/v1/license`.
+
+`PUT /api/v1/license`, firmada. Se acepta aunque `cloud` esté inactiva: es justo la forma de volver a activarla.
+
+```json
+{ "license_jws": "…" }
+```
+
+**Respuesta `200`:**
+
+```json
+{
+  "license": { "license_id": "10000000-0000-4000-8000-000000000104", "license_revision": 1, "changed": false },
+  "cloud": {
+    "active": false,
+    "reason": "not_in_features",
+    "license_id": "10000000-0000-4000-8000-000000000104",
+    "license_revision": 1,
+    "until": null,
+    "grace_ends_at": null,
+    "evaluated_at": "2026-12-01T18:04:00.000000Z"
+  },
+  "clock": {
+    "pos_time": "2026-12-01T18:04:00.000000Z",
+    "server_time": "2026-12-01T18:04:00.000000Z",
+    "skew_seconds": 0,
+    "warning": false
+  },
+  "server_time": "2026-12-01T18:04:00.000000Z"
+}
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `license.license_id`, `license.license_revision` | La licencia que quedó guardada |
+| `license.changed` | `false` si la nube ya tenía exactamente esa licencia |
+| `cloud` | El estado de la función, ya con la licencia entregada |
+
+Si la licencia no se acepta, la respuesta es **`422 license_rejected`** con `details.reason`. El punto de venta
+conserva su licencia y lo registra: su licencia sigue funcionando en el restaurante, y la nube conserva la que
+tenía.
+
+**Motivos** (`details.reason` de `license_rejected` y de `license_invalid`). Son los códigos del verificador del
+contrato de licencias, más uno propio de la nube:
+
+| `reason` | Qué pasó |
+| --- | --- |
+| `malformed_jws` | No tiene la forma de una licencia firmada |
+| `invalid_header` | Su encabezado no es el del contrato de licencias |
+| `unknown_kid` | La firmó una llave que esta nube no conoce |
+| `invalid_signature` | La firma no es válida |
+| `incompatible_schema` | Es de una versión del formato de licencias que la nube no entiende |
+| `invalid_content` | Su contenido no cumple el contrato de licencias |
+| `other_product` | Es de otro producto |
+| `environment_mismatch` | Es de otro entorno (una licencia `production` en la nube `test`, o al revés) |
+| `other_installation` | Es de otra instalación: su par no es el de quien la presenta |
+| `stale_revision` | Es una revisión menor que la guardada, o la misma revisión con otro contenido |
+| `license_not_assigned` | Solo en `PUT /license`: su `license_id` no es el de la sucursal vinculada. (Al vincular, este caso tiene su propio código: `422 license_not_assigned`) |
+
+### 15.3 El objeto `cloud`
+
+Viene en las respuestas de vincular, estado, licencia y lotes:
+
+```json
+{
+  "active": true,
+  "reason": "active",
+  "license_id": "10000000-0000-4000-8000-000000000101",
+  "license_revision": 3,
+  "until": "2026-12-16T06:30:00.000000Z",
+  "grace_ends_at": "2026-12-21T06:30:00.000000Z",
+  "evaluated_at": "2026-12-01T18:01:00.000000Z"
+}
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `active` | `true` si la nube recibe los lotes de esta sucursal en este momento |
+| `reason` | El motivo (tabla siguiente) |
+| `license_id` | El `license_id` registrado en la sucursal |
+| `license_revision` | La revisión de la licencia guardada. `null` si no hay ninguna |
+| `until` | Hasta cuándo dura la función `cloud`, según su condición en la licencia. `null` si la licencia no trae una condición bien formada |
+| `grace_ends_at` | El fin de la tolerancia: `until` más los días de tolerancia de la condición. `null` en el mismo caso |
+| `evaluated_at` | La hora de la nube con la que se evaluó |
+
+| `reason` | `active` | Qué significa |
+| --- | --- | --- |
+| `active` | `true` | La función está vigente |
+| `grace` | `true` | Ya pasó `until`, pero sigue dentro de la tolerancia |
+| `expired` | `false` | Ya pasó `grace_ends_at` |
+| `license_expired` | `false` | La licencia completa venció |
+| `license_revoked` | `false` | El estado de la licencia no es `active` |
+| `not_in_features` | `false` | La licencia no incluye la función `cloud` |
+| `without_terms` | `false` | La licencia incluye `cloud`, pero sin su condición de vigencia |
+| `malformed_terms` | `false` | La condición de vigencia de `cloud` está mal formada |
+| `license_missing` | `false` | La nube no tiene una licencia aceptada para esta sucursal y este par |
+
+- Los ocho primeros motivos son los de la regla de «función activa» del contrato de licencias (sección 4.1).
+  `license_missing` es propio de la nube.
+- Se evalúa en **cada petición**, con la **hora del servidor de la nube**. Una función puede pasar de `active` a
+  `grace` y a `expired` sin que llegue una licencia nueva.
+
+### 15.4 Cuando `cloud` está inactiva
+
+Los lotes se rechazan con `403 cloud_inactive`, cuyos `details` traen el motivo y las fechas. El punto de venta:
+
+- **pausa** sus envíos **sin perder nada**: los lotes se quedan en su cola;
+- muestra el `message` de la respuesta;
+- reintenta **cada hora**;
+- si su licencia cambia, la **entrega** con `PUT /license` en cuanto la recibe;
+- puede seguir consultando el estado, que responde aunque `cloud` esté inactiva.
+
+### 15.5 Una limitación: el retiro anticipado
+
+La nube solo sabe de una licencia lo que su instalación le entregó. Si a una licencia se le quita la función
+`cloud` **antes** de su `until` (una revisión nueva sin `cloud`), la nube sigue aceptando los envíos de esa
+sucursal hasta que reciba esa revisión nueva o hasta que venza la que tiene. Es una limitación conocida del diseño
+(ver `INTEGRACION_CLOUD.md`, sección 6, del contrato de licencias), y es la razón por la que el punto de venta debe
+entregar cada revisión nueva en cuanto la recibe.
+
+---
+
+## 16. Límites
+
+### 16.1 Tamaños
+
+| Qué | Máximo |
+| --- | --- |
+| Cuerpo de un lote, **tal como viaja** (comprimido o no) | 4 MiB (4 194 304 bytes) |
+| Cuerpo de cualquier otra petición | 64 KiB |
+| Un lote **ya descomprimido** | 32 MiB |
+| Registros por lote | De 1 a 5000 |
+| `license_jws` | 16 KiB |
+| Niveles de objetos y listas dentro de `data` | 32 |
+
+- Al pasarse de un tamaño: `413 payload_too_large`, con `details.limit_bytes`. El punto de venta **divide el
+  lote** y lo manda en partes, cada una con su propio `batch_id` y su secuencia.
+- El punto de venta arma sus lotes cuidando **los dos** límites: el número de registros y el tamaño. Un registro
+  de las tablas grandes (como el libro de ventas) mide alrededor de 1.2 KB en JSON, así que 5000 de ellos pasan de
+  4 MiB sin comprimir y caben de sobra con gzip.
+- La nube trabaja como máximo 150 segundos en una petición. Se recomienda que el punto de venta espere la respuesta
+  por lo menos 60 segundos antes de dar el envío por perdido. Si la respuesta se pierde, reenvía el mismo lote
+  (sección 8.4).
+
+### 16.2 Peticiones
+
+| Qué | Límite |
+| --- | --- |
+| Desafíos, por dirección IP | 60 por minuto |
+| Desafíos, por instalación | 120 por minuto |
+| Vinculaciones, por dirección IP | 10 por hora |
+| Vinculaciones rechazadas, por dirección IP | 5 por hora |
+| Peticiones firmadas, por instalación | 120 por minuto |
+
+- Son los valores de la nube de `cloud.sicrat.com`. La nube puede cambiarlos.
+- Cada límite deja pasar una ráfaga de su tamaño y después se repone de forma continua. Por ejemplo, con 60 por
+  minuto: 60 peticiones seguidas y, después, una por segundo.
+- Al pasarse: `429 rate_limited`, con el encabezado `Retry-After` (los segundos que faltan para que pase una
+  petición). El punto de venta espera ese tiempo y continúa. No es un error: en una carga inicial grande es normal
+  recibirlo.
+- Como cada petición firmada necesita un desafío, una instalación avanza, en una carga inicial larga, a razón de
+  **un lote por segundo**.
+- El punto de venta envía los lotes de un flujo **de uno en uno**. No hace falta, ni conviene, enviar en paralelo.
+
+---
+
+## 17. Compatibilidad y versiones
+
+### 17.1 Lo que puede cambiar dentro de la versión 1
+
+Una versión 1.x posterior solo **agrega** cosas opcionales:
+
+- campos nuevos en las respuestas, y campos opcionales nuevos en las peticiones;
+- tipos de registro nuevos, y columnas nuevas en los tipos existentes;
+- códigos de error nuevos, y valores nuevos de `reason`.
+
+Para que eso no rompa nada:
+
+- **la nube** ignora los campos que no conoce, acepta los tipos y las columnas que no conoce (sección 8.6) y
+  acepta cualquier `schema_version` `1.x`;
+- **el punto de venta** ignora los campos que no conoce en las respuestas, trata un código de error desconocido
+  según su `retryable` (sección 7.2) y trata un `reason` desconocido de `cloud` según su `active`.
+
+### 17.2 Lo que no cambia en la versión 1
+
+Las rutas, los dos mensajes firmados y sus prefijos, el significado de los campos existentes, las reglas de
+secuencia, de versión y de época, y los códigos de error existentes.
+
+Un cambio incompatible sería la versión 2: otra ruta (`/api/v2`), otros prefijos (`ADELPOS-CLOUD-V2-…`) y otra
+carpeta (`contracts/v2/`).
+
+### 17.3 Lo que falta para la versión definitiva
+
+Este contrato es la **candidata 1**. Antes de publicar la `v1.0.0`, la conversación de AD-EL POS debe confirmar:
+
+1. Que es viable la **tabla de salida** escrita en la misma transacción de cada operación, con su posición
+   asignada bajo el mismo candado que ya ordena las escrituras de cobros y del restaurante (`7820148305`).
+2. Que la **fórmula de la época** de la sección 11.2 sirve tal cual.
+3. Que puede calcular **`unit_cancellation`** y **`open_accounts`** (sección 10) con lo que ya tiene.
+4. Si alguna **columna** de los tipos de la sección 9 cambió después del esquema 31.
+5. Si hace falta enviar las tablas de uniones de mesas (`table_unions`, `table_groups`), que hoy no están en el
+   contrato: `open_accounts` ya lleva el nombre de la unión.
+6. Qué debe pasar si se restaura un respaldo **anterior a la importación del historial** y el historial se importa
+   otra vez: llegaría un lote de importación nuevo, y la nube conservaría también el anterior.
+
+---
+
+## 18. Vectores de prueba
+
+`fixtures/vectors.json` trae casos con su resultado esperado. Lo genera `generate-fixtures/`, de forma
+**determinista**: ejecutarlo dos veces da exactamente el mismo archivo.
+
+Usa las instalaciones de prueba del contrato de licencias (`installation-fixture-a` e `installation-fixture-b`) y
+sus licencias de prueba. **Sus semillas y sus llaves son públicas: sirven solo para pruebas.** Una nube que confíe
+en esas llaves solo debe existir en la computadora de un desarrollador.
+
+| # | Sección | Qué trae | Quién la ejecuta |
+| --- | --- | --- | --- |
+| 1 | `link_code_normalization` | Claves escritas de varias formas, válidas e inválidas, con su forma normalizada y su SHA-256 | `reference/` |
+| 2 | `link_proofs` | Pruebas de vinculación: el mensaje exacto, su hash, la firma y si es válida | `reference/` |
+| 3 | `request_signatures` | Peticiones firmadas: el estado sin cuerpo, un lote sin comprimir, el mismo lote con gzip (con el cuerpo tal como viaja), la entrega de una licencia y una desvinculación | `reference/` |
+| 4 | `signature_negative` | Firmas que deben fallar: cuerpo, ruta, método, compresión, entorno, host, par, desafío u hora alterados, y firmas auténticas presentadas donde no corresponden (una prueba del contrato de licencias ante la nube, y al revés) | `reference/` |
+| 5 | `decimal_cases` | Decimales válidos e inválidos, con su forma completa | `reference/` |
+| 6 | `batch_envelopes` | Sobres válidos e inválidos | `reference/` |
+| 7 | `record_cases` | Un ejemplo válido de cada tipo de registro, y registros que van a cuarentena con su motivo | `reference/` |
+| 8 | `sequence_scenarios` | Lotes en orden, repetidos, en conflicto, con hueco, con `batch_id` reutilizado y los dos flujos intercalados | El servicio |
+| 9 | `version_scenarios` | Versión mayor, igual, igual con otro contenido, menor y borrado; un registro inválido que no detiene el lote | El servicio |
+| 10 | `epoch_scenarios` | Primera época, época nueva, época anterior, restauración con un registro perdido, y el historial anterior que no se marca | El servicio |
+| 11 | `checkpoint_scenarios` | Un corte que cuadra, uno que no, y uno que no se compara | El servicio |
+| 12 | `link_scenarios` | Vinculaciones y licencias: activa, sin `cloud`, de otra instalación, de otro `license_id`, par ya vinculado, repetida, clave usada o vencida, transferencia a otra computadora, revisión menor, revocación, vencimiento, suspensión, desvinculación y aviso de hora | El servicio |
+| 13 | `clock_cases` | Diferencias de hora con su `skew_seconds` y su `warning` | `reference/` |
+
+- Las secciones 1 a 7 y 13 no necesitan un servidor: las ejecutan las pruebas de `reference/`
+  (`cd reference && go test ./...`). La integración de AD-EL POS debe pasar esas mismas secciones con su propio
+  código.
+- Las secciones 8 a 12 son escenarios paso a paso contra una nube; `scenario_format`, dentro del archivo, explica
+  cómo se leen. Las ejecuta el servicio de la nube en sus pruebas de integración, y sirven al punto de venta como
+  ejemplos de cada respuesta.
+
+---
+
+## Anexo A. Alertas de la nube
+
+Las alertas son internas de la nube: el punto de venta no las recibe. Se listan aquí porque explican qué observa la
+nube en cada situación. En una etapa posterior, algunas se convertirán en avisos al dueño del restaurante.
+
+| Alerta | Cuándo se crea |
+| --- | --- |
+| `link_created` | Se creó una vinculación (sección 5.5) |
+| `replaced_installation_active` | Una instalación reemplazada sigue intentando comunicarse (sección 6.3) |
+| `clock_skew` | La hora del punto de venta difiere de la de la nube más que el umbral (sección 14) |
+| `sequence_conflict` | Llegó una secuencia ya recibida con otro lote (sección 8.4) |
+| `batch_id_conflict` | Llegó un `batch_id` ya recibido con otra secuencia o en otro flujo (sección 8.4) |
+| `epoch_superseded` | Llegó un lote de una época anterior a la vigente (sección 11.3) |
+| `data_restored` | Empezó una época nueva: se restauró un respaldo en el restaurante (sección 11.3) |
+| `records_missing_after_restore` | Al cerrar la carga inicial de una época nueva, hay registros que ya no están en el punto de venta (sección 11.4) |
+| `control_mismatch` | Un corte de control no coincide (sección 12.4) |
+| `record_changed_same_version` | Llegó un registro con la misma versión que el guardado y otro contenido (sección 8.5) |
+| `record_quarantined` | Un lote trajo registros que fueron a cuarentena (sección 8.6) |

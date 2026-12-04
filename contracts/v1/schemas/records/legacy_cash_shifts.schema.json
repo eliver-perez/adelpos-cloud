@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_cash_shifts.schema.json",
+  "title": "legacy_cash_shifts",
+  "description": "Turnos de caja del sistema anterior. Copia la tabla app.legacy_cash_shifts de AD-EL POS (migraciones 0024; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <batch_id>:<legacy_id>.",
+  "type": "object",
+  "required": ["batch_id", "legacy_id", "status", "flags"],
+  "properties": {
+    "batch_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "legacy_id": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "legacy_register_id": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "register_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "legacy_cashier_id": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "cashier_user_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "cashier_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "status": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "legacy_status": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "opening_cash": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4)"
+    },
+    "closing_cash": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4)"
+    },
+    "sales_amount": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4)"
+    },
+    "withdrawals_amount": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4)"
+    },
+    "difference": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4)"
+    },
+    "legacy_authorized_by": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "authorized_user_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "authorized_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "opened_at": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone"
+    },
+    "closed_at": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone"
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "$comment": "text[] NOT NULL"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

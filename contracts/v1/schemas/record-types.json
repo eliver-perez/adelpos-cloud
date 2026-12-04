@@ -1,0 +1,4610 @@
+{
+  "contract_version": "1.0.0-rc.1",
+  "source": {
+    "document": "docs/referencia/MODELO_DATOS_PARA_NUBE.md, anexo A",
+    "pos_schema_version": 31
+  },
+  "forbidden_columns": {
+    "exact": ["password_hash", "pin_hash", "secret_hash"],
+    "contains": ["password", "passwd", "secret", "token", "private_key", "api_key"]
+  },
+  "types": [
+    {
+      "name": "establishment",
+      "group": "configuration",
+      "description": "Datos del restaurante. Su zona horaria es la que se usa para mostrar toda hora y para calcular el día comercial.",
+      "table": "establishment",
+      "mutable": true,
+      "id": {
+        "kind": "fixed",
+        "value": "establishment"
+      },
+      "migrations": ["0002"],
+      "columns_rule": "only",
+      "excluded": ["singleton", "theme", "configured_at"],
+      "columns": [
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "timezone",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "phone",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "address",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "inventory_settings",
+      "group": "configuration",
+      "description": "Configuración de la que la nube usa la hora de inicio del día comercial (operating_day_cutoff).",
+      "table": "inventory_settings",
+      "mutable": true,
+      "id": {
+        "kind": "fixed",
+        "value": "inventory_settings"
+      },
+      "migrations": ["0010"],
+      "columns_rule": "only",
+      "excluded": ["singleton", "purchase_tax_in_cost", "warn_products_without_recipe", "count_frequency", "count_interval_days", "updated_by"],
+      "columns": [
+        {
+          "name": "operating_day_cutoff",
+          "type": "time",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "payment_settings",
+      "group": "configuration",
+      "description": "Configuración de cobros: tasa de IVA, turnos compartidos y límites de efectivo.",
+      "table": "payment_settings",
+      "mutable": true,
+      "id": {
+        "kind": "fixed",
+        "value": "payment_settings"
+      },
+      "migrations": ["0006", "0007", "0008"],
+      "columns_rule": "only",
+      "excluded": ["singleton", "print_receipt_default", "receipt_printer_id", "usd_rate_min", "usd_rate_max", "usd_rate_alert_percent", "precheck_name"],
+      "columns": [
+        {
+          "name": "tax_rate",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "shared_shifts",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "refund_authorization_threshold",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "cash_limit_mxn",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "cash_limit_usd",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "establishment_features",
+      "group": "configuration",
+      "description": "Funciones del restaurante que están encendidas o apagadas.",
+      "table": "establishment_features",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["code"]
+      },
+      "migrations": ["0010"],
+      "columns_rule": "only",
+      "excluded": ["updated_by"],
+      "columns": [
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "enabled",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "enabled_at",
+          "type": "timestamptz",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "users",
+      "group": "catalog",
+      "description": "Usuarios del punto de venta. Nunca viajan su contraseña ni su PIN.",
+      "table": "users",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0002", "0025"],
+      "columns_rule": "only",
+      "excluded": ["password_hash", "support", "initial_password", "kitchen_all_stations", "pin_hash", "pin_set_at", "pin_version", "badge_color"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "role_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "short_name",
+          "type": "text",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "roles",
+      "group": "catalog",
+      "description": "Roles de los usuarios.",
+      "table": "roles",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0002"],
+      "columns_rule": "only",
+      "excluded": ["reserved", "created_at"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "devices",
+      "group": "catalog",
+      "description": "Terminales del restaurante. Nunca viaja su secreto.",
+      "table": "devices",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0002", "0023"],
+      "columns_rule": "only",
+      "excluded": ["secret_hash", "keyboard_mode", "last_seen_at", "home_screen", "kitchen_all_stations", "kitchen_sound_alert", "os", "app_version", "paired_at", "server_fingerprint", "print_agent_seen_at", "local_printers_reported_at", "idle_lock_seconds", "precheck_printer_id", "ready_alerts_enabled", "ready_alerts_sound", "ready_alerts_vibration", "kitchen_display_text_size", "kitchen_display_theme", "kitchen_display_sound", "kitchen_display_volume", "kitchen_display_seat_released_at"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "register_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "revoked_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "registers",
+      "group": "catalog",
+      "description": "Cajas.",
+      "table": "registers",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0002"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "restaurant_areas",
+      "group": "catalog",
+      "description": "Áreas del salón.",
+      "table": "restaurant_areas",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0004"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "restaurant_tables",
+      "group": "catalog",
+      "description": "Mesas.",
+      "table": "restaurant_tables",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0004"],
+      "columns_rule": "only",
+      "excluded": ["shape", "x", "y", "width", "height"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "area_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "seats",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "out_of_service",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "catalog_categories",
+      "group": "catalog",
+      "description": "Categorías del menú.",
+      "table": "catalog_categories",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0003", "0007", "0015"],
+      "columns_rule": "all_except",
+      "excluded": ["color", "image_id", "availability"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "catalog_products",
+      "group": "catalog",
+      "description": "Productos del menú.",
+      "table": "catalog_products",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0003", "0007", "0015"],
+      "columns_rule": "all_except",
+      "excluded": ["image_id", "availability"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "barcode",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "base_price",
+          "type": "numeric",
+          "precision": 14,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "archived",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "temporary_unavailable",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "tax_rate",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "price_can_decrease",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sold_out_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "sold_out_until",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "sold_out_by",
+          "type": "uuid",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "catalog_variants",
+      "group": "catalog",
+      "description": "Variantes de los productos.",
+      "table": "catalog_variants",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0003", "0007", "0015"],
+      "columns_rule": "all_except",
+      "excluded": ["availability"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "barcode",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "price",
+          "type": "numeric",
+          "precision": 14,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "catalog_price_lists",
+      "group": "catalog",
+      "description": "Listas de precios.",
+      "table": "catalog_price_lists",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0003", "0007", "0015"],
+      "columns_rule": "only",
+      "excluded": ["description", "fallback", "allow_promotions"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "is_default",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "payment_methods",
+      "group": "catalog",
+      "description": "Formas de pago.",
+      "table": "payment_methods",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0006"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "icon",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "is_cash",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "reference_mode",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "allows_tip",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "allows_refund",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "discount_reasons",
+      "group": "catalog",
+      "description": "Motivos de descuento y cortesía.",
+      "table": "discount_reasons",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0009"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "requires_description",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "account_cancel_reasons",
+      "group": "catalog",
+      "description": "Motivos de cancelación de cuentas.",
+      "table": "account_cancel_reasons",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0021"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "requires_description",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "prepared_is_waste",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "cash_expense_categories",
+      "group": "catalog",
+      "description": "Categorías de gastos de caja.",
+      "table": "cash_expense_categories",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0008"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "restaurant_accounts",
+      "group": "operation",
+      "description": "Cuentas del restaurante, con los datos del cliente (customer_name, phone, name y notes).",
+      "table": "restaurant_accounts",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0004", "0006"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "folio",
+          "type": "bigint",
+          "nullable": false
+        },
+        {
+          "name": "mode",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "price_list_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "customer_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "phone",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "origin",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "scheduled_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "schedule_kind",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "merged_into_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "opened_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "assigned_user_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "closed_at",
+          "type": "timestamptz",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "sales_recognitions",
+      "group": "operation",
+      "description": "El libro de ventas: un renglón por cada reconocimiento o reversa de venta, con su sequence.",
+      "table": "sales_recognitions",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0017", "0031"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "sequence",
+          "type": "bigint",
+          "nullable": false
+        },
+        {
+          "name": "closing_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "recognition_kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "recognized_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "account_folio",
+          "type": "bigint",
+          "nullable": false
+        },
+        {
+          "name": "mode",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "origin",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "table_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "table_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "area_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "area_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "responsible_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "register_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "source_kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "unit_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "adjustment_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "version_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "order_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "product_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "product_code",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "product_kind",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "variant_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "variant_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "category_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "price_list_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "price_list_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "adjustment_kind",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "adjustment_scope",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "is_courtesy",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "reason_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "reason_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "concept",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "adjustment_actor_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "adjustment_authorized_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "adjustment_created_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "tax_rate",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "gross",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "promotion",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "discount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "courtesy",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "charge",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "net",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "base",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "tax",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "recorded_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "table_union_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "table_union_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "table_union_tables",
+          "type": "jsonb",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "takeaway_deliveries",
+      "group": "operation",
+      "description": "Entregas de pedidos para llevar.",
+      "table": "takeaway_deliveries",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["account_id"]
+      },
+      "migrations": ["0006"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "delivered_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "payments",
+      "group": "operation",
+      "description": "Cobros, con su referencia y los campos de dólares.",
+      "table": "payments",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0006", "0007"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "register_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "method_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "method_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "is_cash",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "tip",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "received",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "change_given",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "reference",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "corrects_payment_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "received_mxn",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "received_usd",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "usd_rate",
+          "type": "numeric",
+          "precision": 8,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "change_currency",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "change_usd",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "payment_refunds",
+      "group": "operation",
+      "description": "Devoluciones de cobros, con su desglose de impuestos (tax_breakdown).",
+      "table": "payment_refunds",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0006"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "payment_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "register_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "method_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "method_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "is_cash",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "tip",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "reference",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "tax_breakdown",
+          "type": "jsonb",
+          "nullable": false
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "authorized_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "account_adjustments",
+      "group": "operation",
+      "description": "Descuentos, cortesías y cargos aplicados a una cuenta.",
+      "table": "account_adjustments",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0006", "0009"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "method",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "value",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "courtesy",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "tax_rate",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "concept",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "authorized_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "reason_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "reason_name",
+          "type": "text",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "account_adjustment_voids",
+      "group": "operation",
+      "description": "Anulaciones de ajustes.",
+      "table": "account_adjustment_voids",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["adjustment_id"]
+      },
+      "migrations": ["0006"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "adjustment_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "authorized_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "payment_authorizations",
+      "group": "operation",
+      "description": "Autorizaciones de un supervisor.",
+      "table": "payment_authorizations",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0006"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "requested_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "authorized_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "account_cancellations",
+      "group": "operation",
+      "description": "Cancelaciones de cuentas completas.",
+      "table": "account_cancellations",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["account_id"]
+      },
+      "migrations": ["0021", "0031"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "reason_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "reason_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "prepared_is_waste",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "cancelled_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "authorized_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "cancelled_units",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "cancelled_amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "table_union_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "table_union_name",
+          "type": "text",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "cash_shifts",
+      "group": "operation",
+      "description": "Turnos de caja.",
+      "table": "cash_shifts",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0006", "0008"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "register_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "opening_float",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "opened_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "opened_device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "opened_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "closed_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "closed_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "usd_rate",
+          "type": "numeric",
+          "precision": 8,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "usd_rate_set_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "usd_rate_set_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "opening_float_usd",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "opening_notes",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "business_date",
+          "type": "date",
+          "nullable": true
+        },
+        {
+          "name": "closing_started_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "closing_started_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "closing_device_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "closing_movement_count",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "closing_operation_count",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "closed_device_id",
+          "type": "uuid",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "cash_movements",
+      "group": "operation",
+      "description": "Movimientos de caja: uno por cada cobro, devolución, retiro, depósito o gasto.",
+      "table": "cash_movements",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0006", "0007"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "register_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "method_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "method_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "is_cash",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sale_amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "tip_amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "net_amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "cash_received",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "change_given",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "payment_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "refund_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "mxn_in",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "mxn_out",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "usd_in",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "usd_out",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "usd_rate",
+          "type": "numeric",
+          "precision": 8,
+          "scale": 2,
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "cash_operations",
+      "group": "operation",
+      "description": "Operaciones de caja: retiros, depósitos y gastos.",
+      "table": "cash_operations",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0008"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "register_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "direction",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "concept",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "subtype",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "reference",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "corrects_operation_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "regularization",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "exceptional",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "usd_rate",
+          "type": "numeric",
+          "precision": 8,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "authorized_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "authorization_mode",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "cash_shift_closures",
+      "group": "operation",
+      "description": "Cierres de turno, con lo contado y su diferencia.",
+      "table": "cash_shift_closures",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["shift_id"]
+      },
+      "migrations": ["0008"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "count_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "final_report_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "expected_mxn",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "expected_usd",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "counted_mxn",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "counted_usd",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "difference_mxn",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "difference_usd",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "usd_rate",
+          "type": "numeric",
+          "precision": 8,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "difference_equivalent_mxn",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": true
+        },
+        {
+          "name": "result_mxn",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "result_usd",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "cashier_notes",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "closed_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "closed_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "cash_closure_comments",
+      "group": "operation",
+      "description": "Comentarios de los cierres de turno.",
+      "table": "cash_closure_comments",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0008"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "shift_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "author_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "comment",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "operation_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "inventory_warehouses",
+      "group": "inventory",
+      "description": "Almacenes.",
+      "table": "inventory_warehouses",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0010", "0011", "0014"],
+      "columns_rule": "only",
+      "excluded": ["created_at"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "is_default",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "inventory_units",
+      "group": "inventory",
+      "description": "Unidades de medida.",
+      "table": "inventory_units",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0010", "0011", "0014"],
+      "columns_rule": "only",
+      "excluded": ["created_at"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "dimension",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "factor",
+          "type": "numeric",
+          "precision": 24,
+          "scale": 10,
+          "nullable": false
+        },
+        {
+          "name": "system",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "inventory_categories",
+      "group": "inventory",
+      "description": "Categorías de insumos.",
+      "table": "inventory_categories",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0010", "0011", "0014"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "inventory_items",
+      "group": "inventory",
+      "description": "Insumos.",
+      "table": "inventory_items",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0010", "0011", "0014"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "barcode",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "base_unit_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "reference_cost",
+          "type": "numeric",
+          "precision": 24,
+          "scale": 10,
+          "nullable": true
+        },
+        {
+          "name": "min_stock",
+          "type": "numeric",
+          "precision": 20,
+          "scale": 6,
+          "nullable": true
+        },
+        {
+          "name": "reorder_point",
+          "type": "numeric",
+          "precision": 20,
+          "scale": 6,
+          "nullable": true
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "updated_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "inventory_stock",
+      "group": "inventory",
+      "description": "Existencia de cada insumo en cada almacén.",
+      "table": "inventory_stock",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["item_id", "warehouse_id"]
+      },
+      "migrations": ["0010", "0011", "0014"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "warehouse_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "quantity",
+          "type": "numeric",
+          "precision": 20,
+          "scale": 6,
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "inventory_stock_levels",
+      "group": "inventory",
+      "description": "Mínimos y máximos de cada insumo en cada almacén.",
+      "table": "inventory_stock_levels",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["item_id", "warehouse_id"]
+      },
+      "migrations": ["0010", "0011", "0014"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "warehouse_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "min_stock",
+          "type": "numeric",
+          "precision": 20,
+          "scale": 6,
+          "nullable": true
+        },
+        {
+          "name": "reorder_point",
+          "type": "numeric",
+          "precision": 20,
+          "scale": 6,
+          "nullable": true
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "updated_by",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_import_batches",
+      "group": "legacy",
+      "description": "Lotes de importación del sistema anterior. Es el único tipo del historial que cambia (su status).",
+      "table": "legacy_import_batches",
+      "mutable": true,
+      "id": {
+        "kind": "columns",
+        "columns": ["id"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "only",
+      "excluded": ["seq", "run_id", "package_fingerprint", "package_sha256", "package_bytes", "package_created_at", "package_tool", "package_product_version", "source", "imported_by", "imported_by_username", "imported_device", "replaced_by", "validation", "report"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "format_version",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "backup_taken_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "timezone",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "started_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "replaced_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "sales_first_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "sales_last_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "counts",
+          "type": "jsonb",
+          "nullable": false
+        },
+        {
+          "name": "has_differences",
+          "type": "boolean",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_sales",
+      "group": "legacy",
+      "description": "Ventas del sistema anterior.",
+      "table": "legacy_sales",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "legacy_id"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "legacy_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "folio",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "opened_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "recognized_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "last_payment_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "cancelled_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "mode",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "legacy_table_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "table_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "table_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "area_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "area_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_register_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "register_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_cashier_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "cashier_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "cashier_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_shift_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "account_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "subtotal",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "tax",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "total",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "amount_paid",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": true
+        },
+        {
+          "name": "paid_flag",
+          "type": "smallint",
+          "nullable": true
+        },
+        {
+          "name": "in_table_flag",
+          "type": "smallint",
+          "nullable": true
+        },
+        {
+          "name": "invoiced_flag",
+          "type": "smallint",
+          "nullable": true
+        },
+        {
+          "name": "cancelled_flag",
+          "type": "smallint",
+          "nullable": true
+        },
+        {
+          "name": "charge_concept",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "charge_amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": true
+        },
+        {
+          "name": "discount_amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "amount_due",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "lines_amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "lines_count",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "payments_amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "payments_count",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "tax_estimated",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_sale_lines",
+      "group": "legacy",
+      "description": "Renglones de las ventas del sistema anterior.",
+      "table": "legacy_sale_lines",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "legacy_id"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "legacy_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_sale_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_product_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "product_code",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "product_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "legacy_category_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "category_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "quantity",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 3,
+          "nullable": false
+        },
+        {
+          "name": "original_quantity",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 3,
+          "nullable": true
+        },
+        {
+          "name": "subtotal",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "tax",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "total",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "tax_rate",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "tax_estimated",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "complements_count",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "complements_subtotal",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "complements_tax",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "complements_total",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_payments",
+      "group": "legacy",
+      "description": "Pagos del sistema anterior.",
+      "table": "legacy_payments",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "legacy_id"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "legacy_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_sale_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_method_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "method",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "method_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "reference",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "legacy_received_by",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "received_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "received_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "paid_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "legacy_shift_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "sale_status",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_cancellations",
+      "group": "legacy",
+      "description": "Cancelaciones del sistema anterior.",
+      "table": "legacy_cancellations",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "legacy_id"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "legacy_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_sale_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_authorized_by",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "authorized_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "authorized_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "cancelled_at",
+          "type": "timestamptz",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_cash_shifts",
+      "group": "legacy",
+      "description": "Turnos de caja del sistema anterior.",
+      "table": "legacy_cash_shifts",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "legacy_id"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "legacy_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_register_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "register_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_cashier_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "cashier_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "cashier_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "legacy_status",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "opening_cash",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": true
+        },
+        {
+          "name": "closing_cash",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": true
+        },
+        {
+          "name": "sales_amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": true
+        },
+        {
+          "name": "withdrawals_amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": true
+        },
+        {
+          "name": "difference",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": true
+        },
+        {
+          "name": "legacy_authorized_by",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "authorized_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "authorized_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "opened_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "closed_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_cash_withdrawals",
+      "group": "legacy",
+      "description": "Retiros de caja del sistema anterior.",
+      "table": "legacy_cash_withdrawals",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "legacy_id"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "legacy_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_shift_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "withdrawn_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "legacy_authorized_by",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "authorized_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "authorized_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_line_complements",
+      "group": "legacy",
+      "description": "Complementos de los renglones del sistema anterior.",
+      "table": "legacy_line_complements",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "position"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "position",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_line_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_sale_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "legacy_complement_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "complement_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "complement_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "included",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 3,
+          "nullable": true
+        },
+        {
+          "name": "requested",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 3,
+          "nullable": true
+        },
+        {
+          "name": "subtotal",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "tax",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "total",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "tax_estimated",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_quantity_changes",
+      "group": "legacy",
+      "description": "Cambios de cantidad del sistema anterior.",
+      "table": "legacy_quantity_changes",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "position"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "position",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_line_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_sale_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "original_quantity",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 3,
+          "nullable": true
+        },
+        {
+          "name": "new_quantity",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 3,
+          "nullable": true
+        },
+        {
+          "name": "legacy_authorized_by",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "authorized_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "authorized_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "changed_at",
+          "type": "timestamptz",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "legacy_discounts",
+      "group": "legacy",
+      "description": "Descuentos del sistema anterior.",
+      "table": "legacy_discounts",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "position"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "position",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_sale_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_type_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "type_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_cash_expenses",
+      "group": "legacy",
+      "description": "Gastos de caja del sistema anterior.",
+      "table": "legacy_cash_expenses",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "position"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "position",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "legacy_shift_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "spent_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "legacy_authorized_by",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "authorized_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "authorized_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "flags",
+          "type": "text[]",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "legacy_sales_recognitions",
+      "group": "legacy",
+      "description": "El libro de ventas del sistema anterior, con importes de 4 decimales.",
+      "table": "legacy_sales_recognitions",
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["batch_id", "sequence"]
+      },
+      "migrations": ["0024"],
+      "columns_rule": "all",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "sequence",
+          "type": "bigint",
+          "nullable": false
+        },
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "entry_kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "legacy_sale_id",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "sale_folio",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "legacy_line_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "recognized_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "opened_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "mode",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "legacy_table_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "table_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "table_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "area_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "area_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_register_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "register_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_shift_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "legacy_cashier_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "responsible_user_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "responsible_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_product_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "product_code",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "product_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "legacy_category_id",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "category_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "concept",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "tax_rate",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "tax_estimated",
+          "type": "boolean",
+          "nullable": false
+        },
+        {
+          "name": "quantity",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 3,
+          "nullable": false
+        },
+        {
+          "name": "gross",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "discount",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "charge",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "net",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "base",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        },
+        {
+          "name": "tax",
+          "type": "numeric",
+          "precision": 19,
+          "scale": 4,
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "unit_cancellation",
+      "group": "assembled",
+      "description": "Una unidad cancelada, con su motivo y su autor, para el reporte «Productos cancelados».",
+      "table": null,
+      "mutable": false,
+      "id": {
+        "kind": "columns",
+        "columns": ["unit_id"]
+      },
+      "migrations": [],
+      "columns_rule": "contract",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "unit_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "account_folio",
+          "type": "bigint",
+          "nullable": false
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "product_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "product_code",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "variant_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "variant_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "category_name",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "subtotal",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "discount",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "total",
+          "type": "numeric",
+          "precision": 18,
+          "scale": 2,
+          "nullable": false
+        },
+        {
+          "name": "cancelled_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "event_kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "author_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "authorized_by",
+          "type": "uuid",
+          "nullable": true
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "nullable": false
+        },
+        {
+          "name": "released_to_kitchen",
+          "type": "boolean",
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "name": "open_accounts",
+      "group": "assembled",
+      "description": "Foto de las cuentas abiertas en este momento, para «Mesas abiertas ahora».",
+      "table": null,
+      "mutable": true,
+      "id": {
+        "kind": "fixed",
+        "value": "current"
+      },
+      "migrations": [],
+      "columns_rule": "contract",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "taken_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "accounts",
+          "type": "object_list",
+          "nullable": false,
+          "fields": [
+            {
+              "name": "account_id",
+              "type": "uuid",
+              "nullable": false
+            },
+            {
+              "name": "folio",
+              "type": "bigint",
+              "nullable": false
+            },
+            {
+              "name": "mode",
+              "type": "text",
+              "nullable": false
+            },
+            {
+              "name": "origin",
+              "type": "text",
+              "nullable": false
+            },
+            {
+              "name": "name",
+              "type": "text",
+              "nullable": false
+            },
+            {
+              "name": "customer_name",
+              "type": "text",
+              "nullable": false
+            },
+            {
+              "name": "phone",
+              "type": "text",
+              "nullable": false
+            },
+            {
+              "name": "table_id",
+              "type": "uuid",
+              "nullable": true
+            },
+            {
+              "name": "table_name",
+              "type": "text",
+              "nullable": true
+            },
+            {
+              "name": "table_union_id",
+              "type": "uuid",
+              "nullable": true
+            },
+            {
+              "name": "table_union_name",
+              "type": "text",
+              "nullable": true
+            },
+            {
+              "name": "area_id",
+              "type": "uuid",
+              "nullable": true
+            },
+            {
+              "name": "area_name",
+              "type": "text",
+              "nullable": true
+            },
+            {
+              "name": "assigned_user_id",
+              "type": "uuid",
+              "nullable": false
+            },
+            {
+              "name": "opened_at",
+              "type": "timestamptz",
+              "nullable": false
+            },
+            {
+              "name": "reopened",
+              "type": "boolean",
+              "nullable": false
+            },
+            {
+              "name": "paid_not_delivered",
+              "type": "boolean",
+              "nullable": false
+            },
+            {
+              "name": "units",
+              "type": "integer",
+              "nullable": false
+            },
+            {
+              "name": "total",
+              "type": "numeric",
+              "precision": 18,
+              "scale": 2,
+              "nullable": false
+            },
+            {
+              "name": "paid",
+              "type": "numeric",
+              "precision": 18,
+              "scale": 2,
+              "nullable": false
+            },
+            {
+              "name": "balance",
+              "type": "numeric",
+              "precision": 18,
+              "scale": 2,
+              "nullable": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ledger_checkpoint",
+      "group": "assembled",
+      "description": "Corte de control: renglones y sumas de las tablas principales del punto de venta, para comparar con la nube.",
+      "table": null,
+      "mutable": false,
+      "id": {
+        "kind": "uuid"
+      },
+      "migrations": [],
+      "columns_rule": "contract",
+      "excluded": [],
+      "columns": [
+        {
+          "name": "taken_at",
+          "type": "timestamptz",
+          "nullable": false
+        },
+        {
+          "name": "tables",
+          "type": "object_list",
+          "nullable": false,
+          "fields": [
+            {
+              "name": "table",
+              "type": "text",
+              "nullable": false
+            },
+            {
+              "name": "rows",
+              "type": "bigint",
+              "nullable": false
+            },
+            {
+              "name": "sums",
+              "type": "decimal_map",
+              "nullable": false
+            },
+            {
+              "name": "max_sequence",
+              "type": "bigint",
+              "nullable": true
+            },
+            {
+              "name": "batch_id",
+              "type": "uuid",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

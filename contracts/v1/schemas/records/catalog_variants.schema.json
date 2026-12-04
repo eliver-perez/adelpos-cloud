@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/catalog_variants.schema.json",
+  "title": "catalog_variants",
+  "description": "Variantes de los productos. Copia la tabla app.catalog_variants de AD-EL POS (migraciones 0003, 0007, 0015; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "type": "object",
+  "required": ["id", "product_id", "name", "code", "price", "active"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "product_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "name": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "code": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "barcode": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "price": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,11})(\\.[0-9]{1,2})?$",
+      "$comment": "numeric(14,2) NOT NULL"
+    },
+    "active": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

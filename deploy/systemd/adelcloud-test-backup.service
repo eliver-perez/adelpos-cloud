@@ -1,0 +1,62 @@
+# ADEL POS Cloud, entorno «test»: el respaldo diario de la base.
+#
+# Se instala en /etc/systemd/system/adelcloud-test-backup.service (paso 11 de
+# docs/DEPLOY_TEST_UBUNTU_24_04.md). Lo dispara adelcloud-test-backup.timer.
+#
+# Corre /srv/adelpos-cloud/test/bin/adelcloud-test-backup, que guarda un pg_dump en
+# /srv/adelpos-cloud/test/backup y borra los de más de 14 días. Para probarlo a mano:
+#
+#   sudo systemctl start adelcloud-test-backup.service
+#   sudo journalctl -u adelcloud-test-backup.service -n 20 --no-pager
+#
+# AVISO: este respaldo se queda en el mismo VPS. Los requisitos piden además una copia FUERA del
+# VPS, que está pendiente de decidir (ver el paso 11 de la guía).
+
+[Unit]
+Description=ADEL POS Cloud (test): respaldo diario de la base
+After=postgresql.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/
+
+# Corre como root porque la carpeta de respaldos es solo de root. El guion baja al usuario
+# «postgres» únicamente para ejecutar pg_dump.
+User=root
+Group=root
+
+# Las herramientas de PostgreSQL 18, por si el VPS tiene otra versión instalada.
+Environment=PATH=/usr/lib/postgresql/18/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+ExecStart=/srv/adelpos-cloud/test/bin/adelcloud-test-backup
+
+# Un respaldo grande puede tardar.
+TimeoutStartSec=2h
+# Con prioridad baja, para no estorbar a los demás servicios del VPS.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+# --- Protecciones ---------------------------------------------------------------------------
+# Todo el sistema de archivos es de solo lectura, menos la carpeta de respaldos. No usa la red:
+# pg_dump se conecta a PostgreSQL por su socket local.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/adelpos-cloud/test/backup
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes

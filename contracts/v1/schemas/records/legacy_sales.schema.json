@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/legacy_sales.schema.json",
+  "title": "legacy_sales",
+  "description": "Ventas del sistema anterior. Copia la tabla app.legacy_sales de AD-EL POS (migraciones 0024; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <batch_id>:<legacy_id>.",
+  "type": "object",
+  "required": ["batch_id", "legacy_id", "folio", "status", "opened_at", "mode", "account_name", "subtotal", "tax", "total", "charge_concept", "discount_amount", "amount_due", "lines_amount", "lines_count", "payments_amount", "payments_count", "tax_estimated", "flags", "note"],
+  "properties": {
+    "batch_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "legacy_id": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "folio": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "status": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "opened_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone NOT NULL"
+    },
+    "recognized_at": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone"
+    },
+    "last_payment_at": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone"
+    },
+    "cancelled_at": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone"
+    },
+    "mode": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "legacy_table_id": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "table_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "table_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "area_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "area_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "legacy_register_id": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "register_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "legacy_cashier_id": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "cashier_user_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "cashier_name": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "legacy_shift_id": {
+      "type": ["integer", "null"],
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer"
+    },
+    "account_name": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "subtotal": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "tax": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "total": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "amount_paid": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4)"
+    },
+    "paid_flag": {
+      "type": ["integer", "null"],
+      "minimum": -32768,
+      "maximum": 32767,
+      "$comment": "smallint"
+    },
+    "in_table_flag": {
+      "type": ["integer", "null"],
+      "minimum": -32768,
+      "maximum": 32767,
+      "$comment": "smallint"
+    },
+    "invoiced_flag": {
+      "type": ["integer", "null"],
+      "minimum": -32768,
+      "maximum": 32767,
+      "$comment": "smallint"
+    },
+    "cancelled_flag": {
+      "type": ["integer", "null"],
+      "minimum": -32768,
+      "maximum": 32767,
+      "$comment": "smallint"
+    },
+    "charge_concept": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "charge_amount": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4)"
+    },
+    "discount_amount": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "amount_due": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "lines_amount": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "lines_count": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "payments_amount": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,14})(\\.[0-9]{1,4})?$",
+      "$comment": "numeric(19,4) NOT NULL"
+    },
+    "payments_count": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "tax_estimated": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "$comment": "text[] NOT NULL"
+    },
+    "note": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

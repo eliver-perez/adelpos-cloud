@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+#
+# adelcloud-test: corre un comando de «adelcloud» del entorno «test» con su configuración.
+#
+# Se instala en /usr/local/bin/adelcloud-test (paso 5 de docs/DEPLOY_TEST_UBUNTU_24_04.md) y se
+# usa con sudo:
+#
+#   sudo adelcloud-test migrate
+#   sudo adelcloud-test admin listar
+#   sudo adelcloud-test admin cuenta-crear --nombre "Restaurante X" --correo dueno@ejemplo.com
+#   sudo adelcloud-test admin ayuda
+#
+# Por qué con sudo: los dos archivos de configuración son solo de root, porque traen las
+# contraseñas de la base. Este guion los pasa con --config y no hace nada más. En la bitácora de
+# administración queda el usuario que llamó a sudo, no «root».
+#
+# La API no se arranca con este guion: la maneja systemd, con otro usuario y sin la conexión
+# del dueño de la base.
+#
+#   sudo systemctl start|stop|restart|status adelcloud-test-api.service
+
+set -euo pipefail
+
+# Dónde está instalado el entorno «test».
+BASE_DIR="/srv/adelpos-cloud/test"
+PROGRAM="$BASE_DIR/bin/adelcloud"
+CONFIG_FILE="$BASE_DIR/shared/config.env"
+OWNER_FILE="$BASE_DIR/shared/owner.env"
+
+# La versión y la ayuda no necesitan configuración ni permisos.
+case "${1:-}" in
+	"" | ayuda | help | -h | --help | version)
+		exec "$PROGRAM" "$@"
+		;;
+	api)
+		echo "La API no se arranca a mano: la maneja systemd." >&2
+		echo "  sudo systemctl restart adelcloud-test-api.service" >&2
+		exit 2
+		;;
+esac
+if [ "${1:-}" = "admin" ]; then
+	case "${2:-}" in
+		"" | ayuda | help | -h | --help)
+			exec "$PROGRAM" "$@"
+			;;
+	esac
+fi
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Este comando lee la configuración del servicio, que es solo de root. Úsalo con sudo:" >&2
+	echo "  sudo adelcloud-test $*" >&2
+	exit 1
+fi
+
+for file in "$CONFIG_FILE" "$OWNER_FILE"; do
+	if [ ! -r "$file" ]; then
+		echo "Falta el archivo de configuración $file (paso 4 de la guía de instalación)." >&2
+		exit 1
+	fi
+done
+
+exec "$PROGRAM" --config "$CONFIG_FILE" --config "$OWNER_FILE" "$@"

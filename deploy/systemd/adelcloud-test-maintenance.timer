@@ -1,0 +1,18 @@
+# ADEL POS Cloud, entorno «test»: cuándo corre la limpieza diaria.
+#
+# Se instala en /etc/systemd/system/adelcloud-test-maintenance.timer (paso 8 de
+# docs/DEPLOY_TEST_UBUNTU_24_04.md).
+
+[Unit]
+Description=ADEL POS Cloud (test): limpieza diaria, cada madrugada
+
+[Timer]
+# Todos los días a las 10:40 UTC: las 4:40 de la mañana en el centro de México, cuando los
+# restaurantes están cerrados. Va después del respaldo (10:10 UTC).
+OnCalendar=*-*-* 10:40:00 UTC
+RandomizedDelaySec=5min
+# Si el VPS estaba apagado a esa hora, corre en cuanto enciende.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

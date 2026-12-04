@@ -1,0 +1,492 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/responses.schema.json",
+  "title": "Respuestas",
+  "description": "Las respuestas 200 de la nube (contrato, secciones 4, 5.6, 6.4, 8.7, 13, 14 y 15). Cada esquema está en $defs. Una versión 1.x posterior puede agregar campos y valores nuevos de «reason»: el punto de venta ignora los campos que no conoce. Las respuestas de error están en error.schema.json.",
+  "$defs": {
+    "Health": {
+      "title": "Salud del servicio",
+      "description": "La respuesta de GET /api/health. Dice que el proceso está vivo; no dice nada de la base de datos.",
+      "type": "object",
+      "required": ["status", "environment"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "const": "ok"
+        },
+        "environment": {
+          "description": "El entorno de la nube: el que entra en los mensajes firmados.",
+          "type": "string",
+          "enum": ["test", "production"]
+        }
+      },
+      "additionalProperties": true
+    },
+    "Challenge": {
+      "title": "Desafío",
+      "description": "La respuesta de POST /api/v1/challenges (contrato, sección 4). Es de un solo uso, vence a los 5 minutos y solo sirve para el propósito y el par con que se pidió.",
+      "type": "object",
+      "required": ["challenge_id", "nonce", "expires_at", "server_time"],
+      "properties": {
+        "challenge_id": {
+          "description": "El identificador del desafío. Viaja en «challenge_id» al vincular y en X-AdelPOS-Challenge-Id en las peticiones firmadas.",
+          "$ref": "#/$defs/uuid"
+        },
+        "nonce": {
+          "description": "El número al azar que entra en el mensaje firmado: 32 bytes en base64url sin relleno (43 caracteres).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "expires_at": {
+          "description": "Cuándo vence el desafío.",
+          "$ref": "#/$defs/instant"
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Link": {
+      "title": "Vinculación",
+      "description": "El objeto «link»: la vinculación de la instalación con su sucursal (contrato, sección 5.6).",
+      "type": "object",
+      "required": ["link_id", "branch_name", "account_name", "linked_at"],
+      "properties": {
+        "link_id": {
+          "description": "El identificador de la vinculación.",
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_name": {
+          "description": "El nombre de la sucursal, para mostrarlo en Configuración › ADEL POS Cloud.",
+          "type": "string"
+        },
+        "account_name": {
+          "description": "El nombre de la cuenta, para mostrarlo en Configuración › ADEL POS Cloud.",
+          "type": "string"
+        },
+        "linked_at": {
+          "description": "Cuándo se creó la vinculación.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Cloud": {
+      "title": "Estado de la función cloud",
+      "description": "El objeto «cloud»: si la nube recibe los lotes de la sucursal en este momento, según la licencia guardada y la hora de la nube (contrato, sección 15.3).",
+      "type": "object",
+      "required": ["active", "reason", "license_id", "license_revision", "until", "grace_ends_at", "evaluated_at"],
+      "properties": {
+        "active": {
+          "description": "true si la nube recibe los lotes de esta sucursal en este momento. Es true con los motivos «active» y «grace».",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "El motivo. Una versión 1.x posterior puede agregar motivos: uno desconocido se trata según «active».",
+          "type": "string",
+          "examples": [
+            "active",
+            "grace",
+            "expired",
+            "license_expired",
+            "license_revoked",
+            "not_in_features",
+            "without_terms",
+            "malformed_terms",
+            "license_missing"
+          ]
+        },
+        "license_id": {
+          "description": "El license_id registrado en la sucursal.",
+          "$ref": "#/$defs/uuid"
+        },
+        "license_revision": {
+          "description": "La revisión de la licencia guardada. null si la nube no tiene ninguna.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "until": {
+          "description": "Hasta cuándo dura la función cloud, según su condición en la licencia. null si la licencia no trae una condición bien formada.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grace_ends_at": {
+          "description": "El fin de la tolerancia: «until» más los días de tolerancia de la condición. null en el mismo caso que «until».",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evaluated_at": {
+          "description": "La hora de la nube con la que se evaluó.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Data": {
+      "title": "Lo que la nube ha recibido",
+      "description": "El objeto «data»: hasta dónde va la nube con los datos de la vinculación (contrato, sección 13).",
+      "type": "object",
+      "required": ["epoch", "streams", "legacy_batches_complete", "quarantined_records", "missing_after_restore"],
+      "properties": {
+        "epoch": {
+          "description": "La época vigente de la vinculación. null antes de su primer lote.",
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "streams": {
+          "description": "El avance de los dos flujos en la época vigente.",
+          "type": "object",
+          "required": ["live", "history"],
+          "properties": {
+            "live": {
+              "type": "object",
+              "required": ["last_sequence", "last_batch_at"],
+              "properties": {
+                "last_sequence": {
+                  "description": "La última secuencia aceptada del flujo «live». 0 si no hay ninguna.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "last_batch_at": {
+                  "description": "Cuándo recibió la nube ese lote. null si no hay ninguno.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/instant"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": true
+            },
+            "history": {
+              "type": "object",
+              "required": ["last_sequence", "last_batch_at", "complete", "sent_records", "total_records"],
+              "properties": {
+                "last_sequence": {
+                  "description": "La última secuencia aceptada del flujo «history». 0 si no hay ninguna.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "last_batch_at": {
+                  "description": "Cuándo recibió la nube ese lote. null si no hay ninguno.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/instant"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "complete": {
+                  "description": "true si la carga inicial de la época vigente ya se cerró.",
+                  "type": "boolean"
+                },
+                "sent_records": {
+                  "description": "El último avance que mandó el punto de venta: registros mandados.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "total_records": {
+                  "description": "El último avance que mandó el punto de venta: total calculado.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
+        "legacy_batches_complete": {
+          "description": "Los lotes del historial del sistema anterior que la nube tiene completos, ordenados: el id de cada registro legacy_import_batches (contrato, sección 11.5). Es de la sucursal.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,200}$"
+          }
+        },
+        "quarantined_records": {
+          "description": "Registros de la sucursal en cuarentena sin resolver.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing_after_restore": {
+          "description": "Registros de la sucursal marcados «ya no está en el punto de venta».",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "Clock": {
+      "title": "Comparación de la hora",
+      "description": "El objeto «clock»: la hora que firmó el punto de venta comparada con la de la nube (contrato, sección 14). Es solo un aviso: nunca se rechaza nada por la hora.",
+      "type": "object",
+      "required": ["pos_time", "server_time", "skew_seconds", "warning"],
+      "properties": {
+        "pos_time": {
+          "description": "La hora que firmó el punto de venta.",
+          "$ref": "#/$defs/instant"
+        },
+        "server_time": {
+          "description": "La hora de la nube al recibir la petición.",
+          "$ref": "#/$defs/instant"
+        },
+        "skew_seconds": {
+          "description": "La hora del punto de venta menos la de la nube, en segundos enteros. Positivo si el reloj del punto de venta va adelantado.",
+          "type": "integer"
+        },
+        "warning": {
+          "description": "true si el valor absoluto de skew_seconds es mayor que el umbral (86 400 s, salvo que la nube configure otro).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "LinkResponse": {
+      "title": "Respuesta de vincular",
+      "description": "La respuesta 200 de POST /api/v1/links (contrato, sección 5.6).",
+      "type": "object",
+      "required": ["link", "cloud", "data", "clock", "server_time"],
+      "properties": {
+        "link": {
+          "$ref": "#/$defs/Link"
+        },
+        "cloud": {
+          "$ref": "#/$defs/Cloud"
+        },
+        "data": {
+          "$ref": "#/$defs/Data"
+        },
+        "clock": {
+          "$ref": "#/$defs/Clock"
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "StatusResponse": {
+      "title": "Estado",
+      "description": "La respuesta 200 de GET /api/v1/status (contrato, sección 13).",
+      "type": "object",
+      "required": ["link", "cloud", "data", "last_contact_at", "clock", "server_time"],
+      "properties": {
+        "link": {
+          "$ref": "#/$defs/Link"
+        },
+        "cloud": {
+          "$ref": "#/$defs/Cloud"
+        },
+        "data": {
+          "$ref": "#/$defs/Data"
+        },
+        "last_contact_at": {
+          "description": "La hora de la comunicación anterior a esta petición: otra petición firmada o la vinculación. null si no hubo ninguna.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clock": {
+          "$ref": "#/$defs/Clock"
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "LicenseResponse": {
+      "title": "Respuesta de entregar una licencia",
+      "description": "La respuesta 200 de PUT /api/v1/license (contrato, sección 15.2).",
+      "type": "object",
+      "required": ["license", "cloud", "clock", "server_time"],
+      "properties": {
+        "license": {
+          "description": "La licencia que quedó guardada.",
+          "type": "object",
+          "required": ["license_id", "license_revision", "changed"],
+          "properties": {
+            "license_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "license_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "changed": {
+              "description": "false si la nube ya tenía exactamente esa licencia.",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": true
+        },
+        "cloud": {
+          "description": "El estado de la función, ya con la licencia entregada.",
+          "$ref": "#/$defs/Cloud"
+        },
+        "clock": {
+          "$ref": "#/$defs/Clock"
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "BatchResponse": {
+      "title": "Respuesta de un lote",
+      "description": "La respuesta 200 de POST /api/v1/batches (contrato, sección 8.7). Con ella el punto de venta borra el lote de su cola.",
+      "type": "object",
+      "required": [
+        "stream",
+        "accepted_sequence",
+        "duplicate",
+        "records",
+        "checkpoints",
+        "cloud",
+        "data",
+        "clock",
+        "server_time"
+      ],
+      "properties": {
+        "stream": {
+          "description": "El flujo del lote aceptado.",
+          "type": "string",
+          "enum": ["live", "history"]
+        },
+        "accepted_sequence": {
+          "description": "La secuencia del lote aceptado.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "duplicate": {
+          "description": "true si la nube ya tenía este mismo lote y no lo aplicó otra vez. Los conteos son los de la primera vez.",
+          "type": "boolean"
+        },
+        "records": {
+          "description": "Qué pasó con los registros del lote.",
+          "type": "object",
+          "required": ["applied", "unchanged", "quarantined"],
+          "properties": {
+            "applied": {
+              "description": "Registros nuevos o que reemplazaron al guardado.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "unchanged": {
+              "description": "Registros que la nube ya tenía igual o con una versión mayor, y los repetidos dentro del lote.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "quarantined": {
+              "description": "Registros que fueron a cuarentena.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": true
+        },
+        "checkpoints": {
+          "description": "Un elemento por cada corte de control del lote, en su orden. Lista vacía si el lote no trae cortes (contrato, sección 12.4).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "result"],
+            "properties": {
+              "id": {
+                "description": "El id del registro ledger_checkpoint.",
+                "$ref": "#/$defs/uuid"
+              },
+              "result": {
+                "description": "«match»: todas las tablas coinciden. «mismatch»: al menos una no coincide. «not_compared»: al menos una no se pudo comparar y ninguna resultó distinta.",
+                "type": "string",
+                "enum": ["match", "mismatch", "not_compared"]
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "cloud": {
+          "$ref": "#/$defs/Cloud"
+        },
+        "data": {
+          "$ref": "#/$defs/Data"
+        },
+        "clock": {
+          "$ref": "#/$defs/Clock"
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "UnlinkResponse": {
+      "title": "Respuesta de desvincularse",
+      "description": "La respuesta 200 de POST /api/v1/unlink (contrato, sección 6.4).",
+      "type": "object",
+      "required": ["unlinked", "unlinked_at", "server_time"],
+      "properties": {
+        "unlinked": {
+          "type": "boolean",
+          "const": true
+        },
+        "unlinked_at": {
+          "description": "Cuándo se cerró la vinculación.",
+          "$ref": "#/$defs/instant"
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "uuid": {
+      "title": "UUID",
+      "description": "Un UUID en minúsculas, con guiones (8-4-4-4-12).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "instant": {
+      "title": "Instante",
+      "description": "RFC 3339 en UTC, terminado en «Z». La nube escribe los suyos siempre con seis decimales en los segundos.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    }
+  }
+}

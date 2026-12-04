@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/batch.schema.json",
+  "title": "Lote",
+  "description": "El sobre de un lote: el cuerpo de POST /api/v1/batches, ya descomprimido (contrato, sección 8.1). Si no cumple este esquema, la nube rechaza el lote completo con 422 invalid_batch. El contenido de «data» de cada registro no es parte del sobre: se revisa con el esquema de su tipo (records/<type>.schema.json). Los campos desconocidos se ignoran.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "batch_id",
+    "data_epoch",
+    "stream",
+    "sequence",
+    "created_at",
+    "app_version",
+    "pos_schema_version",
+    "records"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "La versión del formato del lote: «1.0». La nube acepta cualquier «1.x».",
+      "type": "string",
+      "pattern": "^1\\.(0|[1-9][0-9]{0,3})$"
+    },
+    "batch_id": {
+      "description": "UUID en minúsculas que genera el punto de venta al armar el lote. Identifica al lote dentro de su vinculación y su época.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "data_epoch": {
+      "description": "La época de la base de datos del punto de venta (contrato, sección 11).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "stream": {
+      "description": "El flujo: «history» para la carga inicial y «live» para los cambios posteriores (contrato, sección 8.2).",
+      "type": "string",
+      "enum": ["live", "history"]
+    },
+    "sequence": {
+      "description": "El número del lote dentro de su vinculación, su época y su flujo. Empieza en 1. Se escribe sin punto decimal ni exponente.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "created_at": {
+      "description": "La hora en que el punto de venta armó el lote: un instante RFC 3339 en UTC, terminado en «Z».",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "app_version": {
+      "description": "La versión de AD-EL POS: de 1 a 100 caracteres, sin caracteres de control.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+    },
+    "pos_schema_version": {
+      "description": "El número de esquema de la base de AD-EL POS. Es informativo.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "history": {
+      "description": "El avance de la carga inicial. Obligatorio en el flujo «history»; en «live» se omite o va en null."
+    },
+    "records": {
+      "description": "Los registros del lote: de 1 a 5000.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "items": {
+        "$ref": "#/$defs/record"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "if": {
+    "required": ["stream"],
+    "properties": {
+      "stream": {
+        "const": "history"
+      }
+    },
+    "additionalProperties": true
+  },
+  "then": {
+    "required": ["history"],
+    "properties": {
+      "history": {
+        "$ref": "#/$defs/history"
+      }
+    },
+    "additionalProperties": true
+  },
+  "else": {
+    "properties": {
+      "history": {
+        "type": "null"
+      }
+    },
+    "additionalProperties": true
+  },
+  "$defs": {
+    "record": {
+      "title": "Registro",
+      "description": "La envoltura de un registro dentro de un lote (contrato, sección 8.5). Es parte del sobre: si un registro no cumple este esquema, la nube rechaza el lote completo con 422 invalid_batch. El contenido de «data» se revisa aparte, con el esquema de su tipo (records/<type>.schema.json); un contenido inválido manda ese registro a cuarentena y no rechaza el lote. Los campos desconocidos se ignoran.",
+      "type": "object",
+      "required": ["type", "id", "version"],
+      "properties": {
+        "type": {
+          "description": "El tipo de registro: el nombre de una tabla de AD-EL POS o uno de los que arma el punto de venta (contrato, secciones 9 y 10). La lista está en record-types.json. Un tipo que la nube no conoce se acepta.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "id": {
+          "description": "Identifica al registro dentro de su tipo y su sucursal, con la regla de cada tipo: el UUID del renglón, las partes de una llave compuesta unidas con «:» o un valor fijo.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,200}$"
+        },
+        "version": {
+          "description": "La versión del registro. Siempre 1 en los tipos que solo se agregan; un entero que crece en los que cambian. Se escribe sin punto decimal ni exponente.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "deleted": {
+          "description": "true si el registro se borró en el punto de venta. Si no viene, vale false. Los tipos que solo se agregan no lo admiten en true.",
+          "type": "boolean"
+        },
+        "data": {
+          "description": "Las columnas del registro. Obligatorio, salvo en un registro borrado.",
+          "type": ["object", "null"]
+        }
+      },
+      "additionalProperties": true
+    },
+    "history": {
+      "title": "Avance de la carga inicial",
+      "description": "Viaja en cada lote del flujo «history» (contrato, sección 8.2).",
+      "type": "object",
+      "required": ["total_records", "sent_records", "complete"],
+      "properties": {
+        "total_records": {
+          "description": "El total de registros que el punto de venta calcula que va a mandar en la carga inicial. Puede ser aproximado y cambiar de un lote a otro.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sent_records": {
+          "description": "Los registros mandados hasta este lote, incluido.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "complete": {
+          "description": "true solo en el último lote de la carga inicial.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "$comment": "Lo que este esquema no puede expresar y la nube sí revisa: que los enteros vengan sin punto decimal ni exponente (JSON Schema acepta 1.0 como entero) y que la fecha de created_at exista."
+}

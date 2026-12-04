@@ -1,0 +1,174 @@
+// Package wire tiene las formas JSON de las respuestas de la API, tal como las define el
+// contrato v1 (contracts/v1/CONTRATO_NUBE_ADEL_POS.md y openapi.yaml).
+//
+// Todos los instantes son texto, ya con el formato del contrato (cloudcontract.FormatInstant).
+// Un puntero nulo viaja como null.
+package wire
+
+// Health es la respuesta de GET /api/health.
+type Health struct {
+	Status      string `json:"status"`
+	Environment string `json:"environment"`
+}
+
+// Challenge es la respuesta de POST /api/v1/challenges.
+type Challenge struct {
+	ChallengeID string `json:"challenge_id"`
+	Nonce       string `json:"nonce"`
+	ExpiresAt   string `json:"expires_at"`
+	ServerTime  string `json:"server_time"`
+}
+
+// Link es el objeto «link»: la vinculación de la instalación.
+type Link struct {
+	LinkID      string `json:"link_id"`
+	BranchName  string `json:"branch_name"`
+	AccountName string `json:"account_name"`
+	LinkedAt    string `json:"linked_at"`
+}
+
+// Cloud es el objeto «cloud»: si la función ADEL POS Cloud está activa, según la licencia
+// guardada y la hora de la nube.
+type Cloud struct {
+	Active bool `json:"active"`
+	// Reason es el motivo de EvaluateFeature, o «license_missing» si no hay licencia.
+	Reason    string `json:"reason"`
+	LicenseID string `json:"license_id"`
+	// LicenseRevision es null si no hay licencia guardada.
+	LicenseRevision *int64 `json:"license_revision"`
+	// Until y GraceEndsAt son null si la licencia no trae una condición bien formada.
+	Until       *string `json:"until"`
+	GraceEndsAt *string `json:"grace_ends_at"`
+	EvaluatedAt string  `json:"evaluated_at"`
+}
+
+// LiveStream es el estado del flujo «live» en la época vigente.
+type LiveStream struct {
+	LastSequence int64   `json:"last_sequence"`
+	LastBatchAt  *string `json:"last_batch_at"`
+}
+
+// HistoryStream es el estado del flujo «history» en la época vigente, con el avance de la
+// carga inicial.
+type HistoryStream struct {
+	LastSequence int64   `json:"last_sequence"`
+	LastBatchAt  *string `json:"last_batch_at"`
+	Complete     bool    `json:"complete"`
+	SentRecords  int64   `json:"sent_records"`
+	TotalRecords int64   `json:"total_records"`
+}
+
+// Streams reúne los dos flujos.
+type Streams struct {
+	Live    LiveStream    `json:"live"`
+	History HistoryStream `json:"history"`
+}
+
+// Data es el objeto «data»: lo que la nube ha recibido de la sucursal.
+type Data struct {
+	// Epoch es la época vigente, o null antes del primer lote.
+	Epoch   *string `json:"epoch"`
+	Streams Streams `json:"streams"`
+	// LegacyBatchesComplete son los lotes del historial anterior que la nube ya tiene completos.
+	LegacyBatchesComplete []string `json:"legacy_batches_complete"`
+	// QuarantinedRecords son los registros en cuarentena sin resolver.
+	QuarantinedRecords int64 `json:"quarantined_records"`
+	// MissingAfterRestore son los registros marcados «ya no está en el punto de venta».
+	MissingAfterRestore int64 `json:"missing_after_restore"`
+}
+
+// Clock es el objeto «clock»: la comparación de la hora del punto de venta con la de la nube.
+type Clock struct {
+	POSTime     string `json:"pos_time"`
+	ServerTime  string `json:"server_time"`
+	SkewSeconds int64  `json:"skew_seconds"`
+	Warning     bool   `json:"warning"`
+}
+
+// LinkResponse es la respuesta de POST /api/v1/links.
+type LinkResponse struct {
+	Link       Link   `json:"link"`
+	Cloud      Cloud  `json:"cloud"`
+	Data       Data   `json:"data"`
+	Clock      Clock  `json:"clock"`
+	ServerTime string `json:"server_time"`
+}
+
+// StatusResponse es la respuesta de GET /api/v1/status.
+type StatusResponse struct {
+	Link  Link  `json:"link"`
+	Cloud Cloud `json:"cloud"`
+	Data  Data  `json:"data"`
+	// LastContactAt es la petición firmada anterior a esta, o null si es la primera.
+	LastContactAt *string `json:"last_contact_at"`
+	Clock         Clock   `json:"clock"`
+	ServerTime    string  `json:"server_time"`
+}
+
+// LicenseResult dice qué pasó con la licencia entregada.
+type LicenseResult struct {
+	LicenseID       string `json:"license_id"`
+	LicenseRevision int64  `json:"license_revision"`
+	// Changed es falso si la nube ya tenía exactamente esa revisión.
+	Changed bool `json:"changed"`
+}
+
+// LicenseResponse es la respuesta de PUT /api/v1/license.
+type LicenseResponse struct {
+	License    LicenseResult `json:"license"`
+	Cloud      Cloud         `json:"cloud"`
+	Clock      Clock         `json:"clock"`
+	ServerTime string        `json:"server_time"`
+}
+
+// RecordCounts cuenta lo que pasó con los registros de un lote.
+type RecordCounts struct {
+	// Applied son los registros nuevos o que reemplazaron al guardado.
+	Applied int64 `json:"applied"`
+	// Unchanged son los que la nube ya tenía igual o con una versión mayor.
+	Unchanged int64 `json:"unchanged"`
+	// Quarantined son los que no cumplieron su esquema.
+	Quarantined int64 `json:"quarantined"`
+}
+
+// CheckpointResult es el resultado de un corte de control del lote.
+type CheckpointResult struct {
+	ID string `json:"id"`
+	// Result es «match», «mismatch» o «not_compared».
+	Result string `json:"result"`
+}
+
+// BatchResponse es la respuesta de POST /api/v1/batches.
+type BatchResponse struct {
+	Stream           string             `json:"stream"`
+	AcceptedSequence int64              `json:"accepted_sequence"`
+	Duplicate        bool               `json:"duplicate"`
+	Records          RecordCounts       `json:"records"`
+	Checkpoints      []CheckpointResult `json:"checkpoints"`
+	Cloud            Cloud              `json:"cloud"`
+	Data             Data               `json:"data"`
+	Clock            Clock              `json:"clock"`
+	ServerTime       string             `json:"server_time"`
+}
+
+// UnlinkResponse es la respuesta de POST /api/v1/unlink.
+type UnlinkResponse struct {
+	Unlinked   bool   `json:"unlinked"`
+	UnlinkedAt string `json:"unlinked_at"`
+	ServerTime string `json:"server_time"`
+}
+
+// ErrorDetail es el contenido de «error» en una respuesta de error.
+type ErrorDetail struct {
+	Code string `json:"code"`
+	// Message va en español de México, sin términos técnicos: el punto de venta puede mostrarlo.
+	Message   string         `json:"message"`
+	Retryable bool           `json:"retryable"`
+	Details   map[string]any `json:"details"`
+}
+
+// ErrorResponse es la respuesta de cualquier error.
+type ErrorResponse struct {
+	Error      ErrorDetail `json:"error"`
+	ServerTime string      `json:"server_time"`
+}

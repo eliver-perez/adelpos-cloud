@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/payment_methods.schema.json",
+  "title": "payment_methods",
+  "description": "Formas de pago. Copia la tabla app.payment_methods de AD-EL POS (migraciones 0006; esquema 31). Cambia: version crece con cada cambio. id: <id>.",
+  "type": "object",
+  "required": ["id", "name", "icon", "active", "sort_order", "is_cash", "reference_mode", "allows_tip", "allows_refund", "revision", "created_at", "updated_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "code": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "name": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "icon": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "active": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "sort_order": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "is_cash": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "reference_mode": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "allows_tip": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "allows_refund": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "$comment": "integer NOT NULL"
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone NOT NULL"
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone NOT NULL"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

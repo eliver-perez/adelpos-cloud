@@ -1,0 +1,1459 @@
+openapi: 3.1.0
+
+# Descripción de la API del contrato v1 entre AD-EL POS y ADEL POS Cloud.
+#
+# El contrato completo es CONTRATO_NUBE_ADEL_POS.md, en esta misma carpeta. Si este archivo y
+# el contrato difieren, manda el contrato.
+#
+# Los esquemas están en schemas/ (JSON Schema 2020-12) y aquí solo se referencian.
+#
+# Los ejemplos son respuestas reales del servicio y casos de fixtures/vectors.json. Los de los
+# errores que no aparecen ahí se armaron con el catálogo de errores (reference/errors.go).
+# scripts/validate-contract.sh, en el repositorio de ADEL POS Cloud, comprueba que todos
+# cumplen su esquema.
+
+info:
+  title: ADEL POS Cloud. Contrato v1 con AD-EL POS
+  version: 1.0.0-rc.1
+  summary: Lo que AD-EL POS envía a ADEL POS Cloud y lo que la nube responde.
+  description: |
+    API del contrato v1, **versión 1.0, candidata 1** (`1.0.0-rc.1`).
+
+    El contrato completo es `CONTRATO_NUBE_ADEL_POS.md`, en esta misma carpeta. Este archivo describe las rutas,
+    los encabezados, los cuerpos, las respuestas y los errores. El contrato explica además cómo se arman los
+    mensajes firmados, las reglas de secuencia, de versión y de época, los tipos de registro y los cortes de
+    control. **Si este archivo y el contrato difieren, manda el contrato.**
+
+    ## El recorrido
+
+    1. **Vincular**, una sola vez: `POST /api/v1/challenges` con `purpose: "link"` y después
+       `POST /api/v1/links` con la clave de conexión, la licencia y la prueba de posesión.
+    2. **Cada petición posterior** va firmada: `POST /api/v1/challenges` con `purpose: "request"` y después la
+       petición (`/status`, `/license`, `/batches` o `/unlink`) con los encabezados `X-AdelPOS-…`.
+
+    Un desafío es de un solo uso y se consume en el primer intento, salga bien o mal. Para reintentar cualquier
+    petición hay que pedir un desafío nuevo.
+
+    ## Formatos
+
+    - HTTPS siempre. La única excepción es una nube local de pruebas (`http://localhost:8710`, donde el host
+      que se firma es `localhost:8710`), que solo existe en el entorno `test`.
+    - Los cuerpos son JSON en UTF-8, con `Content-Type: application/json`.
+    - Toda respuesta, también las de error, es JSON con `Content-Type: application/json; charset=utf-8` y
+      `Cache-Control: no-store`.
+    - Llaves, firmas y desafíos: base64url sin relleno y canónico. UUID en minúsculas. Instantes en RFC 3339,
+      en UTC y terminados en `Z`. Importes y cantidades como texto decimal exacto. Enteros sin punto decimal ni
+      exponente.
+    - La nube ignora los campos que no conoce en las peticiones, y el punto de venta debe ignorar los que no
+      conozca en las respuestas.
+
+    ## Errores
+
+    Toda respuesta que no es `200` tiene la forma de `schemas/error.schema.json`. El punto de venta decide qué
+    hacer con `error.code`, nunca con el texto. La tabla completa de códigos, con lo que debe hacer el punto de
+    venta en cada uno, está en la sección 7 del contrato.
+
+    Dos errores no dependen de la ruta y por eso no se repiten en cada operación:
+
+    - una ruta que no existe responde `404 not_found`;
+    - un método que la ruta no admite responde `405 method_not_allowed`, con el encabezado `Allow`.
+
+    ```json
+    {
+      "error": {
+        "code": "not_found",
+        "message": "La dirección de ADEL POS Cloud no es correcta. Revísala en Configuración.",
+        "retryable": false,
+        "details": {}
+      },
+      "server_time": "2026-12-01T18:00:00.000000Z"
+    }
+    ```
+
+    ## Límites
+
+    - Cuerpo de un lote, tal como viaja: 4 MiB. Ya descomprimido: 32 MiB. De 1 a 5000 registros.
+    - Cuerpo de cualquier otra petición: 64 KiB.
+    - Límites de peticiones por dirección IP y por instalación: sección 16.2 del contrato. Al pasarse,
+      `429 rate_limited` con `Retry-After`.
+
+servers:
+  - url: https://cloud.sicrat.com
+    description: Entorno `test`. Usa licencias de prueba. El host que se firma es `cloud.sicrat.com`.
+
+tags:
+  - name: Servicio
+    description: Vigilancia del servicio. El punto de venta no la necesita.
+  - name: Vinculación
+    description: Pedir un desafío y vincular una instalación con su sucursal. Sin encabezados de firma.
+  - name: Peticiones firmadas
+    description: Lo que hace una instalación ya vinculada. Cada petición lleva su propio desafío y su firma.
+
+# Por omisión, las rutas no llevan firma. Las firmadas lo declaran en su operación.
+security: []
+
+paths:
+  /api/health:
+    get:
+      tags:
+        - Servicio
+      operationId: getHealth
+      summary: Saber si el servicio está vivo
+      description: |
+        Responde que el proceso está vivo y en qué entorno trabaja. No toca la base de datos ni dice nada de
+        ella. Sirve para vigilar el servicio; el punto de venta no la necesita.
+      responses:
+        '200':
+          description: El servicio está vivo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              examples:
+                health:
+                  $ref: '#/components/examples/health'
+
+  /api/v1/challenges:
+    post:
+      tags:
+        - Vinculación
+      operationId: createChallenge
+      summary: Pedir un desafío
+      description: |
+        Entrega un número al azar (`nonce`) que entra en el mensaje que la instalación va a firmar. Se pide uno
+        antes de vincularse (`purpose: "link"`) y uno antes de **cada** petición firmada
+        (`purpose: "request"`). Contrato, sección 4.
+
+        - Cada desafío es de un solo uso, vence a los 5 minutos y solo sirve para ese propósito y ese par.
+        - Con `purpose: "request"`, si el par no tiene una vinculación activa la nube no entrega el desafío:
+          responde `403`. Así una instalación desvinculada se entera desde este paso.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeRequest'
+            examples:
+              forLink:
+                $ref: '#/components/examples/challengeRequestForLink'
+              forRequest:
+                $ref: '#/components/examples/challengeRequestForRequest'
+      responses:
+        '200':
+          description: El desafío.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
+              examples:
+                challenge:
+                  $ref: '#/components/examples/challenge'
+        '400':
+          description: El cuerpo no es un objeto JSON, o un campo falta o no tiene el formato correcto.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidField:
+                  $ref: '#/components/examples/errorInvalidRequestField'
+        '403':
+          description: Solo con `purpose` igual a `request`. El par no tiene una vinculación activa.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                notLinked:
+                  $ref: '#/components/examples/errorInstallationNotLinked'
+                unlinkedReplaced:
+                  $ref: '#/components/examples/errorInstallationUnlinkedReplaced'
+                unlinkedByInstallation:
+                  $ref: '#/components/examples/errorInstallationUnlinkedByInstallation'
+        '413':
+          $ref: '#/components/responses/SmallBodyTooLarge'
+        '415':
+          $ref: '#/components/responses/SmallBodyUnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/v1/links:
+    post:
+      tags:
+        - Vinculación
+      operationId: createLink
+      summary: Vincular una instalación con su sucursal
+      description: |
+        Vincula el par de la instalación con la sucursal de la clave de conexión. No lleva encabezados de
+        firma: la prueba de posesión (`proof`) va en el cuerpo y es la firma Ed25519 del mensaje
+        `ADELPOS-CLOUD-V1-LINK`. Contrato, sección 5.
+
+        La nube comprueba, en este orden: el formato de los campos (`400`), el desafío (`401`), la prueba de
+        posesión (`401`), la clave de conexión (`422 link_code_invalid`), la licencia (`422 license_invalid`),
+        que la licencia sea la de la sucursal (`422 license_not_assigned`) y que el par no esté vinculado a otra
+        sucursal (`409`). La primera que falla decide el error.
+
+        - Un rechazo no deja nada escrito: la clave no se consume y se puede volver a intentar con ella, con un
+          desafío nuevo.
+        - Si la sucursal tenía otra instalación vinculada, su vinculación se cierra con el motivo `replaced`.
+        - Si el mismo par ya estaba vinculado a esa sucursal, se conserva su vinculación, con su época y sus
+          secuencias.
+        - Se puede vincular con una licencia válida que no incluye la función `cloud`: los lotes se rechazarán
+          con `403 cloud_inactive` hasta que entregue una licencia que la incluya.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkRequest'
+            examples:
+              link:
+                $ref: '#/components/examples/linkRequest'
+      responses:
+        '200':
+          description: La instalación quedó vinculada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkResponse'
+              examples:
+                linked:
+                  $ref: '#/components/examples/linkResponse'
+        '400':
+          description: El cuerpo no es un objeto JSON, o un campo falta o no tiene el formato correcto.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidField:
+                  $ref: '#/components/examples/errorInvalidRequestField'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: El par ya está vinculado a otra sucursal. `relink_too_soon` está reservado y la nube no lo usa en esta versión.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                linkedElsewhere:
+                  $ref: '#/components/examples/errorInstallationLinkedElsewhere'
+                relinkTooSoon:
+                  $ref: '#/components/examples/errorRelinkTooSoon'
+        '413':
+          $ref: '#/components/responses/SmallBodyTooLarge'
+        '415':
+          $ref: '#/components/responses/SmallBodyUnsupportedMediaType'
+        '422':
+          description: La clave de conexión o la licencia no se aceptaron.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                linkCodeInvalid:
+                  $ref: '#/components/examples/errorLinkCodeInvalid'
+                licenseInvalid:
+                  $ref: '#/components/examples/errorLicenseInvalid'
+                licenseNotAssigned:
+                  $ref: '#/components/examples/errorLicenseNotAssigned'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/v1/status:
+    get:
+      tags:
+        - Peticiones firmadas
+      operationId: getStatus
+      summary: Consultar el estado
+      description: |
+        Devuelve la vinculación, el estado de la función `cloud`, hasta dónde va la nube con los datos y la
+        comparación de la hora. Responde aunque `cloud` esté inactiva, y cuenta como «última comunicación».
+        Contrato, sección 13.
+
+        No lleva cuerpo: en el mensaje firmado, el último renglón es el SHA-256 de cero bytes.
+      security:
+        - installationSignature: []
+      parameters:
+        - $ref: '#/components/parameters/ServerId'
+        - $ref: '#/components/parameters/PublicKey'
+        - $ref: '#/components/parameters/ChallengeId'
+        - $ref: '#/components/parameters/PosTime'
+      responses:
+        '200':
+          description: El estado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+              examples:
+                status:
+                  $ref: '#/components/examples/statusResponse'
+        '400':
+          $ref: '#/components/responses/SignedInvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/SignedForbidden'
+        '413':
+          $ref: '#/components/responses/SmallBodyTooLarge'
+        '415':
+          $ref: '#/components/responses/SmallBodyUnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/v1/license:
+    put:
+      tags:
+        - Peticiones firmadas
+      operationId: putLicense
+      summary: Entregar una licencia
+      description: |
+        La instalación entrega su licencia cada vez que recibe una revisión nueva del servidor de licencias. Se
+        acepta aunque `cloud` esté inactiva: es justo la forma de volver a activarla. Contrato, sección 15.2.
+
+        La nube guarda, por `license_id`, la licencia con la revisión más alta. Si no la acepta responde
+        `422 license_rejected` con `details.reason`; el punto de venta conserva su licencia y la nube la que
+        tenía.
+      security:
+        - installationSignature: []
+      parameters:
+        - $ref: '#/components/parameters/ServerId'
+        - $ref: '#/components/parameters/PublicKey'
+        - $ref: '#/components/parameters/ChallengeId'
+        - $ref: '#/components/parameters/PosTime'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LicenseRequest'
+            examples:
+              license:
+                $ref: '#/components/examples/licenseRequest'
+      responses:
+        '200':
+          description: La licencia quedó guardada, o la nube ya la tenía.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseResponse'
+              examples:
+                unchanged:
+                  $ref: '#/components/examples/licenseResponse'
+        '400':
+          description: Un encabezado de firma no tiene el formato correcto, el cuerpo no es un objeto JSON o `license_jws` falta o no tiene la forma de una licencia firmada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidHeader:
+                  $ref: '#/components/examples/errorInvalidRequestHeader'
+                invalidLicense:
+                  $ref: '#/components/examples/errorInvalidRequestLicense'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/SignedForbidden'
+        '413':
+          $ref: '#/components/responses/SmallBodyTooLarge'
+        '415':
+          $ref: '#/components/responses/SmallBodyUnsupportedMediaType'
+        '422':
+          description: La nube no aceptó la licencia.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                staleRevision:
+                  $ref: '#/components/examples/errorLicenseRejectedStaleRevision'
+                notAssigned:
+                  $ref: '#/components/examples/errorLicenseRejectedNotAssigned'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/v1/batches:
+    post:
+      tags:
+        - Peticiones firmadas
+      operationId: postBatch
+      summary: Enviar un lote
+      description: |
+        Envía un lote de registros. Es la única ruta que admite `Content-Encoding: gzip`; se recomienda
+        comprimir. Contrato, secciones 8 a 12.
+
+        Con la petición ya verificada, la nube revisa el lote en este orden: la función `cloud` está activa
+        (`403 cloud_inactive`), el sobre es válido (`422 invalid_batch`), la época (`409 epoch_superseded`) y el
+        `batch_id` con la secuencia (`409 batch_id_conflict`, `sequence_conflict` o `sequence_gap`).
+
+        - Los lotes de un mismo flujo se envían de uno en uno y en orden.
+        - Repetir un lote es seguro: con el mismo `batch_id` y exactamente los mismos bytes una vez
+          descomprimido, la respuesta es `200` con `duplicate: true`.
+        - Un registro con contenido inválido no rechaza el lote: va a cuarentena y se cuenta en
+          `records.quarantined`.
+        - El punto de venta borra el lote de su cola solo al recibir `200`.
+
+        El esquema describe el sobre. El contenido de `data` de cada registro se revisa con el esquema de su
+        tipo: `schemas/records/<type>.schema.json`.
+      security:
+        - installationSignature: []
+      parameters:
+        - $ref: '#/components/parameters/ServerId'
+        - $ref: '#/components/parameters/PublicKey'
+        - $ref: '#/components/parameters/ChallengeId'
+        - $ref: '#/components/parameters/PosTime'
+        - $ref: '#/components/parameters/ContentEncoding'
+      requestBody:
+        required: true
+        description: El lote. Si viaja con gzip, se firma el SHA-256 de los bytes ya comprimidos.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Batch'
+            examples:
+              live:
+                $ref: '#/components/examples/batchLive'
+              history:
+                $ref: '#/components/examples/batchHistory'
+      responses:
+        '200':
+          description: El lote se aplicó, o la nube ya lo tenía (`duplicate` en `true`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+              examples:
+                applied:
+                  $ref: '#/components/examples/batchResponse'
+                duplicate:
+                  $ref: '#/components/examples/batchResponseDuplicate'
+                quarantined:
+                  $ref: '#/components/examples/batchResponseQuarantined'
+        '400':
+          description: Un encabezado de firma no tiene el formato correcto, o el cuerpo dice ser gzip y no lo es.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidHeader:
+                  $ref: '#/components/examples/errorInvalidRequestHeader'
+                invalidGzip:
+                  $ref: '#/components/examples/errorInvalidRequestGzip'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El par no tiene una vinculación activa, la cuenta o la sucursal están suspendidas, o la función `cloud` no está activa para la sucursal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                cloudInactiveNotInFeatures:
+                  $ref: '#/components/examples/errorCloudInactiveNotInFeatures'
+                cloudInactiveLicenseExpired:
+                  $ref: '#/components/examples/errorCloudInactiveLicenseExpired'
+                accountSuspended:
+                  $ref: '#/components/examples/errorAccountSuspended'
+                notLinked:
+                  $ref: '#/components/examples/errorInstallationNotLinked'
+                unlinkedReplaced:
+                  $ref: '#/components/examples/errorInstallationUnlinkedReplaced'
+        '409':
+          description: La secuencia, el `batch_id` o la época no son los que la nube espera.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                sequenceGap:
+                  $ref: '#/components/examples/errorSequenceGap'
+                sequenceConflict:
+                  $ref: '#/components/examples/errorSequenceConflict'
+                batchIdConflict:
+                  $ref: '#/components/examples/errorBatchIdConflict'
+                epochSuperseded:
+                  $ref: '#/components/examples/errorEpochSuperseded'
+        '413':
+          description: El lote pasa de 4 MiB tal como viaja, o de 32 MiB ya descomprimido. El punto de venta lo divide.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                tooLarge:
+                  $ref: '#/components/examples/errorPayloadTooLargeBatch'
+                tooLargeDecompressed:
+                  $ref: '#/components/examples/errorPayloadTooLargeDecompressed'
+        '415':
+          description: El `Content-Type` no es `application/json`, o el `Content-Encoding` no es `gzip`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                contentType:
+                  $ref: '#/components/examples/errorUnsupportedMediaTypeContentType'
+                contentEncoding:
+                  $ref: '#/components/examples/errorUnsupportedMediaTypeNotGzip'
+        '422':
+          description: El sobre del lote no es válido. `details.field` dice qué campo falló.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidBatch:
+                  $ref: '#/components/examples/errorInvalidBatch'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/v1/unlink:
+    post:
+      tags:
+        - Peticiones firmadas
+      operationId: unlink
+      summary: Desvincularse
+      description: |
+        La instalación cierra su propia vinculación, con el motivo `by_installation`. Después, el par recibe
+        `403 installation_unlinked` hasta que se vincule otra vez con una clave nueva. La nube conserva todos
+        los datos de la sucursal. Contrato, sección 6.4.
+
+        El cuerpo va vacío o con un objeto JSON, que se ignora. Si va vacío, en el mensaje firmado el último
+        renglón es el SHA-256 de cero bytes.
+      security:
+        - installationSignature: []
+      parameters:
+        - $ref: '#/components/parameters/ServerId'
+        - $ref: '#/components/parameters/PublicKey'
+        - $ref: '#/components/parameters/ChallengeId'
+        - $ref: '#/components/parameters/PosTime'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnlinkRequest'
+            examples:
+              empty:
+                $ref: '#/components/examples/unlinkRequest'
+      responses:
+        '200':
+          description: La vinculación quedó cerrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnlinkResponse'
+              examples:
+                unlinked:
+                  $ref: '#/components/examples/unlinkResponse'
+        '400':
+          $ref: '#/components/responses/SignedInvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/SignedForbidden'
+        '413':
+          $ref: '#/components/responses/SmallBodyTooLarge'
+        '415':
+          $ref: '#/components/responses/SmallBodyUnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+components:
+  securitySchemes:
+    installationSignature:
+      type: apiKey
+      in: header
+      name: X-AdelPOS-Signature
+      description: |
+        La firma Ed25519 de la petición, en base64url sin relleno (86 caracteres). Se hace con la misma llave
+        de la instalación que usa el contrato de licencias. Contrato, sección 6.
+
+        El mensaje firmado son doce renglones unidos con `\n`, sin `\n` al final:
+
+        ```
+        ADELPOS-CLOUD-V1-REQ
+        <entorno>
+        <host>
+        <MÉTODO en mayúsculas>
+        <ruta exacta como se envió, p. ej. /api/v1/batches>
+        <Content-Encoding, o "-" si no se envía>
+        <challenge_id>
+        <nonce>
+        <server_id>
+        <installation_public_key>
+        <pos_time, tal como viaja en X-AdelPOS-POS-Time>
+        <sha256 hex del cuerpo tal como viaja>
+        ```
+
+        Junto con la firma viajan siempre los encabezados `X-AdelPOS-Server-Id`, `X-AdelPOS-Public-Key`,
+        `X-AdelPOS-Challenge-Id` y `X-AdelPOS-POS-Time`.
+
+        La nube verifica en este orden: el formato de los encabezados y el tamaño del cuerpo (`400`, `415`,
+        `413`); el desafío, que se consume (`401 challenge_invalid`); la firma (`401 signature_invalid`); la
+        vinculación del par (`403 installation_not_linked` o `installation_unlinked`); y que la cuenta y la
+        sucursal estén activas (`403 account_suspended`).
+
+  parameters:
+    ServerId:
+      name: X-AdelPOS-Server-Id
+      in: header
+      required: true
+      description: El `server_id` de la instalación.
+      schema:
+        $ref: './schemas/requests.schema.json#/$defs/serverId'
+      example: 22222222-2222-4222-8222-222222222222
+    PublicKey:
+      name: X-AdelPOS-Public-Key
+      in: header
+      required: true
+      description: La llave pública Ed25519 de la instalación (`installation_public_key`).
+      schema:
+        $ref: './schemas/requests.schema.json#/$defs/publicKey'
+      example: QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw
+    ChallengeId:
+      name: X-AdelPOS-Challenge-Id
+      in: header
+      required: true
+      description: El `challenge_id` de un desafío con `purpose` igual a `request`, pedido para este par. Sirve una sola vez.
+      schema:
+        $ref: './schemas/requests.schema.json#/$defs/uuid'
+      example: 6c064bce-cf94-45d0-a3d6-2da7e6130b72
+    PosTime:
+      name: X-AdelPOS-POS-Time
+      in: header
+      required: true
+      description: La hora del punto de venta al firmar. Entra en el mensaje firmado tal como viaja aquí. La nube la compara con la suya y devuelve el resultado en `clock`; nunca rechaza una petición por la hora.
+      schema:
+        $ref: './schemas/requests.schema.json#/$defs/instant'
+      example: '2026-12-01T18:00:00.000000Z'
+    ContentEncoding:
+      name: Content-Encoding
+      in: header
+      required: false
+      description: Solo en los lotes. Si el cuerpo viaja comprimido vale `gzip`; si no, el encabezado se omite. Su valor entra en el mensaje firmado (un guion, `-`, si no se envía).
+      schema:
+        type: string
+        enum:
+          - gzip
+      example: gzip
+
+  headers:
+    RetryAfter:
+      description: Los segundos que el punto de venta debe esperar antes de reintentar. El mismo número viene en `details.retry_after`.
+      schema:
+        type: integer
+        minimum: 1
+      example: 30
+
+  schemas:
+    Health:
+      $ref: './schemas/responses.schema.json#/$defs/Health'
+    ChallengeRequest:
+      $ref: './schemas/requests.schema.json#/$defs/ChallengeRequest'
+    Challenge:
+      $ref: './schemas/responses.schema.json#/$defs/Challenge'
+    LinkRequest:
+      $ref: './schemas/requests.schema.json#/$defs/LinkRequest'
+    LinkResponse:
+      $ref: './schemas/responses.schema.json#/$defs/LinkResponse'
+    StatusResponse:
+      $ref: './schemas/responses.schema.json#/$defs/StatusResponse'
+    LicenseRequest:
+      $ref: './schemas/requests.schema.json#/$defs/LicenseRequest'
+    LicenseResponse:
+      $ref: './schemas/responses.schema.json#/$defs/LicenseResponse'
+    Batch:
+      $ref: './schemas/batch.schema.json'
+    BatchResponse:
+      $ref: './schemas/responses.schema.json#/$defs/BatchResponse'
+    UnlinkRequest:
+      $ref: './schemas/requests.schema.json#/$defs/UnlinkRequest'
+    UnlinkResponse:
+      $ref: './schemas/responses.schema.json#/$defs/UnlinkResponse'
+    Error:
+      $ref: './schemas/error.schema.json'
+
+  responses:
+    SignedInvalidRequest:
+      description: Un encabezado de firma falta o no tiene el formato correcto, o el cuerpo no es un objeto JSON.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalidHeader:
+              $ref: '#/components/examples/errorInvalidRequestHeader'
+    Unauthorized:
+      description: El desafío no sirve (venció, ya se usó, es de otro propósito o de otro par) o la firma no es válida. El desafío se consume en cualquier caso.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            challengeInvalid:
+              $ref: '#/components/examples/errorChallengeInvalid'
+            signatureInvalid:
+              $ref: '#/components/examples/errorSignatureInvalid'
+    SignedForbidden:
+      description: El par no tiene una vinculación activa, o la cuenta o la sucursal están suspendidas.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notLinked:
+              $ref: '#/components/examples/errorInstallationNotLinked'
+            unlinkedReplaced:
+              $ref: '#/components/examples/errorInstallationUnlinkedReplaced'
+            unlinkedByInstallation:
+              $ref: '#/components/examples/errorInstallationUnlinkedByInstallation'
+            accountSuspended:
+              $ref: '#/components/examples/errorAccountSuspended'
+    SmallBodyTooLarge:
+      description: El cuerpo pasa de 64 KiB.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            tooLarge:
+              $ref: '#/components/examples/errorPayloadTooLargeSmallBody'
+    SmallBodyUnsupportedMediaType:
+      description: El `Content-Type` no es `application/json`, o la petición trae `Content-Encoding` (esta ruta no admite compresión).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            contentType:
+              $ref: '#/components/examples/errorUnsupportedMediaTypeContentType'
+            contentEncoding:
+              $ref: '#/components/examples/errorUnsupportedMediaTypeNoEncoding'
+    RateLimited:
+      description: Se pasó un límite de peticiones. El punto de venta espera lo que diga `Retry-After` y continúa; en una carga inicial grande es normal recibirlo.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            rateLimited:
+              $ref: '#/components/examples/errorRateLimited'
+    InternalError:
+      description: La nube tuvo un problema. El punto de venta reintenta con espera creciente, de 30 s a 30 min.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            internalError:
+              $ref: '#/components/examples/errorInternalError'
+    Unavailable:
+      description: La nube no puede atender en este momento. El punto de venta espera lo que diga `Retry-After` y reintenta con espera creciente.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unavailable:
+              $ref: '#/components/examples/errorUnavailable'
+
+  examples:
+    challengeRequestForLink:
+      summary: "Un desafío para vincular"
+      value:
+        purpose: "link"
+        server_id: "22222222-2222-4222-8222-222222222222"
+        installation_public_key: "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw"
+    challengeRequestForRequest:
+      summary: "Un desafío para una petición firmada"
+      value:
+        purpose: "request"
+        server_id: "22222222-2222-4222-8222-222222222222"
+        installation_public_key: "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw"
+    linkRequest:
+      summary: "Vincular installation-fixture-a con la licencia de prueba cloud-by-plan (caso installation_a de link_proofs, en los vectores)"
+      value:
+        link_code: "CLD-7K9M-2XQ4-HT6B"
+        server_id: "22222222-2222-4222-8222-222222222222"
+        installation_public_key: "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw"
+        license_jws: "eyJhbGciOiJFZERTQSIsImtpZCI6ImFkZWxwb3MtdGVzdC1maXh0dXJlLWEiLCJ0eXAiOiJhZGVscG9zLWxpYytqd3MifQ.eyJzY2hlbWFfdmVyc2lvbiI6IjEuMSIsInByb2R1Y3RfaWQiOiJhZGVsX3BvcyIsImVudmlyb25tZW50IjoidGVzdCIsImxpY2Vuc2VfaWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDEiLCJhY3RpdmF0aW9uX2lkIjoiMzAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTAxIiwic2VydmVyX2lkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiaW5zdGFsbGF0aW9uX3B1YmxpY19rZXkiOiJRQkRjbGoxWmpxaGdRbDdiR3FBY1pwcHNYa2lENkRhNG9lR0NWZXBNV1l3IiwibGljZW5zZWVfbmFtZSI6IlJlc3RhdXJhbnRlIGRlIFBydWViYXMsIFMuQS4gZGUgQy5WLiIsImxpY2Vuc2VfdHlwZSI6InN1YnNjcmlwdGlvbiIsImJpbGxpbmdfcGVyaW9kIjoibW9udGhseSIsImxpY2Vuc2Vfc3RhdHVzIjoiYWN0aXZlIiwic3RhdHVzX3JlYXNvbiI6bnVsbCwibGljZW5zZV9yZXZpc2lvbiI6MSwiaXNzdWVkX2F0IjoiMjAyNi0xMS0xNlQwNjozMDowMC4wMDAwMDBaIiwicGVyaW9kX3N0YXJ0c19hdCI6IjIwMjYtMTEtMTZUMDY6MzA6MDAuMDAwMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTEyLTE2VDA2OjMwOjAwLjAwMDAwMFoiLCJncmFjZV9kYXlzIjo1LCJ1cGRhdGVzX3VudGlsIjoiMjAyNi0xMi0xNlQwNjozMDowMC4wMDAwMDBaIiwicGxhbiI6eyJwbGFuX2lkIjoiZWxlbWVudGFsIiwibmFtZSI6IlBsYW4gZWxlbWVudGFsIiwiY3VzdG9tIjpmYWxzZX0sImxpbWl0cyI6eyJjYXNoX3JlZ2lzdGVycyI6Mywib3JkZXJfdGFrZXJzIjozLCJraXRjaGVuX2Rpc3BsYXlzIjozfSwiZmVhdHVyZXMiOnsiY2xvdWQiOnRydWV9LCJmZWF0dXJlX3Rlcm1zIjp7ImNsb3VkIjp7InNvdXJjZSI6InBsYW4iLCJ1bnRpbCI6IjIwMjYtMTItMTZUMDY6MzA6MDAuMDAwMDAwWiIsImdyYWNlX2RheXMiOjV9fX0.NyOQ145B6-SQmjiVteK9xON89NA4IZvfbOZFf4K30oXJ16j8x-83K_xb-vZUzEJixSqZGuDL_XQMK6disGuBCg"
+        app_version: "0.19.0"
+        pos_time: "2026-12-01T18:00:00.000000Z"
+        challenge_id: "1fb7c185-8f2b-477e-aee1-449989c64080"
+        proof: "Nae8-5dIexp5nqstjf7rZzasgI-wR2V8TayHlNy6U1pkEaGlDoWNNrdz-muNQ0dJ7oCMMt6dq5wWLMQy8jNRBA"
+    licenseRequest:
+      summary: "Entregar la revisión 2 de la licencia de prueba (caso license_delivery de request_signatures, en los vectores)"
+      value:
+        license_jws: "eyJhbGciOiJFZERTQSIsImtpZCI6ImFkZWxwb3MtdGVzdC1maXh0dXJlLWEiLCJ0eXAiOiJhZGVscG9zLWxpYytqd3MifQ.eyJzY2hlbWFfdmVyc2lvbiI6IjEuMSIsInByb2R1Y3RfaWQiOiJhZGVsX3BvcyIsImVudmlyb25tZW50IjoidGVzdCIsImxpY2Vuc2VfaWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDEiLCJhY3RpdmF0aW9uX2lkIjoiMzAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTAxIiwic2VydmVyX2lkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiaW5zdGFsbGF0aW9uX3B1YmxpY19rZXkiOiJRQkRjbGoxWmpxaGdRbDdiR3FBY1pwcHNYa2lENkRhNG9lR0NWZXBNV1l3IiwibGljZW5zZWVfbmFtZSI6IlJlc3RhdXJhbnRlIGRlIFBydWViYXMsIFMuQS4gZGUgQy5WLiIsImxpY2Vuc2VfdHlwZSI6InN1YnNjcmlwdGlvbiIsImJpbGxpbmdfcGVyaW9kIjoibW9udGhseSIsImxpY2Vuc2Vfc3RhdHVzIjoicmV2b2tlZCIsInN0YXR1c19yZWFzb24iOiJkZWFjdGl2YXRlZCIsImxpY2Vuc2VfcmV2aXNpb24iOjIsImlzc3VlZF9hdCI6IjIwMjYtMTEtMjBUMTg6MDA6MDAuMDAwMDAwWiIsInBlcmlvZF9zdGFydHNfYXQiOiIyMDI2LTExLTE2VDA2OjMwOjAwLjAwMDAwMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0xMi0xNlQwNjozMDowMC4wMDAwMDBaIiwiZ3JhY2VfZGF5cyI6NSwidXBkYXRlc191bnRpbCI6IjIwMjYtMTItMTZUMDY6MzA6MDAuMDAwMDAwWiIsInBsYW4iOnsicGxhbl9pZCI6ImVsZW1lbnRhbCIsIm5hbWUiOiJQbGFuIGVsZW1lbnRhbCIsImN1c3RvbSI6ZmFsc2V9LCJsaW1pdHMiOnsiY2FzaF9yZWdpc3RlcnMiOjMsIm9yZGVyX3Rha2VycyI6Mywia2l0Y2hlbl9kaXNwbGF5cyI6M30sImZlYXR1cmVzIjp7ImNsb3VkIjp0cnVlfSwiZmVhdHVyZV90ZXJtcyI6eyJjbG91ZCI6eyJzb3VyY2UiOiJwbGFuIiwidW50aWwiOiIyMDI2LTEyLTE2VDA2OjMwOjAwLjAwMDAwMFoiLCJncmFjZV9kYXlzIjo1fX19.cFEabEx3Ebr3pAW8y05ljOKWfTFGnXmY7C-FfP1Tzb7sFqD0q8ssA1T7Og79C_nuNhiBtfEAaPMxD5587PbPAg"
+    batchLive:
+      summary: "Un lote del flujo live, con un registro que cambia y uno que solo se agrega"
+      value:
+        schema_version: "1.0"
+        batch_id: "8eeaef12-f83e-40ea-9f84-704cd015ae54"
+        data_epoch: "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
+        stream: "live"
+        sequence: 42
+        created_at: "2026-12-01T19:31:00.000000Z"
+        app_version: "0.19.0"
+        pos_schema_version: 31
+        history: null
+        records:
+          - type: "roles"
+            id: "14380181-0886-441e-8d21-344b8a41b1f4"
+            version: 1205
+            deleted: false
+            data:
+              id: "14380181-0886-441e-8d21-344b8a41b1f4"
+              code: "waiter"
+              name: "Mesero"
+          - type: "takeaway_deliveries"
+            id: "39ccc425-8dc3-41d6-a218-5c255f933c66"
+            version: 1
+            data:
+              account_id: "39ccc425-8dc3-41d6-a218-5c255f933c66"
+              actor_id: "bedcbc49-c855-4381-b701-534a2d5d516f"
+              device_id: "bf623f45-31dc-461f-bf49-e2bb612d300e"
+              operation_id: "0f6db504-f645-4dbf-a345-0fe235322d5d"
+              delivered_at: "2026-12-01T19:30:00Z"
+    batchHistory:
+      summary: "Un lote de la carga inicial, con su avance"
+      value:
+        schema_version: "1.0"
+        batch_id: "8c20ca05-76a6-460a-97df-5a976ecc82cc"
+        data_epoch: "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
+        stream: "history"
+        sequence: 1
+        created_at: "2026-12-01T17:59:00.000000Z"
+        app_version: "0.19.0"
+        pos_schema_version: 32
+        history:
+          total_records: 1950000
+          sent_records: 5000
+          complete: false
+        records:
+          - type: "roles"
+            id: "330bfccc-0581-4309-880b-dbe41d419e98"
+            version: 1
+            deleted: false
+            data:
+              id: "330bfccc-0581-4309-880b-dbe41d419e98"
+              code: "role_1"
+              name: "Mesero"
+    unlinkRequest:
+      summary: "El cuerpo puede ir vacío o con un objeto JSON, que se ignora"
+      value: {}
+    health:
+      summary: "El servicio está vivo"
+      value:
+        status: "ok"
+        environment: "test"
+    challenge:
+      summary: "Un desafío"
+      value:
+        challenge_id: "6c064bce-cf94-45d0-a3d6-2da7e6130b72"
+        nonce: "oFlyewOvtcAUXE1Sss2p-IvEsH0zI4hY_ONiVxF8_XQ"
+        expires_at: "2026-12-01T18:05:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    linkResponse:
+      summary: "Una vinculación nueva: la nube todavía no tiene datos de ella"
+      value:
+        link:
+          link_id: "f6cd33f9-849f-4f11-884d-c4888a22492b"
+          branch_name: "Centro"
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          linked_at: "2026-12-01T18:01:00.000000Z"
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:01:00.000000Z"
+        data:
+          epoch: null
+          streams:
+            live:
+              last_sequence: 0
+              last_batch_at: null
+            history:
+              last_sequence: 0
+              last_batch_at: null
+              complete: false
+              sent_records: 0
+              total_records: 0
+          legacy_batches_complete: []
+          quarantined_records: 0
+          missing_after_restore: 0
+        clock:
+          pos_time: "2026-12-01T18:01:00.000000Z"
+          server_time: "2026-12-01T18:01:00.000000Z"
+          skew_seconds: 0
+          warning: false
+        server_time: "2026-12-01T18:01:00.000000Z"
+    statusResponse:
+      summary: "El estado después de dos lotes del flujo live"
+      value:
+        link:
+          link_id: "a0185c08-b83c-4e78-94a2-83f3de89736c"
+          branch_name: "Centro"
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          linked_at: "2026-12-01T18:00:00.000000Z"
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:03:00.000000Z"
+        data:
+          epoch: "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
+          streams:
+            live:
+              last_sequence: 2
+              last_batch_at: "2026-12-01T18:02:00.000000Z"
+            history:
+              last_sequence: 0
+              last_batch_at: null
+              complete: false
+              sent_records: 0
+              total_records: 0
+          legacy_batches_complete: []
+          quarantined_records: 0
+          missing_after_restore: 0
+        last_contact_at: "2026-12-01T18:02:00.000000Z"
+        clock:
+          pos_time: "2026-12-01T18:03:00.000000Z"
+          server_time: "2026-12-01T18:03:00.000000Z"
+          skew_seconds: 0
+          warning: false
+        server_time: "2026-12-01T18:03:00.000000Z"
+    licenseResponse:
+      summary: "La nube ya tenía esa licencia, que no incluye la función cloud"
+      value:
+        license:
+          license_id: "10000000-0000-4000-8000-000000000104"
+          license_revision: 1
+          changed: false
+        cloud:
+          active: false
+          reason: "not_in_features"
+          license_id: "10000000-0000-4000-8000-000000000104"
+          license_revision: 1
+          until: null
+          grace_ends_at: null
+          evaluated_at: "2026-12-01T18:04:00.000000Z"
+        clock:
+          pos_time: "2026-12-01T18:04:00.000000Z"
+          server_time: "2026-12-01T18:04:00.000000Z"
+          skew_seconds: 0
+          warning: false
+        server_time: "2026-12-01T18:04:00.000000Z"
+    batchResponse:
+      summary: "Un lote aplicado, con un corte de control que cuadra"
+      value:
+        stream: "live"
+        accepted_sequence: 1
+        duplicate: false
+        records:
+          applied: 1
+          unchanged: 0
+          quarantined: 0
+        checkpoints:
+          - id: "102d49fc-1677-40d1-b864-601fc1c4d03b"
+            result: "match"
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:02:00.000000Z"
+        data:
+          epoch: "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
+          streams:
+            live:
+              last_sequence: 1
+              last_batch_at: "2026-12-01T18:02:00.000000Z"
+            history:
+              last_sequence: 1
+              last_batch_at: "2026-12-01T18:01:00.000000Z"
+              complete: true
+              sent_records: 4
+              total_records: 4
+          legacy_batches_complete: []
+          quarantined_records: 0
+          missing_after_restore: 0
+        clock:
+          pos_time: "2026-12-01T18:02:00.000000Z"
+          server_time: "2026-12-01T18:02:00.000000Z"
+          skew_seconds: 0
+          warning: false
+        server_time: "2026-12-01T18:02:00.000000Z"
+    batchResponseDuplicate:
+      summary: "El mismo lote otra vez: no se aplica de nuevo"
+      value:
+        stream: "live"
+        accepted_sequence: 1
+        duplicate: true
+        records:
+          applied: 1
+          unchanged: 0
+          quarantined: 0
+        checkpoints: []
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:02:00.000000Z"
+        data:
+          epoch: "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
+          streams:
+            live:
+              last_sequence: 1
+              last_batch_at: "2026-12-01T18:01:00.000000Z"
+            history:
+              last_sequence: 0
+              last_batch_at: null
+              complete: false
+              sent_records: 0
+              total_records: 0
+          legacy_batches_complete: []
+          quarantined_records: 0
+          missing_after_restore: 0
+        clock:
+          pos_time: "2026-12-01T18:02:00.000000Z"
+          server_time: "2026-12-01T18:02:00.000000Z"
+          skew_seconds: 0
+          warning: false
+        server_time: "2026-12-01T18:02:00.000000Z"
+    batchResponseQuarantined:
+      summary: "Un lote con un registro válido y dos que fueron a cuarentena"
+      value:
+        stream: "live"
+        accepted_sequence: 1
+        duplicate: false
+        records:
+          applied: 1
+          unchanged: 0
+          quarantined: 2
+        checkpoints: []
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:01:00.000000Z"
+        data:
+          epoch: "5f2b0f7c9a3d4e1b8c6a7d2e9f0a1b3c"
+          streams:
+            live:
+              last_sequence: 1
+              last_batch_at: "2026-12-01T18:01:00.000000Z"
+            history:
+              last_sequence: 0
+              last_batch_at: null
+              complete: false
+              sent_records: 0
+              total_records: 0
+          legacy_batches_complete: []
+          quarantined_records: 2
+          missing_after_restore: 0
+        clock:
+          pos_time: "2026-12-01T18:01:00.000000Z"
+          server_time: "2026-12-01T18:01:00.000000Z"
+          skew_seconds: 0
+          warning: false
+        server_time: "2026-12-01T18:01:00.000000Z"
+    unlinkResponse:
+      summary: "La vinculación quedó cerrada"
+      value:
+        unlinked: true
+        unlinked_at: "2026-12-01T18:03:00.000000Z"
+        server_time: "2026-12-01T18:03:00.000000Z"
+    errorInvalidRequestField:
+      summary: "Un campo del cuerpo no tiene el formato correcto"
+      value:
+        error:
+          code: "invalid_request"
+          message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            field: "server_id"
+            problem: "debe ser un UUID versión 4 en minúsculas"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorInvalidRequestHeader:
+      summary: "Un encabezado de firma no tiene el formato correcto"
+      value:
+        error:
+          code: "invalid_request"
+          message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            field: "X-AdelPOS-POS-Time"
+            problem: "debe ser un instante en UTC, por ejemplo 2026-12-01T18:00:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorInvalidRequestLicense:
+      summary: "license_jws no tiene la forma de una licencia firmada"
+      value:
+        error:
+          code: "invalid_request"
+          message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            field: "license_jws"
+            problem: "debe ser una licencia firmada (tres partes en base64url separadas por puntos)"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorInvalidRequestGzip:
+      summary: "El cuerpo dice ser gzip y no lo es"
+      value:
+        error:
+          code: "invalid_request"
+          message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            field: "(cuerpo)"
+            problem: "el cuerpo no es gzip válido"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorChallengeInvalid:
+      summary: "El desafío venció o ya se usó: se pide uno nuevo y se reintenta una vez"
+      value:
+        error:
+          code: "challenge_invalid"
+          message: "No se pudo comprobar la conexión con ADEL POS Cloud. Se intentará de nuevo."
+          retryable: true
+          details: {}
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorSignatureInvalid:
+      summary: "La firma no es válida"
+      value:
+        error:
+          code: "signature_invalid"
+          message: "ADEL POS Cloud no reconoció la firma de esta computadora. Contacta a soporte."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorInstallationNotLinked:
+      summary: "El par nunca se vinculó"
+      value:
+        error:
+          code: "installation_not_linked"
+          message: "Esta sucursal no está conectada a ADEL POS Cloud."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:03:00.000000Z"
+    errorInstallationUnlinkedReplaced:
+      summary: "Otra instalación se vinculó a la misma sucursal y reemplazó a esta"
+      value:
+        error:
+          code: "installation_unlinked"
+          message: "Esta sucursal ya no está conectada a ADEL POS Cloud."
+          retryable: false
+          details:
+            reason: "replaced"
+            unlinked_at: "2026-12-01T18:03:00.000000Z"
+        server_time: "2026-12-01T18:04:00.000000Z"
+    errorInstallationUnlinkedByInstallation:
+      summary: "La instalación se desvinculó a sí misma"
+      value:
+        error:
+          code: "installation_unlinked"
+          message: "Esta sucursal ya no está conectada a ADEL POS Cloud."
+          retryable: false
+          details:
+            reason: "by_installation"
+            unlinked_at: "2026-12-01T18:01:00.000000Z"
+        server_time: "2026-12-01T18:02:00.000000Z"
+    errorCloudInactiveNotInFeatures:
+      summary: "La licencia no incluye la función cloud"
+      value:
+        error:
+          code: "cloud_inactive"
+          message: "Tu licencia no incluye ADEL POS Cloud o ya venció. Los datos se guardan en el restaurante y se enviarán cuando se active."
+          retryable: false
+          details:
+            grace_ends_at: null
+            license_id: "10000000-0000-4000-8000-000000000104"
+            license_revision: 1
+            reason: "not_in_features"
+            until: null
+        server_time: "2026-12-01T18:02:00.000000Z"
+    errorCloudInactiveLicenseExpired:
+      summary: "La licencia venció y se agotó la tolerancia"
+      value:
+        error:
+          code: "cloud_inactive"
+          message: "Tu licencia no incluye ADEL POS Cloud o ya venció. Los datos se guardan en el restaurante y se enviarán cuando se active."
+          retryable: false
+          details:
+            grace_ends_at: "2026-12-21T06:30:00.000000Z"
+            license_id: "10000000-0000-4000-8000-000000000101"
+            license_revision: 1
+            reason: "license_expired"
+            until: "2026-12-16T06:30:00.000000Z"
+        server_time: "2026-12-21T06:30:00.000000Z"
+    errorAccountSuspended:
+      summary: "La cuenta o la sucursal están suspendidas"
+      value:
+        error:
+          code: "account_suspended"
+          message: "Tu cuenta de ADEL POS Cloud está suspendida. Los datos se guardan en el restaurante y se enviarán cuando se reactive."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:03:00.000000Z"
+    errorSequenceGap:
+      summary: "Falta un lote anterior: se reenvía desde expected_sequence"
+      value:
+        error:
+          code: "sequence_gap"
+          message: "ADEL POS Cloud espera un envío anterior. Se reenviará en orden."
+          retryable: false
+          details:
+            expected_sequence: 1
+            stream: "live"
+        server_time: "2026-12-01T18:01:00.000000Z"
+    errorSequenceConflict:
+      summary: "Esa secuencia ya se recibió con otro contenido"
+      value:
+        error:
+          code: "sequence_conflict"
+          message: "ADEL POS Cloud ya recibió un envío distinto con este número. Puede haber una copia de esta computadora enviando datos. Contacta a soporte."
+          retryable: false
+          details:
+            last_sequence: 1
+            sequence: 1
+            stream: "live"
+        server_time: "2026-12-01T18:02:00.000000Z"
+    errorBatchIdConflict:
+      summary: "Ese batch_id ya se recibió con otra secuencia"
+      value:
+        error:
+          code: "batch_id_conflict"
+          message: "ADEL POS Cloud ya recibió este envío con otro número. Contacta a soporte."
+          retryable: false
+          details:
+            batch_id: "b8f9e9e7-0427-4def-b2c1-05d097feef7c"
+            sequence: 1
+            stream: "live"
+        server_time: "2026-12-01T18:02:00.000000Z"
+    errorEpochSuperseded:
+      summary: "El lote es de una época anterior a la vigente"
+      value:
+        error:
+          code: "epoch_superseded"
+          message: "ADEL POS Cloud ya recibe datos de una base más reciente de esta sucursal. Contacta a soporte."
+          retryable: false
+          details:
+            current_epoch: "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d"
+        server_time: "2026-12-01T18:03:00.000000Z"
+    errorInstallationLinkedElsewhere:
+      summary: "El par ya está vinculado a otra sucursal"
+      value:
+        error:
+          code: "installation_linked_elsewhere"
+          message: "Esta computadora ya está conectada a otra sucursal de ADEL POS Cloud. Desconéctala primero."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:02:00.000000Z"
+    errorRelinkTooSoon:
+      summary: "Reservado: la nube no lo usa en esta versión"
+      value:
+        error:
+          code: "relink_too_soon"
+          message: "Esta sucursal cambió de computadora hace poco. Intenta más tarde o contacta a soporte."
+          retryable: false
+          details:
+            retry_after: 3600
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorPayloadTooLargeSmallBody:
+      summary: "El cuerpo pasa de 64 KiB"
+      value:
+        error:
+          code: "payload_too_large"
+          message: "El envío a ADEL POS Cloud es demasiado grande. Se dividirá y se enviará de nuevo."
+          retryable: false
+          details:
+            limit_bytes: 65536
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorPayloadTooLargeBatch:
+      summary: "El lote, tal como viaja, pasa de 4 MiB"
+      value:
+        error:
+          code: "payload_too_large"
+          message: "El envío a ADEL POS Cloud es demasiado grande. Se dividirá y se enviará de nuevo."
+          retryable: false
+          details:
+            limit_bytes: 4194304
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorPayloadTooLargeDecompressed:
+      summary: "El lote, ya descomprimido, pasa de 32 MiB"
+      value:
+        error:
+          code: "payload_too_large"
+          message: "El envío a ADEL POS Cloud es demasiado grande. Se dividirá y se enviará de nuevo."
+          retryable: false
+          details:
+            decompressed: true
+            limit_bytes: 33554432
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorUnsupportedMediaTypeContentType:
+      summary: "El Content-Type no es application/json"
+      value:
+        error:
+          code: "unsupported_media_type"
+          message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            expected: "application/json"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorUnsupportedMediaTypeNotGzip:
+      summary: "Un lote con una compresión que no es gzip"
+      value:
+        error:
+          code: "unsupported_media_type"
+          message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            content_encoding: "br"
+            expected: "gzip"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorUnsupportedMediaTypeNoEncoding:
+      summary: "Una ruta que no admite compresión recibió Content-Encoding"
+      value:
+        error:
+          code: "unsupported_media_type"
+          message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            content_encoding: "gzip"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorInvalidBatch:
+      summary: "Un campo del sobre no es válido"
+      value:
+        error:
+          code: "invalid_batch"
+          message: "ADEL POS Cloud no pudo leer el envío. Actualiza AD-EL POS o contacta a soporte."
+          retryable: false
+          details:
+            field: "records[12].id"
+            problem: "debe tener de 1 a 200 caracteres de [A-Za-z0-9._:-]"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorLicenseRejectedStaleRevision:
+      summary: "Una revisión menor que la que la nube ya tiene"
+      value:
+        error:
+          code: "license_rejected"
+          message: "ADEL POS Cloud no aceptó la licencia de esta computadora. Tu licencia sigue funcionando aquí."
+          retryable: false
+          details:
+            reason: "stale_revision"
+        server_time: "2026-12-01T18:02:00.000000Z"
+    errorLicenseRejectedNotAssigned:
+      summary: "Una licencia de otro license_id"
+      value:
+        error:
+          code: "license_rejected"
+          message: "ADEL POS Cloud no aceptó la licencia de esta computadora. Tu licencia sigue funcionando aquí."
+          retryable: false
+          details:
+            reason: "license_not_assigned"
+        server_time: "2026-12-01T18:01:00.000000Z"
+    errorLinkCodeInvalid:
+      summary: "La clave no existe, ya se usó, se canceló o venció"
+      value:
+        error:
+          code: "link_code_invalid"
+          message: "La clave de conexión no es válida o ya venció. Pide una nueva."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:03:00.000000Z"
+    errorLicenseInvalid:
+      summary: "La licencia es de otra instalación"
+      value:
+        error:
+          code: "license_invalid"
+          message: "ADEL POS Cloud no pudo comprobar la licencia de esta computadora. Actualiza tu licencia e intenta de nuevo."
+          retryable: false
+          details:
+            reason: "other_installation"
+        server_time: "2026-12-01T18:01:00.000000Z"
+    errorLicenseNotAssigned:
+      summary: "El license_id de la licencia no es el de la sucursal de la clave"
+      value:
+        error:
+          code: "license_not_assigned"
+          message: "La licencia de esta computadora no corresponde a la sucursal de esta clave de conexión."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:01:00.000000Z"
+    errorRateLimited:
+      summary: "Se pasó un límite de peticiones"
+      value:
+        error:
+          code: "rate_limited"
+          message: "Se hicieron demasiados intentos. Espera un momento."
+          retryable: true
+          details:
+            retry_after: 1
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorInternalError:
+      summary: "La nube tuvo un problema"
+      value:
+        error:
+          code: "internal_error"
+          message: "ADEL POS Cloud tuvo un problema. Tus datos están a salvo en el restaurante y se enviarán más tarde."
+          retryable: true
+          details: {}
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorUnavailable:
+      summary: "La base de datos de la nube no está disponible"
+      value:
+        error:
+          code: "unavailable"
+          message: "ADEL POS Cloud no está disponible en este momento. Tus datos están a salvo en el restaurante y se enviarán más tarde."
+          retryable: true
+          details:
+            retry_after: 30
+        server_time: "2026-12-01T18:00:00.000000Z"

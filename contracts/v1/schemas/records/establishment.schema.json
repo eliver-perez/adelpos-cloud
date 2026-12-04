@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/establishment.schema.json",
+  "title": "establishment",
+  "description": "Datos del restaurante. Su zona horaria es la que se usa para mostrar toda hora y para calcular el día comercial. Copia la tabla app.establishment de AD-EL POS (migraciones 0002; esquema 31). Cambia: version crece con cada cambio. id: siempre «establishment».",
+  "type": "object",
+  "required": ["name", "timezone", "currency", "phone", "email", "address", "updated_at"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "timezone": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "currency": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "phone": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "email": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "address": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone NOT NULL"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

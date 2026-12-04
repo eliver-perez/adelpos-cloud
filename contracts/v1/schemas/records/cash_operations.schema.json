@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/records/cash_operations.schema.json",
+  "title": "cash_operations",
+  "description": "Operaciones de caja: retiros, depósitos y gastos. Copia la tabla app.cash_operations de AD-EL POS (migraciones 0008; esquema 31). Solo se agrega: version siempre 1 y no admite deleted. id: <id>.",
+  "type": "object",
+  "required": ["id", "shift_id", "register_id", "kind", "currency", "amount", "direction", "concept", "reference", "notes", "reason", "regularization", "exceptional", "actor_id", "device_id", "operation_id", "created_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "shift_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "register_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "kind": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "currency": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,15})(\\.[0-9]{1,2})?$",
+      "$comment": "numeric(18,2) NOT NULL"
+    },
+    "direction": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "concept": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "subtype": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "category_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "reference": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "notes": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "reason": {
+      "type": "string",
+      "$comment": "text NOT NULL"
+    },
+    "corrects_operation_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "regularization": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "exceptional": {
+      "type": "boolean",
+      "$comment": "boolean NOT NULL"
+    },
+    "usd_rate": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]{0,5})(\\.[0-9]{1,2})?$",
+      "$comment": "numeric(8,2)"
+    },
+    "actor_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "authorized_by": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid"
+    },
+    "authorization_mode": {
+      "type": ["string", "null"],
+      "$comment": "text"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "$comment": "uuid NOT NULL"
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "$comment": "timestamp with time zone NOT NULL"
+    }
+  },
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]_[Hh][Aa][Ss][Hh]$|^[Pp][Ii][Nn]_[Hh][Aa][Ss][Hh]$|^[Ss][Ee][Cc][Rr][Ee][Tt]_[Hh][Aa][Ss][Hh]$|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Aa][Pp][Ii]_[Kk][Ee][Yy]"
+    }
+  },
+  "$comment": "Las columnas desconocidas se aceptan. Las prohibidas (contraseñas, PIN, llaves, tokens y secretos) mandan el registro a cuarentena."
+}

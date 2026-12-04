@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+#
+# adelcloud-test-backup: el respaldo diario de la base de ADEL POS Cloud, entorno «test».
+#
+# Se instala en /srv/adelpos-cloud/test/bin/adelcloud-test-backup (paso 5 de
+# docs/DEPLOY_TEST_UBUNTU_24_04.md). Lo corre adelcloud-test-backup.service, como root (paso 11).
+#
+# Qué hace:
+#   1. guarda la base completa con pg_dump, en formato personalizado (-Fc), en un archivo
+#      temporal dentro de la carpeta de respaldos;
+#   2. comprueba que ese archivo se puede leer con pg_restore;
+#   3. solo entonces le pone su nombre definitivo: adelcloud_test-AAAAMMDDTHHMMSSZ.dump (la
+#      hora es UTC);
+#   4. borra los respaldos de más de 14 días.
+#
+# Si algo falla, termina con error, no deja un respaldo a medias y NO borra los anteriores.
+#
+# pg_dump corre como el usuario «postgres» del sistema, que entra a PostgreSQL por el socket
+# local sin contraseña y ve todas las cuentas. Un usuario normal no puede respaldar todo: la
+# seguridad por renglón se lo impide.
+#
+# AVISO: el respaldo se queda en el mismo VPS. Si el VPS se pierde, se pierde también. Los
+# requisitos piden una copia FUERA del VPS, que está pendiente de decidir.
+#
+# Variables opcionales (los valores por omisión son los del VPS):
+#   ADELCLOUD_BACKUP_DIR        carpeta de respaldos        /srv/adelpos-cloud/test/backup
+#   ADELCLOUD_BACKUP_DATABASE   base (o cadena de conexión) adelcloud_test
+#   ADELCLOUD_BACKUP_KEEP_DAYS  días que se conservan       14
+#   ADELCLOUD_BACKUP_RUN_AS     usuario del sistema que corre pg_dump: postgres. Vacío: lo
+#                               corre quien ejecuta el guion (sirve para probarlo fuera del VPS)
+
+set -euo pipefail
+
+BACKUP_DIR="${ADELCLOUD_BACKUP_DIR:-/srv/adelpos-cloud/test/backup}"
+DATABASE="${ADELCLOUD_BACKUP_DATABASE:-adelcloud_test}"
+KEEP_DAYS="${ADELCLOUD_BACKUP_KEEP_DAYS:-14}"
+RUN_AS="${ADELCLOUD_BACKUP_RUN_AS-postgres}"
+
+# El principio del nombre de cada respaldo.
+PREFIX="adelcloud_test"
+
+# Escribe un mensaje de error y termina.
+fail() {
+	echo "ERROR: $*" >&2
+	exit 1
+}
+
+# Ejecuta un comando como el usuario del sistema que entra a PostgreSQL. setpriv cambia de
+# usuario sin abrir una sesión nueva; viene con Ubuntu (paquete util-linux).
+as_database_user() {
+	if [ -n "$RUN_AS" ]; then
+		setpriv --reuid "$RUN_AS" --regid "$RUN_AS" --init-groups "$@"
+	else
+		"$@"
+	fi
+}
+
+# --- Comprobaciones -------------------------------------------------------------------------
+
+[ -d "$BACKUP_DIR" ] || fail "no existe la carpeta de respaldos $BACKUP_DIR"
+[ -w "$BACKUP_DIR" ] || fail "no se puede escribir en la carpeta de respaldos $BACKUP_DIR"
+case "$KEEP_DAYS" in
+	"" | *[!0-9]*) fail "ADELCLOUD_BACKUP_KEEP_DAYS debe ser un número entero de días, y vale «${KEEP_DAYS}»" ;;
+esac
+[ "$KEEP_DAYS" -ge 1 ] || fail "ADELCLOUD_BACKUP_KEEP_DAYS debe ser 1 o más"
+command -v pg_dump >/dev/null 2>&1 || fail "no se encontró pg_dump en el PATH"
+command -v pg_restore >/dev/null 2>&1 || fail "no se encontró pg_restore en el PATH"
+if [ -n "$RUN_AS" ]; then
+	command -v setpriv >/dev/null 2>&1 || fail "no se encontró setpriv (paquete util-linux)"
+fi
+
+# Los respaldos traen los datos de los restaurantes: solo su dueño puede leerlos.
+umask 077
+# pg_dump no debe quedarse en una carpeta que el usuario «postgres» no pueda leer.
+cd /
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+FINAL="$BACKUP_DIR/$PREFIX-$STAMP.dump"
+PARTIAL="$BACKUP_DIR/.$PREFIX-$STAMP.partial"
+
+# Pase lo que pase, no queda un archivo a medias.
+cleanup() {
+	rm -f "$PARTIAL"
+}
+trap cleanup EXIT
+
+# --- 1. Respaldar ---------------------------------------------------------------------------
+
+echo "Respaldando la base en $FINAL"
+# --no-password: si PostgreSQL pidiera una contraseña, falla en lugar de quedarse esperando.
+# La salida la escribe este guion (root), no pg_dump: por eso la carpeta puede ser solo de root.
+as_database_user pg_dump --format=custom --no-password --dbname="$DATABASE" >"$PARTIAL" \
+	|| fail "pg_dump no pudo respaldar la base. No se borró ningún respaldo anterior."
+
+# --- 2. Comprobar ---------------------------------------------------------------------------
+
+[ -s "$PARTIAL" ] || fail "el respaldo quedó vacío. No se borró ningún respaldo anterior."
+# pg_restore --list lee el índice del archivo sin conectarse a ninguna base: si lo puede leer,
+# el archivo está completo y tiene el formato correcto.
+ENTRIES="$(pg_restore --list "$PARTIAL" | grep -c -v '^;')" \
+	|| fail "el respaldo no se puede leer con pg_restore. No se borró ningún respaldo anterior."
+[ "$ENTRIES" -ge 1 ] || fail "el respaldo no trae ningún objeto. No se borró ningún respaldo anterior."
+
+# --- 3. Darle su nombre definitivo ----------------------------------------------------------
+
+mv "$PARTIAL" "$FINAL"
+SIZE="$(wc -c <"$FINAL" | tr -d ' ')"
+echo "Respaldo terminado: $SIZE bytes, $ENTRIES objetos."
+
+# --- 4. Borrar los viejos -------------------------------------------------------------------
+
+# Solo se llega aquí si el respaldo de hoy salió bien. Se borran los archivos de respaldo de
+# más de KEEP_DAYS días, y los temporales que haya dejado una corrida interrumpida.
+find "$BACKUP_DIR" -maxdepth 1 -type f -name "$PREFIX-*.dump" -mmin "+$((KEEP_DAYS * 1440))" -print -delete \
+	| sed 's/^/Respaldo viejo borrado: /'
+find "$BACKUP_DIR" -maxdepth 1 -type f -name ".$PREFIX-*.partial" -mmin +1440 -delete
+
+KEPT="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "$PREFIX-*.dump" | wc -l | tr -d ' ')"
+echo "Respaldos guardados: $KEPT (se conservan $KEEP_DAYS días)."
+echo "AVISO: estos respaldos están en el mismo VPS. Falta una copia fuera del VPS."

@@ -1,0 +1,58 @@
+# ADEL POS Cloud, entorno «test»: la limpieza diaria.
+#
+# Se instala en /etc/systemd/system/adelcloud-test-maintenance.service (paso 8 de
+# docs/DEPLOY_TEST_UBUNTU_24_04.md). Lo dispara adelcloud-test-maintenance.timer.
+#
+# Borra los desafíos vencidos, quita el cuerpo original de los lotes más viejos que la
+# retención y cierra las claves de conexión vencidas. Para probarlo a mano:
+#
+#   sudo systemctl start adelcloud-test-maintenance.service
+#   sudo journalctl -u adelcloud-test-maintenance.service -n 20 --no-pager
+
+[Unit]
+Description=ADEL POS Cloud (test): limpieza diaria
+After=postgresql.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/
+
+# La limpieza usa el usuario dueño de la base. Por eso corre con un usuario del sistema
+# temporal, que systemd crea para esta tarea y que es distinto del de la API: la API no puede
+# leer la memoria ni las variables de este proceso.
+DynamicUser=yes
+
+# systemd lee los dos archivos como root y le pasa a la tarea solo las variables.
+EnvironmentFile=/srv/adelpos-cloud/test/shared/config.env
+EnvironmentFile=/srv/adelpos-cloud/test/shared/owner.env
+
+ExecStart=/srv/adelpos-cloud/test/bin/adelcloud maintenance
+
+# Si PostgreSQL no responde, la tarea falla y se vuelve a intentar al día siguiente.
+TimeoutStartSec=30min
+
+# --- Protecciones ---------------------------------------------------------------------------
+# DynamicUser ya trae: sistema de archivos de solo lectura, /tmp propio y sin privilegios
+# nuevos. Lo demás es lo mismo que en la API.
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectHome=yes
+PrivateDevices=yes
+UMask=0077
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes

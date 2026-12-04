@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adelpos.example/cloud-contract/v1/schemas/record.schema.json",
+  "title": "Registro",
+  "description": "La envoltura de un registro dentro de un lote (contrato, sección 8.5): type, id, version, deleted y data. Está definida en batch.schema.json, porque es parte del sobre; este archivo sirve para validar un registro suelto. El contenido de «data» se revisa aparte, con el esquema de su tipo (records/<type>.schema.json).",
+  "$ref": "batch.schema.json#/$defs/record"
+}

@@ -1,0 +1,13 @@
+# Configuración de Redocly CLI para validar contracts/v1/openapi.yaml.
+# La usa scripts/validate-contract.sh.
+
+extends:
+  # Las reglas recomendadas, con sus avisos convertidos en errores: cualquier problema hace
+  # fallar la validación.
+  - recommended-strict
+
+rules:
+  # El contrato no se publica con una licencia de uso.
+  info-license: off
+  # GET /api/health no tiene errores propios. Las demás rutas documentan todos los suyos.
+  operation-4xx-response: off

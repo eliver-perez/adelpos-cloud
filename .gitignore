@@ -1,0 +1,24 @@
+# Clúster local de pruebas, archivos de conexión y datos de desarrollo (scripts/dev-db.sh).
+.local/
+
+# Binarios compilados.
+/bin/
+/dist/
+
+# Configuración real: al repositorio solo entran los ejemplos (*.example).
+*.env
+!*.env.example
+
+# Carpetas de estado del simulador de punto de venta (identidad, llave y licencia de prueba).
+/sim-*/
+
+# Paquetes de npm que descarga npx al validar el contrato.
+node_modules/
+
+# Sistema operativo y editores.
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+docs/
