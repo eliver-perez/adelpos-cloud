@@ -14,10 +14,10 @@ openapi: 3.1.0
 
 info:
   title: ADEL POS Cloud. Contrato v1 con AD-EL POS
-  version: 1.0.0-rc.2
+  version: 1.0.0
   summary: Lo que AD-EL POS envía a ADEL POS Cloud y lo que la nube responde.
   description: |
-    API del contrato v1, **versión 1.0, candidata 2** (`1.0.0-rc.2`).
+    API del contrato v1, **versión `1.0.0`**.
 
     El contrato completo es `CONTRATO_NUBE_ADEL_POS.md`, en esta misma carpeta. Este archivo describe las rutas,
     los encabezados, los cuerpos, las respuestas y los errores. El contrato explica además cómo se arman los
@@ -411,6 +411,8 @@ paths:
           descomprimido, la respuesta es `200` con `duplicate: true`.
         - Un registro con contenido inválido no rechaza el lote: va a cuarentena y se cuenta en
           `records.quarantined`.
+        - Una columna que el contrato excluye de su tipo tampoco lo rechaza: la nube la descarta sin
+          guardarla y la cuenta en `records.excluded_columns_dropped` (contrato, sección 8.6).
         - El punto de venta borra el lote de su cola solo al recibir `200`.
 
         El esquema describe el sobre. El contenido de `data` de cada registro se revisa con el esquema de su
@@ -996,6 +998,7 @@ components:
           applied: 1
           unchanged: 0
           quarantined: 0
+          excluded_columns_dropped: 0
         checkpoints:
           - id: "102d49fc-1677-40d1-b864-601fc1c4d03b"
             result: "match"
@@ -1038,6 +1041,7 @@ components:
           applied: 1
           unchanged: 0
           quarantined: 0
+          excluded_columns_dropped: 0
         checkpoints: []
         cloud:
           active: true
@@ -1078,6 +1082,7 @@ components:
           applied: 1
           unchanged: 0
           quarantined: 2
+          excluded_columns_dropped: 0
         checkpoints: []
         cloud:
           active: true

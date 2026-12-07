@@ -110,17 +110,17 @@ func TestCheckRejectedRecord(t *testing.T) {
 }
 
 // TestSafeRaw comprueba cuándo se conserva el contenido original de un registro rechazado, y
-// cuándo se avisa que trae una columna prohibida.
+// cuándo se avisa que trae una columna prohibida o una excluida.
 func TestSafeRaw(t *testing.T) {
-	if got, forbidden := safeRaw(json.RawMessage(`{"name":"Mesero"}`)); string(got) != `{"name":"Mesero"}` || forbidden {
-		t.Errorf("un contenido normal debía conservarse: %s (prohibida: %v)", got, forbidden)
+	if got, forbidden, excluded := safeRaw(nil, json.RawMessage(`{"name":"Mesero"}`)); string(got) != `{"name":"Mesero"}` || forbidden || excluded != nil {
+		t.Errorf("un contenido normal debía conservarse: %s (prohibida: %v, excluidas: %v)", got, forbidden, excluded)
 	}
 	withForbidden := []string{
 		`{"password_hash":"x"}`, `{"pin_hash":"x"}`, `{"name":"a","token_hash":"x"}`, `{"secret":"x"}`,
 		`{"name":"a","API_KEY":"x"}`,
 	}
 	for _, data := range withForbidden {
-		got, forbidden := safeRaw(json.RawMessage(data))
+		got, forbidden, _ := safeRaw(nil, json.RawMessage(data))
 		if got != nil || !forbidden {
 			t.Errorf("%s trae una columna prohibida: no debía conservarse y debía avisarse", data)
 		}
@@ -132,26 +132,170 @@ func TestSafeRaw(t *testing.T) {
 	// dentro de otro objeto, no cuentan.
 	withoutForbidden := []string{`{"name":"password"}`, `{"notes":"el token es 123"}`, `{"extra":{"password":"x"}}`}
 	for _, data := range withoutForbidden {
-		got, forbidden := safeRaw(json.RawMessage(data))
+		got, forbidden, _ := safeRaw(nil, json.RawMessage(data))
 		if string(got) != data || forbidden || HasForbiddenColumn(json.RawMessage(data)) {
 			t.Errorf("%s no trae columnas prohibidas en su primer nivel", data)
 		}
 	}
 	notObjects := []string{"", `"texto"`, `[1,2]`, `5`, `{`}
 	for _, data := range notObjects {
-		got, forbidden := safeRaw(json.RawMessage(data))
-		if got != nil || forbidden || HasForbiddenColumn(json.RawMessage(data)) {
+		got, forbidden, excluded := safeRaw(cloudcontract.LookupRecordType("roles"), json.RawMessage(data))
+		if got != nil || forbidden || excluded != nil || HasForbiddenColumn(json.RawMessage(data)) {
 			t.Errorf("%q no es un objeto: no debía conservarse, y no tiene columnas", data)
 		}
 	}
 	big := `{"name":"` + strings.Repeat("a", maxStoredRaw) + `"}`
-	if got, forbidden := safeRaw(json.RawMessage(big)); got != nil || forbidden {
+	if got, forbidden, _ := safeRaw(nil, json.RawMessage(big)); got != nil || forbidden {
 		t.Error("un contenido mayor que el límite no debía conservarse")
 	}
 	// Demasiado grande y, además, con una columna prohibida: se avisa igual.
 	bigForbidden := `{"password_hash":"` + strings.Repeat("a", maxStoredRaw) + `"}`
-	if got, forbidden := safeRaw(json.RawMessage(bigForbidden)); got != nil || !forbidden {
+	if got, forbidden, _ := safeRaw(nil, json.RawMessage(bigForbidden)); got != nil || !forbidden {
 		t.Error("un contenido grande con una columna prohibida debía avisarse")
+	}
+
+	// Una columna que el contrato excluye del tipo: el contenido tampoco se conserva, y se
+	// dice cuál es. La misma clave en un tipo que no la excluye es una columna cualquiera.
+	roles := cloudcontract.LookupRecordType("roles")
+	withExcluded := json.RawMessage(`{"name":"Mesero","reserved":true}`)
+	if got, forbidden, excluded := safeRaw(roles, withExcluded); got != nil || forbidden || strings.Join(excluded, ",") != "reserved" {
+		t.Errorf("«reserved» está excluida de roles: no debía conservarse (%s, prohibida: %v, excluidas: %v)", got, forbidden, excluded)
+	}
+	for _, other := range []*cloudcontract.RecordType{nil, cloudcontract.LookupRecordType("payments")} {
+		if got, forbidden, excluded := safeRaw(other, withExcluded); string(got) != string(withExcluded) || forbidden || excluded != nil {
+			t.Errorf("«reserved» solo está excluida de roles: en otro tipo debía conservarse (%s, %v, %v)", got, forbidden, excluded)
+		}
+	}
+	// Con una columna prohibida, las excluidas ya no se buscan: esa regla va primero.
+	if got, forbidden, excluded := safeRaw(roles, json.RawMessage(`{"reserved":true,"pin_hash":"x"}`)); got != nil || !forbidden || excluded != nil {
+		t.Errorf("la columna prohibida va primero: %s, prohibida: %v, excluidas: %v", got, forbidden, excluded)
+	}
+}
+
+// versionID es el identificador de la versión de partida de las pruebas.
+const versionID = "5b1d0c9e-3f2a-4b6c-8d7e-9f0a1b2c3d4e"
+
+// itemVersion arma el contenido de un restaurant_item_versions válido, con las claves de más
+// que se le pidan (ya en JSON, cada una con su coma al principio).
+func itemVersion(extra string) string {
+	return `{"id":"` + versionID + `","item_id":"` + roleID + `","version":1,` +
+		`"quote_line":{"name":"Tacos al pastor","request":{"notes":"dentro de quote_line"}},` +
+		`"created_at":"2026-12-01T18:00:00Z"` + extra + `}`
+}
+
+// TestCheckDropsExcludedColumns comprueba la regla de las columnas que el contrato excluye de
+// un tipo (contrato, sección 8.6): el registro se guarda sin ellas, y se dice cuáles eran.
+func TestCheckDropsExcludedColumns(t *testing.T) {
+	plain, rejected := Check(record("restaurant_item_versions", versionID, 1, false, itemVersion("")))
+	if rejected != nil {
+		t.Fatalf("una versión de partida válida se rechazó: %+v", rejected)
+	}
+	if plain.Excluded != nil {
+		t.Errorf("sin columnas excluidas no hay nada que descartar: %v", plain.Excluded)
+	}
+	// Una clave de dentro de quote_line que se llama como una columna excluida no se toca.
+	if !strings.Contains(string(plain.Data), `"request":{"notes":"dentro de quote_line"}`) {
+		t.Errorf("lo de dentro de quote_line debía guardarse tal cual: %s", plain.Data)
+	}
+
+	// Con dos columnas excluidas, y con una que el contrato no conoce.
+	const secret = "valor-de-una-columna-excluida"
+	withExcluded, rejected := Check(record("restaurant_item_versions", versionID, 1, false,
+		itemVersion(`,"request":{"notes":"`+secret+`"},"tax_rate":"16.00","futura":"se guarda"`)))
+	if rejected != nil {
+		t.Fatalf("una columna excluida no debe rechazar el registro: %+v", rejected)
+	}
+	if strings.Join(withExcluded.Excluded, ",") != "request,tax_rate" {
+		t.Errorf("columnas descartadas: %v; se esperaban request y tax_rate, en orden", withExcluded.Excluded)
+	}
+	if strings.Contains(string(withExcluded.Data), secret) || strings.Contains(string(withExcluded.Data), "tax_rate") {
+		t.Errorf("el contenido guardado trae una columna excluida: %s", withExcluded.Data)
+	}
+	if !strings.Contains(string(withExcluded.Data), `"futura":"se guarda"`) {
+		t.Errorf("una columna desconocida se guarda aunque venga junto a una excluida: %s", withExcluded.Data)
+	}
+
+	// El contenido se compara ya sin ellas: con la excluida o sin ella, la huella es la misma.
+	onlyExcluded, rejected := Check(record("restaurant_item_versions", versionID, 1, false,
+		itemVersion(`,"request":{"notes":"`+secret+`"}`)))
+	if rejected != nil || onlyExcluded.ContentSHA256 != plain.ContentSHA256 {
+		t.Errorf("la misma versión de partida, con y sin «request», debía tener la misma huella")
+	}
+	// Cuenta aunque venga en null, y el nombre debe ser exacto.
+	withNull, rejected := Check(record("restaurant_item_versions", versionID, 1, false, itemVersion(`,"request":null,"Request":1`)))
+	if rejected != nil || strings.Join(withNull.Excluded, ",") != "request" || !strings.Contains(string(withNull.Data), `"Request":1`) {
+		t.Errorf("«request» en null cuenta, y «Request» es una columna desconocida: %+v %s", withNull, withNull.Data)
+	}
+
+	// Una columna prohibida gana: cuarentena, sin su contenido, y las excluidas no se cuentan.
+	// En users, password_hash es prohibida y además está en la lista de excluidas.
+	_, rejected = Check(record("users", roleID, 1, false, `{"id":"`+roleID+`","password_hash":"`+secret+`","pin_set_at":"2026-12-01T18:00:00Z"}`))
+	if rejected == nil || rejected.Problem != "forbidden_column" || rejected.Column != "password_hash" {
+		t.Fatalf("la columna prohibida debía mandar el registro a cuarentena: %+v", rejected)
+	}
+	if !rejected.Forbidden || rejected.Excluded != nil || rejected.Raw != nil {
+		t.Errorf("con una columna prohibida no se cuentan las excluidas ni se guarda el contenido: %+v", rejected)
+	}
+
+	// Rechazado por otro motivo (su versión debe ser 1) y con una columna excluida: el
+	// contenido original no se guarda en la cuarentena, y se dice qué columna traía.
+	_, rejected = Check(record("restaurant_item_versions", versionID, 2, false, itemVersion(`,"request":{"notes":"`+secret+`"}`)))
+	if rejected == nil || rejected.Problem != "append_only_version" {
+		t.Fatalf("una versión de partida con versión 2 debía rechazarse: %+v", rejected)
+	}
+	if rejected.Raw != nil || rejected.Forbidden || strings.Join(rejected.Excluded, ",") != "request" {
+		t.Errorf("un rechazo con una columna excluida no debía conservar el contenido: %+v", rejected)
+	}
+
+	// Un borrado no guarda su contenido, pero si lo trae viaja en el cuerpo del lote.
+	deleted, rejected := Check(record("roles", roleID, 2, true, `{"id":"`+roleID+`","reserved":true}`))
+	if rejected != nil || !deleted.Deleted || deleted.Data != nil || strings.Join(deleted.Excluded, ",") != "reserved" {
+		t.Errorf("un borrado con una columna excluida en su contenido debía decirlo: %+v (%+v)", deleted, rejected)
+	}
+
+	// Un tipo que el contrato no conoce no tiene columnas excluidas.
+	unknown, rejected := Check(record("tipo_futuro", "x-1", 1, false, `{"request":1,"snapshot":2}`))
+	if rejected != nil || unknown.Excluded != nil || string(unknown.Data) != `{"request":1,"snapshot":2}` {
+		t.Errorf("en un tipo desconocido todo se guarda: %+v %s (%+v)", unknown, unknown.Data, rejected)
+	}
+}
+
+// TestExcludedColumnsCountsLikeCheck comprueba que ExcludedColumns, que cuenta sin revisar nada
+// más, da lo mismo que Check con cada clase de registro: así un lote repetido responde la misma
+// cuenta que la primera vez.
+func TestExcludedColumnsCountsLikeCheck(t *testing.T) {
+	cases := []*cloudcontract.Record{
+		record("restaurant_item_versions", versionID, 1, false, itemVersion("")),
+		record("restaurant_item_versions", versionID, 1, false, itemVersion(`,"request":{},"tax_rate":"16.00","order_id":null`)),
+		record("restaurant_item_versions", versionID, 2, false, itemVersion(`,"request":{}`)),
+		record("restaurant_item_versions", versionID, 1, false, `{"request":{}}`),
+		record("cash_shift_reports", versionID, 1, false, `{"snapshot":{"total":"10.00"}}`),
+		record("users", roleID, 1, false, `{"id":"`+roleID+`","password_hash":"x","pin_set_at":"2026-12-01T18:00:00Z"}`),
+		record("roles", roleID, 2, true, `{"id":"`+roleID+`","reserved":true,"created_at":"2026-12-01T18:00:00Z"}`),
+		record("roles", roleID, 2, true, `{"reserved":true,"PIN_Hash":"x"}`),
+		record("roles", roleID, 2, true, ""),
+		record("roles", roleID, 1, false, `"texto"`),
+		record("payments", roleID, 1, false, `{"request":1}`),
+		record("tipo_futuro", "x-1", 1, false, `{"request":1,"snapshot":2}`),
+	}
+	withColumns := 0
+	for position, current := range cases {
+		var fromCheck []string
+		if row, rejected := Check(current); rejected != nil {
+			fromCheck = rejected.Excluded
+		} else {
+			fromCheck = row.Excluded
+		}
+		alone := ExcludedColumns(current)
+		if strings.Join(alone, ",") != strings.Join(fromCheck, ",") {
+			t.Errorf("caso %d (%s): ExcludedColumns da %v y Check da %v", position, current.Type, alone, fromCheck)
+		}
+		if len(alone) > 0 {
+			withColumns++
+		}
+	}
+	if withColumns != 5 {
+		t.Errorf("se esperaban 5 casos con columnas excluidas y hay %d", withColumns)
 	}
 }
 

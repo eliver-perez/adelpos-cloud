@@ -516,7 +516,7 @@ func quarantine(ctx context.Context, service *admin.Admin, out io.Writer, argume
 		fmt.Fprintf(out, "  Explicación: %s\n", item.Message)
 		fmt.Fprintf(out, "  Recibido:   %s, en el lote %s\n", local.format(item.ReceivedAt), item.BatchID)
 		if !item.HasRaw {
-			fmt.Fprintln(out, "  El contenido original no se guardó (traía una columna prohibida o era demasiado grande).")
+			fmt.Fprintln(out, "  El contenido original no se guardó (traía una columna prohibida o una excluida, o era demasiado grande).")
 		}
 	}
 	fmt.Fprintln(out, "\nUn registro sale de cuarentena solo, cuando el punto de venta lo envía corregido.")

@@ -129,6 +129,10 @@ type RecordCounts struct {
 	Unchanged int64 `json:"unchanged"`
 	// Quarantined son los que no cumplieron su esquema.
 	Quarantined int64 `json:"quarantined"`
+	// ExcludedColumnsDropped son las columnas excluidas por el contrato que traían los
+	// registros del lote y que la nube descartó sin guardar. No cuenta registros: un registro
+	// con dos columnas excluidas suma dos.
+	ExcludedColumnsDropped int64 `json:"excluded_columns_dropped"`
 }
 
 // CheckpointResult es el resultado de un corte de control del lote.

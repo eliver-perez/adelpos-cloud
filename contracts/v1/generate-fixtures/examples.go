@@ -350,7 +350,7 @@ func examples() []example {
 			"author_id": u("user-waiter"), "authorized_by": u("user-manager"), "device_id": u("device-1"),
 			"released_to_kitchen": true,
 			// Los campos de la candidata 2: el evento, la partida y su versión, cuántas unidades
-			// tenía la partida y la mesa del momento. La cuenta no estaba en una unión.
+			// tenía esa versión y la mesa del momento. La cuenta no estaba en una unión.
 			"event_id": u("event-cancel-1"), "item_id": u("order-item-2"), "version_id": u("version-2"),
 			"quantity_before": 2, "table_id": u("table-4"), "table_name": "Mesa 4",
 		}},

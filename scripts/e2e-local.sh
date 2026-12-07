@@ -524,11 +524,14 @@ cloud admin registros --sucursal "$BRANCH_ID"
 cloud admin cuarentena --sucursal "$BRANCH_ID"
 expect "No hay registros en cuarentena sin resolver."
 
-# Ningún corte dejó de cuadrar y ningún registro fue rechazado en toda la prueba.
+# Ningún corte dejó de cuadrar y ningún registro fue rechazado en toda la prueba. Tampoco
+# llegó ninguna columna que el contrato excluye: el simulador, como AD-EL POS, arma cada
+# registro solo con las columnas del contrato.
 expect_no_alert "control_mismatch"
 expect_no_alert "record_quarantined"
 expect_no_alert "record_changed_same_version"
 expect_no_alert "batch_id_conflict"
+expect_no_alert "excluded_columns_dropped"
 
 note "Alertas que dejó la prueba, por tipo:"
 load_alerts

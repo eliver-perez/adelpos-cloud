@@ -165,7 +165,8 @@ Dentro del paso 8, [`ingest.Handle`](../internal/ingest/ingest.go) hace esto:
    nube no distingue una restauración de una época que el punto de venta empezó a propósito: la alerta es la
    misma.
 6. **Los registros,** uno por uno: el válido se guarda; el inválido va a cuarentena y **no detiene el lote**.
-   Se guardan por tramos, con una sola sentencia por tramo.
+   Se guardan por tramos, con una sola sentencia por tramo. Una columna que el contrato excluye de su tipo se
+   descarta antes de guardar, con una alerta por lote (D-108, D-111).
 7. **Los cortes de control.** Cada `ledger_checkpoint` cierra un tramo y se compara con lo guardado exactamente
    hasta su lugar en el lote (D-034).
 8. **La cuarentena:** entran los rechazados y se cierran solas las de los registros que ya llegaron bien (D-065).
@@ -176,7 +177,7 @@ Dentro del paso 8, [`ingest.Handle`](../internal/ingest/ingest.go) hace esto:
     lleva por lote. Los lotes que llegaron en esta época quedan completos, y los que no llegaron quedan
     reemplazados (D-067, D-099).
 11. **La secuencia avanza** y se guarda el renglón del lote, con su cuerpo original comprimido (D-033), salvo que
-    traiga una columna prohibida (D-086).
+    traiga una columna prohibida (D-086) o una excluida (D-112).
 
 El mismo registro puede llegar por los dos flujos, porque el punto de venta lee la carga inicial por partes
 mientras el restaurante sigue operando. El paso 6 lo resuelve con las reglas de versión, llegue primero el que
@@ -281,9 +282,9 @@ Los esquemas de los 55 tipos de registro y su descripción en Go (`recordtypes_g
 del modelo de datos de AD-EL POS, con `tools/contract-schemas`. Para cambiar el contrato hay que seguir
 [`contracts/v1/README.md`](../contracts/v1/README.md), «Cómo se cambia».
 
-El contrato es la candidata 2 (`1.0.0-rc.2`). Lo que cambió desde la candidata 1, pieza por pieza, está en
-[`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md). La definitiva (`v1.0.0`) será este mismo código con el
-número de versión cambiado (D-093).
+El contrato es la versión `1.0.0`. Lo que cambió de una candidata a otra, y de la candidata 2 a la `1.0.0`,
+pieza por pieza, está en [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md). La `1.0.0` salió con dos
+correcciones de texto y con la regla de las columnas excluidas, sin candidata 3 (D-109).
 
 ## 8. Las pruebas
 
@@ -292,7 +293,7 @@ número de versión cambiado (D-093).
 | De cada paquete | `internal/*/…_test.go` | Las reglas sueltas, sin base de datos |
 | De las migraciones | `internal/db` | Que la migración `0002` se aplica bien sobre datos con la forma de la candidata 1, como los del VPS |
 | De la referencia | `contracts/v1/reference` | Firmas, claves, decimales, sobres y registros contra los vectores |
-| De integración | `internal/integration` | La API completa contra PostgreSQL, hablándole por HTTP con el cliente de referencia: los 38 escenarios, los 94 casos de registros y los 42 sobres de los vectores; el aislamiento entre cuentas; la concurrencia; los límites; la administración |
+| De integración | `internal/integration` | La API completa contra PostgreSQL, hablándole por HTTP con el cliente de referencia: los 38 escenarios, los 100 casos de registros y los 42 sobres de los vectores; el aislamiento entre cuentas; la concurrencia; los límites; la administración |
 | Del simulador | `tools/pos-simulator/sim` | Un punto de venta de mentira contra una nube real. Se comporta como el AD-EL POS del contrato: versiones por flujo, época con semilla y un corte de control después de cada carga inicial (D-101 a D-103) |
 | De punta a punta | `scripts/e2e-local.sh` | El programa ya compilado, por la línea de comandos: 23 pasos, entre ellos una época nueva a propósito y el historial importado otra vez |
 | De volumen | `TestVolume` | 2 millones de registros (resultado en `AVANCE.md`) |

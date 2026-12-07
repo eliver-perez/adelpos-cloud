@@ -563,6 +563,197 @@ func TestForbiddenColumnIsNotKeptAnywhere(t *testing.T) {
 	}
 }
 
+// TestExcludedColumnIsNotKeptAnywhere comprueba que una columna que el contrato excluye de su
+// tipo (por ejemplo, request o snapshot), enviada por error, no queda guardada en ningún lado:
+// ni en los registros, ni en la cuarentena, ni en las alertas, ni en el cuerpo original del
+// lote. A diferencia de una columna prohibida, el registro sí se aplica, sin esa columna.
+func TestExcludedColumnIsNotKeptAnywhere(t *testing.T) {
+	cloud, _, client := linkedCloud(t, httpapi.Limits{})
+	ctx := testContext(t)
+	const leaked = "valor-excluido-que-no-debe-quedar-guardado"
+	const roleID = "7d9f3c1a-2b4e-4f6a-8c0d-1e2f3a4b5c6d"
+	const versionID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
+	const reportID = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a"
+	const otherVersionID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"
+
+	// Lote 1: un rol válido, una versión de partida que trae request y un corte de caja que
+	// trae snapshot. Los tres se aplican; las dos columnas excluidas se descartan.
+	first := batchBody(t, "0f1e2d3c-4b5a-4697-8877-665544332212", testEpoch, "live", 1, nil, []map[string]any{
+		roleRecord(roleID, 1, "Mesero"),
+		sampleRecord(t, "restaurant_item_versions", versionID, 1, map[string]any{
+			"id": versionID, "request": map[string]any{"notes": leaked},
+		}),
+		sampleRecord(t, "cash_shift_reports", reportID, 1, map[string]any{
+			"id": reportID, "snapshot": map[string]any{"detalle": leaked},
+		}),
+	})
+	response, err := client.SendBatch(ctx, first, true)
+	if err != nil {
+		t.Fatalf("el lote debía aceptarse: %v", err)
+	}
+	if response.Records.Applied != 3 || response.Records.Quarantined != 0 || response.Records.ExcludedColumnsDropped != 2 {
+		t.Errorf("debían aplicarse los tres registros y descartarse dos columnas: %+v", response.Records)
+	}
+
+	// Lote 2: un lote normal. Su cuerpo original sí se guarda.
+	second := oneRoleBatch(t, "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e", 2, "8e0a4d2b-3c5f-4a7b-9d1e-2f3a4b5c6d7e")
+	if response, err = client.SendBatch(ctx, second, false); err != nil || response.Records.ExcludedColumnsDropped != 0 {
+		t.Fatalf("el segundo lote debía aceptarse sin columnas descartadas: %+v (%v)", response, err)
+	}
+
+	// Lote 3: una versión de partida que va a cuarentena por otro motivo (su versión debe ser
+	// 1) y que trae además request. La cuarentena guarda el contenido original de un registro
+	// rechazado, pero no el de este.
+	third := batchBody(t, "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6f", testEpoch, "live", 3, nil, []map[string]any{
+		sampleRecord(t, "restaurant_item_versions", otherVersionID, 2, map[string]any{
+			"id": otherVersionID, "request": map[string]any{"notes": leaked},
+		}),
+	})
+	response, err = client.SendBatch(ctx, third, false)
+	if err != nil {
+		t.Fatalf("el tercer lote debía aceptarse: %v", err)
+	}
+	if response.Records.Applied != 0 || response.Records.Quarantined != 1 || response.Records.ExcludedColumnsDropped != 1 {
+		t.Errorf("la versión de partida debía ir a cuarentena, con una columna descartada: %+v", response.Records)
+	}
+
+	// Lote 4: el borrado de un registro, que trae además un contenido con una columna excluida.
+	// El contenido de un borrado no se revisa ni se guarda, pero viaja en el cuerpo del lote.
+	fourth := batchBody(t, "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f", testEpoch, "live", 4, nil, []map[string]any{{
+		"type":    "roles",
+		"id":      roleID,
+		"version": 2,
+		"deleted": true,
+		"data":    map[string]any{"id": roleID, "created_at": leaked},
+	}})
+	response, err = client.SendBatch(ctx, fourth, false)
+	if err != nil {
+		t.Fatalf("el borrado debía aceptarse: %v", err)
+	}
+	if response.Records.Applied != 1 || response.Records.Quarantined != 0 || response.Records.ExcludedColumnsDropped != 1 {
+		t.Errorf("el borrado debía aplicarse, con una columna descartada: %+v", response.Records)
+	}
+
+	// Los cuatro lotes quedan registrados, con su huella: repetir el primero sigue siendo una
+	// repetición, con la misma cuenta, aunque su cuerpo no se haya guardado.
+	response, err = client.SendBatch(ctx, first, false)
+	if err != nil || !response.Duplicate || response.Records.Applied != 3 || response.Records.ExcludedColumnsDropped != 2 {
+		t.Errorf("el primer lote, repetido, debía reconocerse con la misma cuenta: %+v (%v)", response, err)
+	}
+	if batches := cloud.count("SELECT count(*) FROM ingest.batches"); batches != 4 {
+		t.Fatalf("debían quedar 4 lotes y hay %d", batches)
+	}
+	notKept := cloud.count(`SELECT count(*) FROM ingest.batches
+		WHERE sequence IN (1, 3, 4) AND raw IS NULL AND raw_purged_at = received_at AND content_sha256 <> ''`)
+	if notKept != 3 {
+		t.Errorf("los lotes 1, 3 y 4 debían quedar sin su cuerpo original, y son %d", notKept)
+	}
+	if kept := cloud.count("SELECT count(*) FROM ingest.batches WHERE sequence = 2 AND raw IS NOT NULL AND raw_purged_at IS NULL"); kept != 1 {
+		t.Errorf("el lote 2 debía conservar su cuerpo original")
+	}
+
+	// Los registros se aplicaron, sin sus columnas excluidas.
+	applied := cloud.count(`SELECT count(*) FROM facts.records
+		WHERE (type = 'restaurant_item_versions' AND record_id = $1 AND NOT jsonb_exists(data, 'request') AND jsonb_exists(data, 'quote_line'))
+		   OR (type = 'cash_shift_reports' AND record_id = $2 AND NOT jsonb_exists(data, 'snapshot') AND jsonb_exists(data, 'shift_id'))`,
+		versionID, reportID)
+	if applied != 2 {
+		t.Errorf("la versión de partida y el corte de caja debían guardarse sin su columna excluida, y son %d", applied)
+	}
+	quarantined := cloud.count(`SELECT count(*) FROM facts.quarantine
+		WHERE type = 'restaurant_item_versions' AND record_id = $1 AND problem = 'append_only_version' AND raw IS NULL`, otherVersionID)
+	if quarantined != 1 {
+		t.Errorf("la versión de partida rechazada debía quedar en cuarentena sin su contenido, y hay %d", quarantined)
+	}
+
+	// Una alerta por cada lote con columnas excluidas, con los tipos y las columnas, sin valores.
+	if got := cloud.alertCount("excluded_columns_dropped"); got != 3 {
+		t.Errorf("hay %d alertas «excluded_columns_dropped», se esperaban 3 (los lotes 1, 3 y 4)", got)
+	}
+	detail := cloud.count(`SELECT count(*) FROM ops.alerts
+		WHERE type = 'excluded_columns_dropped'
+		  AND detail->>'sequence' = '1' AND detail->>'count' = '2' AND detail->>'records' = '2'
+		  AND detail->'columns'->'restaurant_item_versions'->>'request' = '1'
+		  AND detail->'columns'->'cash_shift_reports'->>'snapshot' = '1'`)
+	if detail != 1 {
+		t.Errorf("la alerta del lote 1 debía decir qué tipos y qué columnas se descartaron")
+	}
+	if got := cloud.alertCount("record_quarantined"); got != 1 {
+		t.Errorf("hay %d alertas «record_quarantined», se esperaba 1 (el lote 3)", got)
+	}
+
+	// El valor no aparece en ningún renglón de ninguna tabla del servicio, ni dentro de los
+	// cuerpos originales que sí se guardaron (aquí, solo el del lote 2).
+	if bodies := expectValueNotKept(t, cloud, leaked); bodies != 1 {
+		t.Errorf("debía haber un solo lote original guardado y hay %d", bodies)
+	}
+}
+
+// expectValueNotKept busca un valor en todos los renglones de todas las tablas del servicio y
+// dentro de los cuerpos originales de los lotes que se guardaron, que están comprimidos. Falla
+// la prueba si lo encuentra. Devuelve cuántos cuerpos originales revisó. Es la misma búsqueda
+// que TestForbiddenColumnIsNotKeptAnywhere hace con una columna prohibida.
+func expectValueNotKept(t *testing.T, cloud *testCloud, leaked string) (bodies int) {
+	t.Helper()
+	ctx := testContext(t)
+	rows, err := cloud.database.Owner.Query(ctx, `
+		SELECT table_schema, table_name
+		FROM information_schema.tables
+		WHERE table_schema IN ('core', 'ingest', 'facts', 'ops') AND table_type = 'BASE TABLE'
+		ORDER BY table_schema, table_name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var schema, name string
+		if err := rows.Scan(&schema, &name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, schema+"."+name)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(tables) < 10 {
+		t.Fatalf("se esperaban las tablas del servicio y solo hay %d", len(tables))
+	}
+	for _, table := range tables {
+		if found := cloud.count("SELECT count(*) FROM "+table+" AS t WHERE t::text LIKE '%' || $1 || '%'", leaked); found != 0 {
+			t.Errorf("el valor quedó guardado en %s (%d renglones)", table, found)
+		}
+	}
+
+	stored, err := cloud.database.Owner.Query(ctx, "SELECT raw FROM ingest.batches WHERE raw IS NOT NULL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stored.Close()
+	for stored.Next() {
+		var raw []byte
+		if err := stored.Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatalf("un lote original guardado no es gzip: %v", err)
+		}
+		plain, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(plain, []byte(leaked)) {
+			t.Error("el valor quedó dentro de un lote original guardado")
+		}
+		bodies++
+	}
+	if err := stored.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return bodies
+}
+
 // TestDecompressionBomb envía unos kilobytes de gzip que se expanden a más de 32 MiB: la nube
 // deja de descomprimir al llegar al límite y lo rechaza.
 func TestDecompressionBomb(t *testing.T) {

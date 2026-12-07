@@ -31,7 +31,9 @@ func linkedCloud(t testing.TB, limits httpapi.Limits) (*testCloud, tenant, *inst
 
 // TestRecordCases envía cada caso de «record_cases» de los vectores en un lote propio y
 // comprueba que la nube lo guarde o lo mande a cuarentena como dice el contrato, con el
-// mismo contenido canónico que calcula la implementación de referencia.
+// mismo contenido canónico que calcula la implementación de referencia. Con los casos que
+// traen una columna excluida comprueba además que la nube la descarte: no queda en el
+// registro ni en el cuerpo del lote, se cuenta en la respuesta y deja una alerta por lote.
 func TestRecordCases(t *testing.T) {
 	cloud, _, client := linkedCloud(t, httpapi.Limits{})
 	ctx := testContext(t)
@@ -98,6 +100,13 @@ func TestRecordCases(t *testing.T) {
 			if known != current.KnownType {
 				t.Errorf("%s: known_type=%t, esperado %t", current.Name, known, current.KnownType)
 			}
+			for _, column := range current.DroppedColumns {
+				kept := cloud.count(`SELECT count(*) FROM facts.records
+					WHERE type = $1 AND record_id = $2 AND jsonb_exists(data, $3)`, envelope.Type, envelope.ID, column)
+				if kept != 0 {
+					t.Errorf("%s: la columna excluida «%s» quedó guardada en el registro", current.Name, column)
+				}
+			}
 		case "quarantine":
 			if response.Records.Applied != 0 || response.Records.Unchanged != 0 || response.Records.Quarantined != 1 {
 				t.Errorf("%s: debía ir a cuarentena y la nube respondió %+v", current.Name, response.Records)
@@ -127,17 +136,136 @@ func TestRecordCases(t *testing.T) {
 		default:
 			t.Errorf("%s: resultado desconocido %q", current.Name, current.Result)
 		}
+
+		// Las columnas excluidas se cuentan en la respuesta. Y el cuerpo original del lote no
+		// se guarda si su registro traía una columna excluida o una prohibida.
+		if got, want := response.Records.ExcludedColumnsDropped, int64(len(current.DroppedColumns)); got != want {
+			t.Errorf("%s: records.excluded_columns_dropped=%d, esperado %d", current.Name, got, want)
+		}
+		wantNoBody := len(current.DroppedColumns) > 0 || (current.Problem != nil && *current.Problem == "forbidden_column")
+		noBody := cloud.count(`SELECT count(*) FROM ingest.batches
+			WHERE sequence = $1 AND raw IS NULL AND raw_purged_at = received_at`, sequence) == 1
+		if noBody != wantNoBody {
+			t.Errorf("%s: el cuerpo original del lote quedó sin guardar=%t, esperado %t", current.Name, noBody, wantNoBody)
+		}
 	}
 
 	// Un solo aviso de cuarentena por lote: tantas alertas como lotes con registros rechazados.
-	rejected := 0
+	// Y lo mismo con las columnas excluidas: una alerta por cada lote que trajo alguna.
+	rejected, withDropped := 0, 0
 	for _, current := range cloud.vectors.RecordCases {
 		if current.Result == "quarantine" {
 			rejected++
 		}
+		if len(current.DroppedColumns) > 0 {
+			withDropped++
+		}
 	}
 	if got := cloud.alertCount("record_quarantined"); got != int64(rejected) {
 		t.Errorf("hay %d alertas «record_quarantined», se esperaban %d (una por lote con rechazos)", got, rejected)
+	}
+	if withDropped < 4 {
+		t.Errorf("los vectores debían traer al menos 4 casos con columnas excluidas y traen %d", withDropped)
+	}
+	if got := cloud.alertCount("excluded_columns_dropped"); got != int64(withDropped) {
+		t.Errorf("hay %d alertas «excluded_columns_dropped», se esperaban %d (una por lote con columnas excluidas)", got, withDropped)
+	}
+}
+
+// recordCase busca en los vectores el registro de un caso de «record_cases» por su nombre.
+func (cloud *testCloud) recordCase(name string) json.RawMessage {
+	cloud.t.Helper()
+	for _, current := range cloud.vectors.RecordCases {
+		if current.Name == name {
+			return current.Record
+		}
+	}
+	cloud.t.Fatalf("los vectores no traen el caso de registro %q", name)
+	return nil
+}
+
+// TestSameRecordWithAnExcludedColumnIsNotAChange envía el mismo registro dos veces con la
+// misma versión, una con una columna excluida y otra sin ella, con los casos de los
+// vectores. Como el contenido se compara ya sin la columna, la segunda vez no cambia nada y
+// no se crea la alerta «record_changed_same_version», llegue primero una forma o la otra, o
+// las dos en el mismo lote. Un lote repetido responde la misma cuenta que la primera vez.
+func TestSameRecordWithAnExcludedColumnIsNotAChange(t *testing.T) {
+	cloud, _, client := linkedCloud(t, httpapi.Limits{})
+	ctx := testContext(t)
+
+	// send envía un lote «live» con los registros de los casos dados y comprueba la cuenta.
+	bodies := map[int64][]byte{}
+	send := func(sequence int64, applied int64, unchanged int64, dropped int64, cases ...string) {
+		t.Helper()
+		records := make([]json.RawMessage, len(cases))
+		for position, name := range cases {
+			records[position] = cloud.recordCase(name)
+		}
+		body, err := json.Marshal(map[string]any{
+			"schema_version":     "1.0",
+			"batch_id":           fmt.Sprintf("e8c1d000-0000-4000-8000-%012d", sequence),
+			"data_epoch":         testEpoch,
+			"stream":             "live",
+			"sequence":           sequence,
+			"created_at":         "2026-12-01T17:59:00.000000Z",
+			"app_version":        "0.19.0",
+			"pos_schema_version": 32,
+			"history":            nil,
+			"records":            records,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodies[sequence] = body
+		response, err := client.SendBatch(ctx, body, false)
+		if err != nil {
+			t.Fatalf("lote %d (%v): se rechazó: %v", sequence, cases, err)
+		}
+		got := response.Records
+		if got.Applied != applied || got.Unchanged != unchanged || got.Quarantined != 0 || got.ExcludedColumnsDropped != dropped {
+			t.Errorf("lote %d (%v): la nube respondió %+v; se esperaban %d aplicados, %d sin cambio y %d columnas descartadas",
+				sequence, cases, got, applied, unchanged, dropped)
+		}
+	}
+
+	// Un tipo que cambia: primero sin la columna excluida y después con ella.
+	send(1, 1, 0, 0, "valid_roles")
+	send(2, 0, 1, 1, "same_record_with_an_excluded_column")
+	// Un tipo que solo se agrega: primero con la columna excluida y después sin ella.
+	send(3, 1, 0, 1, "excluded_column_request_is_dropped")
+	send(4, 0, 1, 0, "valid_restaurant_item_versions")
+	// Las dos formas en el mismo lote: queda la primera, y la otra es una repetición.
+	send(5, 1, 1, 1, "valid_cash_shift_reports", "excluded_column_snapshot_is_dropped")
+
+	if got := cloud.alertCount("record_changed_same_version"); got != 0 {
+		t.Errorf("una columna excluida no es un cambio del registro, y hay %d alertas «record_changed_same_version»", got)
+	}
+	if got := cloud.alertCount("excluded_columns_dropped"); got != 3 {
+		t.Errorf("hay %d alertas «excluded_columns_dropped», se esperaban 3 (los lotes 2, 3 y 5)", got)
+	}
+	// Lo guardado es el registro sin la columna, y sigue siendo el del primer lote que lo trajo.
+	withColumn := cloud.count(`SELECT count(*) FROM facts.records
+		WHERE jsonb_exists(data, 'created_at') AND type = 'roles'
+		   OR jsonb_exists(data, 'request') OR jsonb_exists(data, 'snapshot')`)
+	if stored := cloud.count("SELECT count(*) FROM facts.records"); stored != 3 || withColumn != 0 {
+		t.Errorf("debían quedar 3 registros sin sus columnas excluidas: hay %d, y %d con alguna", stored, withColumn)
+	}
+
+	// Los lotes 2 y 5, repetidos: la misma respuesta que la primera vez, con su cuenta, sin
+	// otra alerta. El cuerpo de esos lotes no se guardó; la cuenta sale del contenido.
+	for sequence, want := range map[int64][3]int64{2: {0, 1, 1}, 5: {1, 1, 1}} {
+		response, err := client.SendBatch(ctx, bodies[sequence], false)
+		if err != nil || !response.Duplicate {
+			t.Fatalf("el lote %d, repetido, debía reconocerse: %+v (%v)", sequence, response, err)
+		}
+		got := response.Records
+		if got.Applied != want[0] || got.Unchanged != want[1] || got.ExcludedColumnsDropped != want[2] {
+			t.Errorf("el lote %d, repetido, debía responder lo mismo que la primera vez: %+v", sequence, got)
+		}
+	}
+	occurrences := cloud.count("SELECT coalesce(sum(occurrences), 0) FROM ops.alerts WHERE type = 'excluded_columns_dropped'")
+	if occurrences != 3 {
+		t.Errorf("un lote repetido no debe dejar otra alerta: hay %d avisos de columnas excluidas", occurrences)
 	}
 }
 

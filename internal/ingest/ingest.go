@@ -249,6 +249,8 @@ func repeatedBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *ep
 					Applied:     stored.Applied,
 					Unchanged:   stored.Unchanged,
 					Quarantined: stored.Quarantined,
+					// No se guarda con el lote: sale del contenido, que es el mismo.
+					ExcludedColumnsDropped: countExcludedColumns(batch).Total,
 				},
 				Checkpoints: stored.Checkpoints,
 			}, nil, nil
@@ -405,6 +407,9 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 	// sensitive: algún registro del lote trae una columna prohibida (una contraseña, un PIN,
 	// una llave). El cuerpo original de un lote así no se guarda.
 	sensitive := false
+	// dropped: las columnas excluidas por el contrato que trajeron los registros del lote. Se
+	// descartan sin guardarse, y el cuerpo original de un lote así tampoco se guarda.
+	dropped := excludedColumns{}
 	outcomes := []wire.CheckpointResult{}
 	segment := make([]records.Row, 0, len(batch.Records))
 	var timezone *string
@@ -425,9 +430,11 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 		row, bad := records.Check(&batch.Records[index])
 		if bad != nil {
 			sensitive = sensitive || bad.Forbidden
+			dropped.add(bad.Type, bad.Excluded)
 			rejected = append(rejected, *bad)
 			continue
 		}
+		dropped.add(row.Type, row.Excluded)
 		// De un registro borrado no se revisa ni se guarda el contenido; pero si lo trae,
 		// viaja en el cuerpo del lote.
 		if row.Deleted && records.HasForbiddenColumn(batch.Records[index].Data) {
@@ -478,6 +485,12 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 	}
 	if open > 0 {
 		if _, err := records.ResolveQuarantine(ctx, tx, scope, accepted); err != nil {
+			return nil, err
+		}
+	}
+
+	if dropped.Total > 0 {
+		if err := raiseExcludedColumns(ctx, tx, link, current, batch, dropped, now); err != nil {
 			return nil, err
 		}
 	}
@@ -533,9 +546,10 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 		Stream:   batch.Stream,
 		Sequence: batch.Sequence,
 		Records: wire.RecordCounts{
-			Applied:     totals.Applied,
-			Unchanged:   totals.Unchanged,
-			Quarantined: int64(len(rejected)),
+			Applied:                totals.Applied,
+			Unchanged:              totals.Unchanged,
+			Quarantined:            int64(len(rejected)),
+			ExcludedColumnsDropped: dropped.Total,
 		},
 		Checkpoints: outcomes,
 	}
@@ -544,11 +558,12 @@ func applyBatch(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch
 		return nil, fmt.Errorf("no se pudieron escribir los cortes del lote: %w", err)
 	}
 	// El cuerpo original se guarda para diagnosticar, salvo que algún registro traiga una
-	// columna prohibida: entonces queda solo el renglón del lote, como si ya se hubiera
-	// depurado. Así una contraseña o un PIN enviados por error no quedan guardados.
+	// columna prohibida o una que el contrato excluye de su tipo: entonces queda solo el
+	// renglón del lote, como si ya se hubiera depurado. Así una contraseña, un PIN o una
+	// columna que no debía viajar, enviados por error, no quedan guardados.
 	raw := request.Raw
 	var rawPurgedAt *time.Time
-	if sensitive {
+	if sensitive || dropped.Total > 0 {
 		raw = nil
 		rawPurgedAt = &now
 	}
@@ -634,6 +649,72 @@ func raiseControlMismatch(ctx context.Context, tx pgx.Tx, link *state.Link, curr
 			"stream":        batch.Stream,
 			"sequence":      batch.Sequence,
 			"tables":        outcome.Tables,
+		},
+	}, now)
+}
+
+// excludedColumns lleva la cuenta de las columnas excluidas por el contrato que trajeron los
+// registros de un lote (contrato, sección 8.6).
+type excludedColumns struct {
+	// Total son las columnas descartadas: un registro con dos columnas excluidas suma dos.
+	Total int64
+	// Records son los registros que traían alguna.
+	Records int64
+	// ByType dice, por tipo y por columna, cuántos registros la traían.
+	ByType map[string]map[string]int64
+}
+
+// add anota las columnas excluidas que traía un registro. Sin columnas no hace nada.
+func (dropped *excludedColumns) add(recordType string, columns []string) {
+	if len(columns) == 0 {
+		return
+	}
+	dropped.Total += int64(len(columns))
+	dropped.Records++
+	if dropped.ByType == nil {
+		dropped.ByType = map[string]map[string]int64{}
+	}
+	byColumn := dropped.ByType[recordType]
+	if byColumn == nil {
+		byColumn = map[string]int64{}
+		dropped.ByType[recordType] = byColumn
+	}
+	for _, column := range columns {
+		byColumn[column]++
+	}
+}
+
+// countExcludedColumns cuenta las columnas excluidas de todos los registros de un lote, sin
+// aplicar nada. Da la misma cuenta que applyBatch: las dos salen de records.ExcludedColumns.
+// Sirve para responder a un lote repetido lo mismo que la primera vez.
+func countExcludedColumns(batch *cloudcontract.Batch) excludedColumns {
+	dropped := excludedColumns{}
+	for index := range batch.Records {
+		record := &batch.Records[index]
+		dropped.add(record.Type, records.ExcludedColumns(record))
+	}
+	return dropped
+}
+
+// raiseExcludedColumns deja una sola alerta por lote con columnas excluidas: cuántas se
+// descartaron, en cuántos registros, y de qué tipos y columnas. No incluye el contenido de
+// ninguna. Con AD-EL POS no debería aparecer nunca: su envío arma cada registro solo con las
+// columnas del contrato.
+func raiseExcludedColumns(ctx context.Context, tx pgx.Tx, link *state.Link, current *epoch, batch *cloudcontract.Batch,
+	dropped excludedColumns, now time.Time) error {
+	return alerts.Raise(ctx, tx, alerts.Alert{
+		AccountID: link.AccountID,
+		BranchID:  link.BranchID,
+		LinkID:    link.ID,
+		Type:      alerts.TypeExcludedColumnsDropped,
+		DedupeKey: fmt.Sprintf("%s:%s:%s", alerts.TypeExcludedColumnsDropped, current.ID, batch.BatchID),
+		Detail: map[string]any{
+			"batch_id": batch.BatchID,
+			"stream":   batch.Stream,
+			"sequence": batch.Sequence,
+			"count":    dropped.Total,
+			"records":  dropped.Records,
+			"columns":  dropped.ByType,
 		},
 	}, now)
 }

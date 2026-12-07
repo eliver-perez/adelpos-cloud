@@ -3,7 +3,7 @@
 Este documento explica qué puede salir mal, qué hace el servicio para evitarlo y qué riesgos se aceptan a
 sabiendas en esta etapa. Cada medida lleva su motivo.
 
-**Alcance.** Son las etapas 1 y 2 (contrato `1.0.0-rc.2`): la nube **solo recibe** datos de los puntos de venta.
+**Alcance.** Son las etapas 1 y 2 (contrato `1.0.0`): la nube **solo recibe** datos de los puntos de venta.
 Todavía no hay portal ni usuarios que consulten reportes. `cloud.sicrat.com` es el entorno `test`.
 
 **Dónde está el detalle.** Las reglas exactas están en el contrato
@@ -362,20 +362,26 @@ instalación las comprueba paso a paso en el VPS.
   del punto de venta: sesiones, permisos, la licencia y sus desbloqueos ya usados, el contenido de `identity/`
   (sección 9.8).
 - **Dos tablas viajan solo en parte** (sección 9.5, desde la candidata 2): de `restaurant_item_versions` no viaja
-  `request`, que trae las indicaciones libres de cada partida; y de `cash_shift_reports` no viaja `snapshot`, el
-  documento completo del corte de caja.
+  `request`, la petición con que se capturó cada partida; y de `cash_shift_reports` no viaja `snapshot`, el
+  documento completo del corte de caja. Las indicaciones de preparación de cada partida **sí viajan**, dentro de
+  `quote_line` (5.1).
 - **La identidad reservada de soporte no viaja** (sección 9.4): ni el usuario marcado con `users.support` ni el
   rol marcado con `roles.reserved`.
 - Si aun así llega una columna prohibida, por un error del punto de venta, **la nube no la guarda en ningún
   lado:** el registro va a cuarentena sin su contenido (D-028, D-065), y el cuerpo original de ese lote tampoco
   se guarda (D-086). Lo comprueba `TestForbiddenColumnIsNotKeptAnywhere`, que busca el valor en todas las tablas.
+- Si llega una columna que el contrato **excluye** de su tipo (`request`, `snapshot` y las demás de la lista
+  `excluded` de `schemas/record-types.json`), **la nube la descarta sin guardarla** (sección 8.6 del contrato,
+  desde la `1.0.0`; D-108). El registro se aplica sin esa columna; si va a cuarentena por otro motivo, va sin su
+  contenido (D-111); el cuerpo original de ese lote tampoco se guarda (D-112); y queda la alerta
+  `excluded_columns_dropped`, con los tipos y las columnas, nunca sus valores (D-114). Lo comprueba
+  `TestExcludedColumnIsNotKeptAnywhere`, que busca el valor en todas las tablas, incluido el cuerpo de los lotes.
 
-**Límite.** La nube solo rechaza las columnas prohibidas de la sección 9.2, que reconoce por su nombre. Lo demás
-que el contrato dice que no viaja (`request`, `snapshot`, la identidad de soporte) **lo cumple el punto de
-venta**: la nube acepta y guarda cualquier otra columna que no conozca, para que AD-EL POS pueda agregar columnas
-sin romper la sincronización (sección 8.6), y no recibe las columnas `support` ni `reserved` con las que podría
-reconocer esa identidad. Si por un error llegara `request` o `snapshot`, quedaría guardada. Lo evita el
-serializador de AD-EL POS, que solo lee las columnas de `schemas/record-types.json` (guía de integración, 4.3).
+**Límite.** La nube reconoce por su nombre las columnas prohibidas (sección 9.2) y las excluidas de cada tipo. Una
+columna que el contrato **no conoce** se sigue aceptando y guardando, para que AD-EL POS pueda agregar columnas
+sin romper la sincronización (sección 8.6). Y que la identidad reservada de soporte no viaje **lo cumple el punto
+de venta**: la nube no guarda las columnas `support` ni `reserved`, con las que podría reconocerla. El
+serializador de AD-EL POS solo lee las columnas de `schemas/record-types.json` (guía de integración, 4.3).
 
 ### 3.5 Respaldos
 
@@ -469,7 +475,7 @@ desafíos y de las claves, que usan la hora de la nube.
 | El VPS es compartido: quien tenga `root` ahí lo tiene todo | — |
 | Los datos se guardan sin cifrar dentro de la base. El cifrado del disco depende del proveedor del VPS | — |
 | No hay un comando para borrar los datos de una cuenta | 5.4 |
-| La nube no rechaza una columna que el contrato excluye, salvo las prohibidas por su nombre | 3.4 |
+| La nube guarda una columna que el contrato no conoce, y no reconoce la identidad reservada de soporte | 3.4 |
 | La nube no guarda ni comprueba que el dueño aceptó el aviso antes de conectar | 5.4 |
 
 ---
@@ -486,7 +492,7 @@ en su punto de venta. La nube guarda:
 | De quién | Qué | En qué registros |
 | --- | --- | --- |
 | **Clientes del restaurante** | Nombre, teléfono y notas de la cuenta | `restaurant_accounts` (`customer_name`, `phone`, `name`, `notes`) y `open_accounts` (la foto de las cuentas abiertas) |
-| **Clientes y empleados** | Lo que el personal escriba en textos libres: motivos, referencias y comentarios | Entre otros: `payments.reference`, `payment_refunds.reason`, `account_adjustments.reason`, `cash_operations.notes`, `cash_closure_comments.comment`, `unit_cancellation.reason` |
+| **Clientes y empleados** | Lo que el personal escriba en textos libres: motivos, referencias, comentarios e indicaciones de preparación de los productos | Entre otros: `payments.reference`, `payment_refunds.reason`, `account_adjustments.reason`, `cash_operations.notes`, `cash_closure_comments.comment`, `unit_cancellation.reason`, y `restaurant_item_versions.quote_line` (`notes` y `quick_notes`, en la partida y en cada componente) |
 | **Empleados** | Nombre de usuario y nombre para mostrar | `users` (`username`, `display_name`, `short_name`). **Nunca** su contraseña ni su PIN |
 | **Empleados (historial anterior)** | Nombre del cajero | `legacy_sales` y `legacy_cash_shifts` (`cashier_name`) |
 | **Empleados** | Quién hizo cada operación | Los identificadores de usuario en ventas, cancelaciones, ajustes y cortes (quién autorizó, quién canceló, quién cerró, quién hizo cada corte de caja parcial) |
@@ -494,9 +500,11 @@ en su punto de venta. La nube guarda:
 | **El dueño** | El correo de contacto de la cuenta | Lo captura el personal de AD-EL POS al crear la cuenta |
 | **La instalación** | Su dirección IP y su `server_id` | El registro del servicio (el diario de systemd) |
 
-Los dos tipos que agregó la candidata 2 no traen datos personales nuevos: `restaurant_item_versions` viaja sin
-las indicaciones libres de la partida y `cash_shift_reports`, sin el documento del corte (3.4). La nube no revisa
-el contenido de `quote_line` (la cotización de cada partida: producto, variante, categoría y complementos).
+De los dos tipos que agregó la candidata 2, uno sí trae un texto libre: `restaurant_item_versions` lleva, dentro
+de `quote_line`, las indicaciones de preparación que el personal escribe en cada partida. El propietario decidió
+que se envíen, con el mismo criterio que las notas de las cuentas (D-107). `cash_shift_reports` viaja sin el
+documento del corte (3.4). La nube no revisa el contenido de `quote_line` (la cotización de cada partida:
+producto, variante, categoría y complementos, con esas indicaciones).
 
 ### 5.2 Dónde quedan y cuánto tiempo
 

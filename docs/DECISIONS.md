@@ -8,7 +8,9 @@ dicen.
 | D-001 a D-020 | El propietario, antes de la etapa 1 (sección 2 del prompt de esa etapa) | 3 de diciembre de 2026 |
 | D-021 a D-086 | Claude Code, durante la etapa 1, al encontrar algo que el prompt no definía o que era contradictorio; en esos casos se escogió la opción más segura | 3 de diciembre de 2026 |
 | D-087 a D-093 | El propietario, antes de la etapa 2 (sección 2 del prompt de esa etapa), con las respuestas de AD-EL POS al contrato `1.0.0-rc.1` | 4 de diciembre de 2026 |
-| D-094 en adelante | Claude Code, durante la etapa 2, con el mismo criterio | 4 de diciembre de 2026 |
+| D-094 a D-105 | Claude Code, durante la etapa 2, con el mismo criterio | 4 de diciembre de 2026 |
+| D-106 a D-110 | El propietario, al cerrar la etapa 2 (sección 2 del prompt del cierre), con la respuesta de AD-EL POS a la candidata 2 | 7 de diciembre de 2026 |
+| D-111 en adelante | Claude Code, durante el cierre de la etapa 2, con el mismo criterio | 7 de diciembre de 2026 |
 
 ---
 
@@ -436,6 +438,8 @@ Cada alerta lleva una llave (`dedupe_key`): si ya hay una con la misma llave en 
 **Motivo:** un punto de venta que reintenta cada minuto no debe llenar la tabla con miles de alertas iguales, pero
 un problema que sigue al día siguiente sí debe volver a verse.
 
+> Desde la `1.0.0` hay otra alerta con una llave por lote, `excluded_columns_dropped`: ver D-114.
+
 ### D-062 — Cortes de control: qué se compara y cuándo
 
 - Una tabla del historial anterior (`legacy_…`) se compara siempre, en cualquiera de los dos flujos, contra todos
@@ -475,6 +479,9 @@ rechazo. Cuando después llega una versión válida del mismo registro, la cuare
 `data.quarantined_records` cuenta solo las abiertas. **Motivo:** el contenido sirve para diagnosticar, pero una
 contraseña o un PIN no deben quedar guardados en ningún lado; y el número que ve el punto de venta debe bajar
 cuando el problema se corrige, sin que alguien lo cierre a mano.
+
+> Desde la `1.0.0`, el contenido original tampoco se guarda si trae una columna que el contrato excluye de su
+> tipo: ver D-111.
 
 ### D-066 — Tras restaurar, tampoco se marcan los registros borrados
 
@@ -648,6 +655,9 @@ guardarse», y el contrato (sección 9.2) promete que la nube no guarda ese cont
 `docs/SECURITY.md`: la cuarentena no lo guardaba, pero el cuerpo original del lote sí, por 30 días, y de ahí pasaba
 a los respaldos. El cuerpo solo sirve para diagnosticar; la cuarentena ya dice qué registro y qué columna.
 
+> Desde la `1.0.0`, el cuerpo original tampoco se guarda si algún registro trae una columna que el contrato
+> excluye de su tipo: ver D-112.
+
 ---
 
 ## Etapa 2: decisiones del propietario
@@ -705,6 +715,9 @@ El servicio (`adelcloud version`), el contrato y `openapi.yaml` dicen `1.0.0-rc.
 un commit mínimo aparte, sin ningún otro cambio, y ese commit lleva la etiqueta `v1.0.0`. Si AD-EL POS pide
 correcciones, se hace una `rc.3` con el mismo procedimiento. **Motivo:** AD-EL POS copiará `contracts/v1/` sin
 cambios para su implementación; lo que confirme debe ser exactamente lo que quede publicado.
+
+> D-109 cambia el final: AD-EL POS pidió dos correcciones de texto, y el propietario decidió publicarlas en la
+> `1.0.0` junto con la precisión de las columnas excluidas, sin candidata 3.
 
 ---
 
@@ -988,3 +1001,149 @@ Dos límites:
 **Motivo:** la referencia se entrega como «un cliente que ya hace todo el recorrido» y el simulador como «lo que
 hará AD-EL POS». Una regla del contrato que ninguno de los dos cumple queda sin probar de punta a punta, y
 AD-EL POS la tendría que programar sin ejemplo. No cambia el contrato, los esquemas ni los vectores.
+
+---
+
+## Cierre de la etapa 2: decisiones del propietario
+
+Las tomó el propietario el 7 de diciembre de 2026, después de que AD-EL POS revisó la candidata 2 (`1.0.0-rc.2`)
+contra su código (`docs/referencia/RESPUESTA_CONTRATO_NUBE_RC2.md`, «la respuesta» en lo que sigue). AD-EL POS
+confirmó todo lo demás de la candidata 2.
+
+### D-106 — Corrección 1: `quantity_before` se cuenta por versión, no por partida
+
+Se acepta tal como la propone AD-EL POS (la respuesta, «Corrección 1»). En `unit_cancellation` (contrato §10.1),
+`quantity_before` son las unidades activas **de esa versión** (`version_id`) que tenía la cuenta antes del cambio,
+y una cancelación se reporta con un renglón por cada `event_id` y `version_id`. Solo cambia el texto del contrato y
+de la guía (12.1). **Motivo:** AD-EL POS cuenta por versión en las cuentas, en las operaciones y en su reporte
+«Modificaciones de cantidades». Una cuenta puede tener la misma partida en dos versiones activas (se divide la
+cuenta, se edita la partida en una mitad y se vuelven a juntar); si la nube leyera `quantity_before` por partida y
+agrupara por `event_id` e `item_id`, la cantidad nueva saldría mal, incluso negativa. Con la misma regla, los dos
+reportes cuadran.
+
+### D-107 — Corrección 2: las indicaciones de preparación sí viajan, dentro de `quote_line`
+
+Se acepta la **primera opción** de AD-EL POS (la respuesta, «Corrección 2»). Las indicaciones de preparación que
+escribe el personal (`notes` y `quick_notes`, en la partida y en cada componente) **sí viajan** dentro de
+`quote_line`; no se le pide a AD-EL POS que las quite. Solo se corrige el texto del contrato (§9.5 y §9.8) y de la
+guía (1.4, 4.3 y 14), que daban a entender que no viajaban. `request` sigue sin viajar. **Motivo:** es el mismo
+criterio que las notas de las cuentas (C13, D-088): el dueño ya ve esos textos en su punto de venta. Y el contrato
+debe decir con exactitud qué datos viajan, sobre todo los textos libres que puede escribir el personal.
+
+### D-108 — La nube descarta sin guardar las columnas que el contrato excluye de cada tipo
+
+Si un registro trae una columna que el contrato excluye de su tipo (por ejemplo, `request` en
+`restaurant_item_versions` o `snapshot` en `cash_shift_reports`), la nube **la descarta sin guardarla** y deja una
+alerta, en lugar de guardarla. Con los cinco detalles de la respuesta (§5):
+
+1. la lista es `excluded` de `schemas/record-types.json`; una columna que no está en `columns` ni en `excluded`
+   sigue siendo desconocida y se guarda (contrato §8.6);
+2. una columna prohibida sigue mandando el registro a cuarentena (§9.2), aunque también esté en `excluded`: la
+   regla de las prohibidas va primero;
+3. solo cuentan las claves de primer nivel de `data`, nunca las de dentro de un valor `jsonb`;
+4. el registro se aplica sin esas columnas, y la comparación de contenido se hace ya sin ellas;
+5. una alerta por lote, no una por registro.
+
+**Motivo:** el contrato dice que esas columnas no viajan, pero hasta la candidata 2 eso lo cumplía solo el punto de
+venta: si llegaban por un error, la nube las guardaba como cualquier columna que no conoce (`docs/SECURITY.md`
+§3.4, «Límite»; era la pregunta abierta al cerrar la candidata 2). No cambia nada de lo que envía AD-EL POS, que lo
+confirmó: su serializador arma cada registro solo con la lista `columns`, así que con AD-EL POS esa alerta nunca
+debería aparecer.
+
+### D-109 — No hay candidata 3: la `1.0.0` sale en esta misma pasada (cambia a D-093)
+
+Las dos correcciones (D-106 y D-107) y la precisión de las columnas excluidas (D-108) entran juntas, y lo que se
+publica es la **`1.0.0`**, con la etiqueta `v1.0.0`. Cambia el final de D-093, que pedía una `rc.3` si AD-EL POS
+pedía correcciones, y un commit que solo cambiara el número si no. **Motivo:** lo propuso AD-EL POS en su
+respuesta. Las dos correcciones son solo de texto (no cambian ningún esquema, `record-types.json`, la referencia en
+Go ni un vector), y la precisión de las columnas excluidas, que AD-EL POS ya confirmó, de todos modos cambiaba el
+texto de la sección 8.6 para la `1.0.0`.
+
+### D-110 — La regla del `ctid` y las seis sugerencias de la guía quedan como las propone AD-EL POS
+
+La guía de integración toma la regla exacta de la respuesta (§4, sugerencia 1): en la carga inicial, los tipos que
+cambian se leen siempre por su llave primaria, y solo los que nada más se agregan pueden leerse por rangos de
+`ctid`. Cada una de las seis sugerencias queda marcada con lo que AD-EL POS decidió: adoptarla o adaptarla, y cómo.
+**Motivo:** AD-EL POS lo probó: leer por `ctid` una tabla que cambia, con el filtro del disparador, perdió 517 y
+539 renglones de 48,000 en dos corridas; por llave primaria, ninguno. Las sugerencias son sobre cómo se programa
+AD-EL POS, no sobre el contrato, así que la decisión es suya.
+
+---
+
+## Decisiones tomadas durante el cierre de la etapa 2
+
+Las tomó Claude Code el 7 de diciembre de 2026, al aplicar la precisión de las columnas excluidas (D-108), donde el
+prompt del cierre dejaba un detalle sin definir. En cada caso se escogió la opción que guarda menos.
+
+### D-111 — Columnas excluidas: dónde se descartan y qué se cuenta
+
+- **Las descarta la referencia del contrato** (`CheckRecord`, en `contracts/v1/reference`), después de revisar las
+  columnas prohibidas y antes de validar el contenido. Devuelve cuáles eran en `Checked.Dropped`. Así el contenido
+  canónico y su huella nunca las incluyen, y AD-EL POS puede ejecutar la misma regla con los vectores.
+- **Cuenta el nombre exacto** de una clave de primer nivel de `data`, **con cualquier valor**, también `null`. Las
+  columnas excluidas no se validan. Un tipo desconocido no tiene columnas excluidas.
+- **Con una columna prohibida, gana la prohibida:** el registro va a cuarentena con `forbidden_column`, y en él no
+  se cuenta ninguna columna excluida (D-028).
+- **Un registro que va a cuarentena por otro motivo** y que traía una columna excluida **no conserva su contenido
+  original**, igual que con una prohibida (amplía D-065). Sus columnas excluidas sí se cuentan.
+- **Un registro borrado que trae `data`** también cuenta, aunque la nube no use ese contenido.
+
+**Motivo:** el propietario decidió que esas columnas no se guarden (D-108), y la respuesta de AD-EL POS pide que la
+comparación de contenido se haga ya sin ellas: lo más simple es quitarlas en el único lugar por donde pasa todo
+registro. En la cuarentena, el contenido original se guarda como llegó, sin separar columnas: guardarlo habría
+dejado ahí la columna excluida. El nombre es exacto porque la lista `excluded` trae los nombres de las columnas de
+AD-EL POS tal como son, igual que `columns`; la regla sin distinguir mayúsculas es solo de las prohibidas (D-028).
+
+**Consecuencia para las versiones 1.x:** si una versión posterior del contrato decide que una columna hoy excluida
+empiece a viajar, la nube tiene que actualizarse **antes** que el punto de venta. Mientras no lo haga, la
+descartaría con su alerta, en lugar de guardarla como hace con una columna que no conoce. Una columna del todo
+nueva no tiene ese cuidado: no está en `excluded`, y se guarda.
+
+### D-112 — El cuerpo original de un lote tampoco se guarda si trae una columna excluida (amplía D-086)
+
+Si algún registro de un lote trae una columna que el contrato excluye de su tipo, el cuerpo original de ese lote no
+se guarda: queda solo su renglón, como si ya se hubiera depurado, con el mismo trato que D-086 da a las columnas
+prohibidas. Aplica también cuando ese registro fue a cuarentena por otro motivo y cuando es un borrado que trae
+contenido. Repetir el lote sigue siendo una repetición. **Motivo:** lo pide el prompt del cierre (§4.2). Si no, la
+columna descartada quedaría guardada 30 días en el cuerpo del lote y de ahí pasaría a los respaldos. Lo comprueba
+`TestExcludedColumnIsNotKeptAnywhere`, que busca el valor en todas las tablas.
+
+### D-113 — La respuesta del lote cuenta las columnas descartadas, sin migración nueva
+
+- La respuesta `200` de un lote trae **`records.excluded_columns_dropped`**: cuántas columnas excluidas traían sus
+  registros (cada columna de cada registro). Viene siempre; con un punto de venta que cumple el contrato es `0`.
+  El esquema de la respuesta la declara como obligatoria, igual que los otros tres conteos.
+- **No rompe la compatibilidad:** es un campo nuevo en una respuesta, que el contrato permite agregar (sección
+  17.1), y los esquemas de respuesta son abiertos (D-051). Quien se quedó con la candidata 2 lo ignora.
+- **No se guarda en la base, y por eso no hay migración nueva.** En un lote repetido se vuelve a calcular de su
+  contenido, que es idéntico al de la primera vez (`records.ExcludedColumns`).
+
+**Motivo:** el punto de venta se entera en la misma respuesta de que mandó algo que no debía, sin esperar a que
+alguien consulte las alertas. Guardar el conteo habría pedido una columna nueva en `ingest.batches` y una migración
+para un número que se puede calcular; sin migración, actualizar el VPS es solo cambiar el programa.
+
+**Límite aceptado:** el conteo de una repetición sale de la lista `excluded` del programa que la atiende. Si un lote
+con columnas excluidas se envió a la candidata 2 (que las guardaba) y se repite ya con la `1.0.0`, la repetición
+responde el conteo aunque la primera vez no se descartaron. Solo puede pasar con un punto de venta que no cumple el
+contrato. En el VPS de prueba no pasó: ahí solo ha enviado el simulador, que nunca manda una columna excluida (lo
+vigilan sus pruebas desde este cierre).
+
+### D-114 — La alerta `excluded_columns_dropped`: su llave y su detalle
+
+Una alerta por lote, con la llave `excluded_columns_dropped:<época>:<batch_id>` (la misma forma que
+`record_quarantined`; se suma a la lista de D-061). Su detalle trae `batch_id`, `stream`, `sequence`, `count`
+(columnas descartadas), `records` (registros que traían alguna) y `columns` (por tipo y por columna, cuántas veces).
+**Nunca trae un valor.** Un lote repetido no la vuelve a contar, porque no se aplica otra vez. **Motivo:** con el
+tipo y la columna basta para corregir el programa del punto de venta; el valor es justo lo que no debe quedar
+guardado.
+
+### D-115 — Vectores: la clave `dropped_columns` y los casos nuevos al final de `record_cases`
+
+Un caso de `record_cases` trae la clave nueva **`dropped_columns`** solo cuando la nube descarta alguna columna: la
+lista de sus nombres, en orden alfabético. Los seis casos del prompt (§4.3) van **al final** de la sección, que pasa
+de 94 a 100 casos. Los esquemas por tipo (`schemas/records/*.schema.json`) y `record-types.json` no cambian: un
+esquema JSON acepta una columna excluida igual que una desconocida, y por eso esos casos válidos dicen
+`schema_valid: true`. **Motivo:** los 94 casos de la candidata 2 quedan idénticos y en su lugar, así que quien ya
+los ejecutaba no tiene que tocar nada; y la clave nueva dice el resultado esperado sin cambiar el significado de
+las que ya había. Qué descarta la nube lo dice la referencia en Go, no el esquema JSON, igual que pasa con las
+columnas prohibidas.

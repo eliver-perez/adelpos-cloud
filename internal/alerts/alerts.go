@@ -46,6 +46,9 @@ const (
 	TypeRecordChangedSameVersion = "record_changed_same_version"
 	// TypeRecordQuarantined: uno o más registros de un lote no cumplieron su esquema.
 	TypeRecordQuarantined = "record_quarantined"
+	// TypeExcludedColumnsDropped: uno o más registros de un lote trajeron columnas que el
+	// contrato excluye de su tipo. La nube las descartó sin guardarlas.
+	TypeExcludedColumnsDropped = "excluded_columns_dropped"
 )
 
 // Motivos por los que un lote del historial anterior queda reemplazado (contrato, sección
@@ -73,6 +76,7 @@ var descriptions = map[string]string{
 	TypeControlMismatch:            "Un corte de control no cuadra",
 	TypeRecordChangedSameVersion:   "Llegó un registro con la misma versión y otro contenido",
 	TypeRecordQuarantined:          "Hay registros en cuarentena",
+	TypeExcludedColumnsDropped:     "Llegaron columnas que el contrato excluye: se descartaron sin guardarse",
 }
 
 // Describe devuelve el texto en español de un tipo de alerta. Un tipo desconocido se

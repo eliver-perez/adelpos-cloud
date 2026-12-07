@@ -167,9 +167,11 @@ var typeSpecs = []typeSpec{
 		"Cierres de turno, con lo contado y su diferencia."),
 	table(groupOperation, "cash_closure_comments", false, byID, []string{"0008"}, ruleAll, nil,
 		"Comentarios de los cierres de turno."),
-	// Las versiones de cada partida vendida. No viaja «request», que trae las indicaciones
-	// libres de la partida. La columna «version» es un dato de la tabla (la versión de la
-	// partida): no es la «version» de la envoltura del registro, que aquí siempre es 1.
+	// Las versiones de cada partida vendida. No viaja «request», la petición con que se
+	// capturó la partida: lo que necesitan los reportes ya está en «quote_line», que trae
+	// también las indicaciones de preparación. La columna «version» es un dato de la tabla
+	// (la versión de la partida): no es la «version» de la envoltura del registro, que aquí
+	// siempre es 1.
 	table(groupOperation, "restaurant_item_versions", false, byID, []string{"0004", "0006"},
 		ruleOnly, []string{"id", "item_id", "version", "quote_line", "created_at"},
 		"Cada versión de una partida, con su cotización (quote_line): el nombre, la variante, la categoría y los complementos elegidos. Para el reporte «Complementos seleccionados»."),
@@ -251,7 +253,7 @@ var typeSpecs = []typeSpec{
 			{Name: "released_to_kitchen", Type: "boolean"},
 			// Los campos que siguen se agregaron en la candidata 2 y son todos opcionales:
 			// el evento que agrupa la cancelación, la partida y su versión, la cantidad que
-			// tenía la partida antes del cambio, y la mesa y la unión de ese momento.
+			// tenía esa versión antes del cambio, y la mesa y la unión de ese momento.
 			{Name: "event_id", Type: "uuid", Nullable: true},
 			{Name: "item_id", Type: "uuid", Nullable: true},
 			{Name: "version_id", Type: "uuid", Nullable: true},

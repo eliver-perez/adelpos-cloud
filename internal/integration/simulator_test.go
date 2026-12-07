@@ -164,14 +164,15 @@ func (cloud *testCloud) legacyLots(branchID string) []string {
 	return lots
 }
 
-// expectNoTrouble comprueba que en todo el recorrido ningún registro fue a cuarentena y ningún
-// corte de control dejó de cuadrar.
+// expectNoTrouble comprueba que en todo el recorrido ningún registro fue a cuarentena, ningún
+// corte de control dejó de cuadrar y la nube no tuvo que descartar ninguna columna excluida.
 func (pos *simulator) expectNoTrouble() {
 	pos.t.Helper()
 	if quarantined := pos.cloud.count("SELECT count(*) FROM facts.quarantine"); quarantined != 0 {
 		pos.t.Errorf("el simulador solo envía registros válidos y hay %d en cuarentena", quarantined)
 	}
-	for _, alertType := range []string{alerts.TypeControlMismatch, alerts.TypeRecordQuarantined, alerts.TypeRecordChangedSameVersion, alerts.TypeBatchIDConflict} {
+	for _, alertType := range []string{alerts.TypeControlMismatch, alerts.TypeRecordQuarantined, alerts.TypeRecordChangedSameVersion,
+		alerts.TypeBatchIDConflict, alerts.TypeExcludedColumnsDropped} {
 		if found := pos.cloud.alertCount(alertType); found != 0 {
 			pos.t.Errorf("no debía haber alertas «%s» y hay %d", alertType, found)
 		}

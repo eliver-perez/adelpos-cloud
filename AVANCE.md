@@ -206,6 +206,9 @@ en `docs/INTEGRACION_ADEL_POS.md`, sección 16.1.
 **Estado: terminada** el 4 de diciembre de 2026. Versión `1.0.0-rc.2`. Lo que falta ya no es de programación: es
 lo que le toca al propietario y la confirmación de AD-EL POS («Lo que le toca al propietario», más abajo).
 
+> **El 7 de diciembre de 2026 AD-EL POS confirmó la candidata 2, y la etapa se cerró con la versión `1.0.0`:** ver
+> «Cierre de la etapa 2 — El contrato `1.0.0`», más abajo.
+
 **Prompt:** `docs/ETAPAS/ETAPA_2_CONTRATO_V1_0_0_Y_CORRECCIONES.md`.
 
 **De dónde sale.** AD-EL POS revisó la candidata 1 contra su código y propuso 16 cambios
@@ -371,6 +374,7 @@ Están en `docs/DECISIONS.md`, de la D-094 a la D-105, cada una con su motivo:
   guardaría: acepta cualquier columna que no conozca, para no romper la sincronización cuando AD-EL POS agregue
   columnas (`docs/SECURITY.md`, sección 3.4). **Queda como pregunta para el propietario:** ¿debe la nube mandar a
   cuarentena esas dos columnas, como hace con una contraseña? Sería un cambio al contrato, y por eso no se hizo.
+  *Resuelto en el cierre (D-108): desde la `1.0.0` la nube descarta sin guardar toda columna excluida.*
 - **Hay un enlace roto que no se puede corregir aquí:** la guía de la copia del contrato de licencias
   (`third_party/adelpos-license-contract-v1.1.1/docs/INTEGRACION_CLOUD.md`) apunta a un archivo del proyecto de
   licencias que no se copió. La copia va sin cambios y una prueba vigila su SHA-256.
@@ -448,11 +452,273 @@ número de versión cambiado. Si hay correcciones, saldrá una candidata 3.
 
 ---
 
+## Cierre de la etapa 2 — El contrato `1.0.0`
+
+**Estado: terminada** el 7 de diciembre de 2026. Versión **`1.0.0`**, etiqueta propuesta `v1.0.0`. Lo que falta
+es lo que le toca al propietario («Lo que le toca al propietario», más abajo).
+
+**Prompt:** `docs/ETAPAS/ETAPA_2_CIERRE_CONTRATO_V1_0_0.md`.
+
+**De dónde sale.** AD-EL POS revisó la candidata 2 contra su código
+(`docs/referencia/RESPUESTA_CONTRATO_NUBE_RC2.md`) y la confirmó, con dos correcciones de texto. El propietario
+las aceptó, decidió que la nube descarte las columnas que el contrato excluye, y que no haya candidata 3 (D-106 a
+D-110).
+
+### Qué cambia, en corto
+
+- **Nada cambia en lo que envía AD-EL POS.** Ni rutas, ni firmas, ni tipos de registro, ni columnas.
+- **Dos textos del contrato quedaron exactos:** `quantity_before` cuenta las unidades de **una versión** de la
+  partida, no de toda la partida; y `quote_line` **sí trae** las indicaciones de preparación que escribe el
+  personal.
+- **La nube ya no guarda lo que el contrato dice que no viaja.** Si por un error llega una columna excluida (por
+  ejemplo, `request` o `snapshot`), la nube la descarta: no queda en el registro, ni en la cuarentena, ni en el
+  cuerpo del lote, ni en los respaldos. Deja una alerta por lote y lo dice en la respuesta. Era la pregunta que
+  quedó abierta al cerrar la candidata 2.
+- **La guía de integración trae la regla exacta de la carga inicial:** las tablas que cambian se leen por su
+  llave primaria. AD-EL POS probó que leerlas por `ctid` perdía renglones (517 y 539 de 48,000).
+- **El VPS se actualiza cambiando solo el programa:** no hay migración nueva ni cambia nada de `deploy/`.
+
+El detalle, pieza por pieza, está en `contracts/v1/CAMBIOS.md`, sección 7.
+
+### Qué se hizo
+
+| Parte | Dónde |
+| --- | --- |
+| Las 5 decisiones del propietario y las 5 que se tomaron al programar | `docs/DECISIONS.md`, de D-106 a D-115 |
+| Corrección 1, `quantity_before` por versión | Contrato §10.1; guía 12.1 |
+| Corrección 2, `quote_line` trae las indicaciones de preparación | Contrato §9.5 y §9.8; guía 1.4, 4.3 y 14; `docs/SECURITY.md` §3.4 y §5.1 |
+| La regla de las columnas excluidas, en el contrato | Contrato §8.6, §8.7, §9.1 y anexo A; `schemas/responses.schema.json`; `openapi.yaml` |
+| La regla, en el código de referencia del contrato | `contracts/v1/reference/records.go` (`CheckRecord`, `Checked.Dropped`) y `client.go` |
+| La regla, en el servicio: descartar, contar, la alerta `excluded_columns_dropped` y no guardar el cuerpo del lote | `internal/records/`, `internal/ingest/ingest.go`, `internal/alerts/`, `internal/wire/` |
+| Seis casos nuevos en los vectores (`record_cases`: de 94 a 100), recorridos por HTTP | `contracts/v1/fixtures/vectors.json`, `contracts/v1/generate-fixtures/cases.go`, `internal/integration/records_test.go` |
+| La prueba que busca el valor de una columna excluida en todas las tablas | `TestExcludedColumnIsNotKeptAnywhere`, en `internal/integration/limits_test.go` |
+| El simulador nunca manda una columna excluida: lo vigilan sus pruebas y la de punta a punta | `tools/pos-simulator/sim/sim_test.go`, `internal/integration/simulator_test.go`, `scripts/e2e-local.sh` |
+| La guía de integración: la regla del `ctid`, la decisión de AD-EL POS en cada sugerencia, y la sección 16 | `docs/INTEGRACION_ADEL_POS.md` |
+| La guía de instalación: el inciso d del paso 12 y el paso 15 nuevo | `docs/DEPLOY_TEST_UBUNTU_24_04.md` |
+| La versión `1.0.0` en todas las piezas, y el documento de cambios | `contracts/v1/` (contrato, `README.md`, `openapi.yaml`, `record-types.json`, `reference/doc.go`, vectores), `internal/cli/cli.go`, `contracts/v1/CAMBIOS.md` §7 |
+| Arquitectura, seguridad y `README.md`, al día | `docs/ARQUITECTURA.md`, `docs/SECURITY.md`, `README.md` |
+
+### Revisión de cierre
+
+La lista de la sección 8 del prompt, corrida completa el 7 de diciembre de 2026:
+
+| Qué | Resultado |
+| --- | --- |
+| `gofmt -l .` y `go vet ./...` (los tres módulos) | Sin nada que reportar |
+| `ADELCLOUD_REQUIRE_DB=1 go test ./...`, contra el clúster local | Pasan los 21 paquetes con pruebas |
+| Lo mismo con `-race` en `internal/integration` | Pasa |
+| `cd contracts/v1/reference && go test ./...` | Pasa |
+| Regenerar `vectors.json` | Idéntico tres veces seguidas, e idéntico al guardado |
+| `scripts/validate-contract.sh --with-service` | Válido. Con Redocly CLI 2.87.0: `openapi.yaml` y sus ejemplos. Con ajv 8.20.0: 60 esquemas válidos, los 100 casos de registros, y 1,295 respuestas reales del servicio los cumplen |
+| `go run ./tools/contract-schemas -check` | 58 archivos generados al día |
+| `scripts/e2e-local.sh` | Todo bien: 23 pasos en 22 segundos, sin ninguna alerta `excluded_columns_dropped` |
+| La prueba de volumen (cambió `internal/records`) | Pasa: 2 min 25 s (abajo) |
+| Sin secretos | Se revisaron los 41 archivos que cambian o entran: ninguna llave privada ni contraseña. Las cadenas de conexión de la guía de instalación son variables o salidas enmascaradas, y ya estaban |
+| Sin enlaces rotos | 89 enlaces entre archivos, 3 con ancla: ninguno roto en los documentos propios. Sigue el de la copia del contrato de licencias, que no se modifica |
+| `grep -rn "1.0.0-rc" contracts/ internal/ cmd/` | Solo menciones históricas: `CAMBIOS.md`, la sección 17.3 del contrato (cómo quedó cada candidata) y la prueba de la migración `0002` |
+| `git diff --stat v1.0.0-rc.2` | 38 archivos cambian y 3 entran. Cada uno está explicado abajo |
+
+Las pruebas nuevas se comprobaron también al revés: con tres cambios temporales en el código (guardar el
+contenido en la cuarentena, guardar el cuerpo del lote, y no quitar las columnas en la referencia), las pruebas
+fallaron como debían. Los tres cambios se deshicieron.
+
+Un repaso final del cambio, ya con todo escrito, encontró dos detalles, y se corrigieron: el aviso de
+`admin cuarentena` no nombraba la columna excluida como motivo para no guardar el contenido de un registro; y el
+contrato (§18), la guía (15.1) y `CAMBIOS.md` decían que los seis casos nuevos traen `dropped_columns`, cuando la
+clave viene solo en los cuatro donde la nube descarta algo. Después se repitió la lista completa, menos la
+prueba de volumen (lo corregido no toca lo que mide): pasa igual. La huella del contrato de «Textos de la
+entrega» es la del archivo ya corregido.
+
+### Prueba de volumen
+
+La misma prueba de las etapas anteriores, en la misma Mac. Se repitió porque cambió `internal/records`.
+
+| Medida | Etapa 2 (4 de diciembre) | Cierre, `1.0.0` (7 de diciembre) |
+| --- | --- | --- |
+| Registros de la carga inicial | 2,000,931 | 2,000,931 |
+| Lotes de la carga inicial | 401 | 401 |
+| Tiempo total | 2 min 28 s | 2 min 25 s |
+| Velocidad | 13,534 registros por segundo | 13,800 registros por segundo |
+| Tiempo de la nube por lote, promedio | 291 ms | 287 ms |
+| Primeros 20 lotes (tabla vacía) | 251 ms por lote | 246 ms por lote |
+| Últimos 20 lotes (tabla con 2 millones) | 510 ms por lote | 537 ms por lote |
+| Lote más lento | 5.1 s | 5.4 s |
+| El lote del corte de control posterior a la carga inicial | 598 ms | 604 ms |
+| Tamaño de `facts.records` con sus índices | 2,305 MB | 2,305 MB |
+| Un lote normal del día, con la tabla llena | 48 ms (30 ms en la nube) | 51 ms (32 ms en la nube) |
+| Un corte de control de 6 tablas, con la tabla llena | 607 ms | 633 ms |
+| Restaurar un respaldo y cerrar la carga inicial nueva | 2.06 s | 2.12 s |
+
+**Conclusión: descartar las columnas excluidas no cuesta nada que se pueda medir.**
+
+**Hubo cuatro corridas, y tres salieron más lentas.** La tabla de arriba es la cuarta:
+
+| Corrida | Código | Carga inicial |
+| --- | --- | --- |
+| 1 | `1.0.0` | 2 min 46 s |
+| 2 | `1.0.0` | 2 min 59 s |
+| 3 | La candidata 2, extraída de su etiqueta a una carpeta temporal | 3 min 10 s |
+| 4 | `1.0.0` | **2 min 25 s** |
+
+La corrida 3 se hizo para separar el cambio del ruido de la máquina: en ese mismo momento, el código de la
+candidata 2 tardó **más** que el de la `1.0.0`. Así que la lentitud de las tres primeras no viene del cambio. La
+causa no se investigó; lo probable, sin comprobar, es otra actividad de la Mac en esos minutos (la carga promedio
+del sistema venía bajando cuando terminó la cuarta corrida).
+
+### Cada archivo que cambió
+
+Contra la etiqueta `v1.0.0-rc.2` (`git diff --stat v1.0.0-rc.2`). Fuera de lo que pide el prompt no se tocó nada.
+
+| Archivo | Por qué cambió |
+| --- | --- |
+| `contracts/v1/CONTRATO_NUBE_ADEL_POS.md` | Las dos correcciones (§10.1, §9.5, §9.8), la regla de las columnas excluidas (§8.6, §8.7, un renglón en §9.1 y el anexo A) y la versión (encabezado, §17.3 y el renglón de `record_cases` en §18) |
+| `contracts/v1/CAMBIOS.md` | La sección 7 nueva, el aviso del principio y la nota de la precisión 11. Las secciones 1 a 6 quedan igual |
+| `contracts/v1/README.md` | La versión y el renglón que describe `CAMBIOS.md` |
+| `contracts/v1/openapi.yaml` | `info.version`, un renglón en la descripción de `POST /api/v1/batches` y el conteo nuevo en sus tres ejemplos de respuesta |
+| `contracts/v1/schemas/responses.schema.json` | `records.excluded_columns_dropped` |
+| `contracts/v1/schemas/record-types.json` | Solo `contract_version` (se genera) |
+| `contracts/v1/reference/records.go`, `client.go`, `doc.go` | La regla en `CheckRecord`, el campo nuevo de la respuesta y la versión |
+| `contracts/v1/reference/vectors_test.go` | Las pruebas de la regla contra los vectores |
+| `contracts/v1/generate-fixtures/cases.go` | Los seis casos nuevos y la clave `dropped_columns` |
+| `contracts/v1/generate-fixtures/examples.go` | Un comentario (corrección 1) |
+| `contracts/v1/fixtures/vectors.json` | Se genera: los seis casos nuevos y la versión. Los 94 casos anteriores, idénticos |
+| `tools/contract-schemas/main.go`, `spec.go` | La versión, y dos comentarios (las dos correcciones). Lo que genera no cambia |
+| `internal/records/records.go`, `records_test.go` | La regla en el servicio, y sus pruebas |
+| `internal/ingest/ingest.go` | Contar, la alerta, la respuesta y no guardar el cuerpo del lote |
+| `internal/alerts/alerts.go`, `alerts_test.go` | El tipo de alerta nuevo |
+| `internal/wire/wire.go` | El campo nuevo de la respuesta |
+| `internal/cli/cli.go` | La versión del servicio |
+| `internal/cli/admin.go`, `internal/admin/reports.go` | El aviso de `admin cuarentena` cuando no se guardó el contenido de un registro: decía «traía una columna prohibida o era demasiado grande», y desde este cambio también pasa con una columna excluida. Una frase y un comentario |
+| `internal/integration/records_test.go`, `limits_test.go`, `harness_test.go` | Los casos nuevos por HTTP, el mismo registro con y sin columna excluida, y la búsqueda del valor en todas las tablas |
+| `internal/integration/simulator_test.go`, `tools/pos-simulator/sim/sim_test.go`, `scripts/e2e-local.sh` | Vigilan que el simulador nunca mande una columna excluida. El código del simulador no cambió |
+| `docs/INTEGRACION_ADEL_POS.md` | Las dos correcciones, la regla del `ctid`, la decisión de AD-EL POS en cada sugerencia, la sección 16 y un párrafo sobre las columnas excluidas (4.3) |
+| `docs/DEPLOY_TEST_UBUNTU_24_04.md` | El inciso d del paso 12, el paso 15 nuevo y la versión en los ejemplos de una instalación nueva |
+| `docs/SECURITY.md` | §3.4 (ya sin el «Límite» de `request` y `snapshot`), §4.4, §5.1 y la versión |
+| `docs/ARQUITECTURA.md` | Dos renglones de cómo se recibe un lote, la versión y el número de casos de las pruebas |
+| `docs/DECISIONS.md` | D-106 a D-115, y las notas que enlazan las decisiones que amplían |
+| `README.md`, `AVANCE.md`, `docs/REANUDAR.md` | El estado |
+| `docs/ETAPAS/ETAPA_2_CIERRE_CONTRATO_V1_0_0.md` (nuevo) | El prompt de este cierre, del propietario |
+| `docs/referencia/RESPUESTA_CONTRATO_NUBE_RC2.md` (nuevo) | La respuesta de AD-EL POS, copiada sin cambios (abajo) |
+| `docs/referencia/TAREA_CONFIRMAR_CONTRATO_NUBE_RC2.md` (nuevo) | La tarea que el propietario le dio a AD-EL POS. Ya estaba en la carpeta; no se tocó |
+
+No cambiaron: `migrations/`, `deploy/`, el código del simulador, los 55 esquemas por tipo ni los vectores de
+`unit_cancellation` (no contradicen la corrección 1: en ellos cada partida tiene una sola versión).
+
+### Decisiones tomadas sin consultar
+
+Están en `docs/DECISIONS.md`, de la D-111 a la D-115, cada una con su motivo. En todas se escogió lo que guarda
+menos:
+
+| Decisión | Qué |
+| --- | --- |
+| D-111 | Dónde se descartan las columnas excluidas (en la referencia del contrato, después de las prohibidas) y qué se cuenta: el nombre exacto, con cualquier valor. Un registro que va a cuarentena por otro motivo y traía una no conserva su contenido |
+| D-112 | El cuerpo original de un lote tampoco se guarda si trae una columna excluida (amplía D-086) |
+| D-113 | La respuesta trae `records.excluded_columns_dropped`. No se guarda en la base: en un lote repetido se vuelve a calcular. Por eso **no hay migración nueva** |
+| D-114 | La alerta `excluded_columns_dropped`: una por lote, con los tipos y las columnas, nunca los valores |
+| D-115 | Los vectores: la clave `dropped_columns`, y los seis casos al final para no mover los 94 que ya había |
+
+### Lo que conviene que el propietario sepa
+
+- **La respuesta de AD-EL POS no estaba en el proyecto.** En `docs/referencia/` estaba la tarea
+  (`TAREA_CONFIRMAR_CONTRATO_NUBE_RC2.md`), no la respuesta. Se copió sin cambios desde
+  `~/Documents/ADEL-POS-Cloud/RESPUESTA_CONTRATO_NUBE_RC2.md`. Las dos entran al repositorio, que es público, junto
+  con el prompt del cierre: si alguna no debe ser pública, hay que decidirlo antes de subir.
+- **La respuesta de un lote tiene un campo nuevo**, y el esquema de respuestas lo marca como obligatorio, igual
+  que los otros conteos. Un punto de venta hecho con la candidata 2 lo ignora. Solo importaría a quien validara
+  con el esquema nuevo las respuestas de una nube que siga en la candidata 2: por eso conviene actualizar el VPS
+  antes de que AD-EL POS empiece a probar.
+- **Lo que una nube con la candidata 2 ya hubiera guardado no se limpia.** En el VPS no hay nada que limpiar: solo
+  ha enviado el simulador, que nunca manda una columna excluida.
+- **Si una versión posterior decide que una columna hoy excluida empiece a viajar,** la nube tiene que
+  actualizarse antes que AD-EL POS: mientras no, la descartaría con su alerta (D-111).
+- **Sigue en pie un límite:** la nube guarda una columna que el contrato no conoce (ni enviada ni excluida), para
+  que AD-EL POS pueda agregar columnas sin romper la sincronización (`docs/SECURITY.md`, sección 3.4).
+- **Lo que AD-EL POS dejó como «No comprobado»** está en la guía de integración, sección 16.3: su serializador
+  todavía no existe, no se consultaron los datos de la instalación real, y faltan mediciones en una computadora de
+  restaurante. Sale en su etapa de implementación.
+- **El paso 15 de la guía de instalación no se pudo probar aquí,** como el resto de la guía: no hay acceso al VPS.
+  Sus comandos son los del paso 13.1, que ya se usaron para la candidata 2.
+
+### Lo que le toca al propietario
+
+1. **Revisar y subir el código**, con la etiqueta `v1.0.0`. El mensaje de commit propuesto está abajo.
+2. **Sacar el commit de la etiqueta** (`git rev-parse v1.0.0`) y ponerlo en el mensaje para AD-EL POS.
+3. **Actualizar el VPS** con el paso 15 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`, «Actualizar de 1.0.0-rc.2 a 1.0.0»:
+   compilar, copiar, respaldo, instalar, `migrate` (debe decir que la base ya estaba al día), arrancar, y la
+   comprobación corta con el simulador.
+4. **Llevar a la conversación de AD-EL POS** el mensaje de abajo, después de subir la etiqueta.
+5. **Sigue pendiente de la etapa 1,** antes de recibir restaurantes reales: una copia de los respaldos fuera del
+   VPS, y el límite de 60 desafíos por minuto si se quiere una carga inicial más rápida.
+
+### Textos de la entrega
+
+**El SHA-256 del contrato** (`shasum -a 256 contracts/v1/CONTRATO_NUBE_ADEL_POS.md`):
+
+```text
+ea3f29541c81f5d70553d312bf70275ad1138119495ef0164a5c599473ac4417
+```
+
+**El mensaje de commit propuesto** (la etiqueta es `v1.0.0`):
+
+```text
+Etapa 2, cierre: contrato v1 definitivo (1.0.0)
+
+- Contrato v1, versión 1.0.0: AD-EL POS confirmó la candidata 2 con dos correcciones de texto.
+  El detalle está en contracts/v1/CAMBIOS.md, sección 7.
+- Corrección 1: quantity_before de unit_cancellation se cuenta por versión de la partida.
+- Corrección 2: quote_line trae también las indicaciones de preparación.
+- Columnas excluidas: la nube las descarta sin guardarlas (ni en el registro, ni en la cuarentena,
+  ni en el cuerpo del lote), con la alerta excluded_columns_dropped y el conteo
+  records.excluded_columns_dropped en la respuesta. Sin migración nueva.
+- Vectores: seis casos nuevos en record_cases (100) y la clave dropped_columns, que viene
+  cuando la nube descarta alguna columna.
+- Guía de integración: en la carga inicial, las tablas que cambian se leen por su llave primaria;
+  la decisión de AD-EL POS en cada sugerencia. Guía de instalación: el paso 15, para actualizar
+  el VPS de la 1.0.0-rc.2 a la 1.0.0.
+- Decisiones D-106 a D-115.
+```
+
+**El mensaje para la conversación de AD-EL POS,** listo para pegar (falta poner el commit):
+
+```text
+La nube publicó la versión definitiva del contrato v1: `1.0.0`, etiqueta `v1.0.0` del repositorio
+de ADEL POS Cloud, carpeta `contracts/v1/`.
+
+- Commit de la etiqueta: <pegar aquí el resultado de `git rev-parse v1.0.0`>
+- SHA-256 de `contracts/v1/CONTRATO_NUBE_ADEL_POS.md`:
+  ea3f29541c81f5d70553d312bf70275ad1138119495ef0164a5c599473ac4417
+
+Qué cambió respecto a la candidata 2 (el detalle está en `contracts/v1/CAMBIOS.md`, sección 7):
+
+1. **Corrección 1** (sección 10.1): `quantity_before` son las unidades activas de esa versión
+   (`version_id`), y una cancelación se reporta con un renglón por cada `event_id` y `version_id`.
+2. **Corrección 2** (secciones 9.5 y 9.8): `quote_line` trae también las indicaciones de preparación
+   (`notes` y `quick_notes`). El propietario eligió tu primera opción: viajan, y no las quitas.
+3. **Las columnas excluidas** (secciones 8.6 y 8.7, anexo A): la nube las descarta sin guardarlas,
+   con tus cinco detalles. Deja la alerta `excluded_columns_dropped`, una por lote, y la respuesta
+   del lote trae un conteo nuevo, `records.excluded_columns_dropped`, que contigo debe ser siempre 0.
+   Los vectores traen seis casos nuevos al final de `record_cases`, y la clave nueva
+   `dropped_columns` en los casos donde la nube descarta alguna columna (un caso sin ella no
+   descarta ninguna).
+4. **La guía de integración** (`docs/INTEGRACION_ADEL_POS.md`): la sección 5 trae tu regla exacta de
+   la carga inicial (llave primaria en las 27 tablas que cambian), cada sugerencia trae tu decisión,
+   y la sección 16.3 lista lo que dejaste como «No comprobado».
+
+No cambió nada de lo que envías: ni rutas, ni firmas, ni tipos de registro, ni columnas. Los 55
+esquemas por tipo y `record-types.json` son los mismos (salvo `contract_version`), y los 94 casos de
+`record_cases` de la candidata 2 siguen idénticos y en su lugar.
+
+Ya puedes copiar `contracts/v1/` sin cambios, en la etiqueta `v1.0.0`, para tu etapa de
+implementación. Para comprobar la copia: `cd contracts/v1/reference && go test ./...`. El cambio
+exacto contra la candidata 2: `git diff v1.0.0-rc.2 v1.0.0 -- contracts/v1/`.
+```
+
+---
+
 ## Lo que sigue
 
 | Etapa | Qué |
 | --- | --- |
-| Contrato `v1.0.0` | Cuando AD-EL POS confirme la candidata 2: el mismo código con el número de versión cambiado, y la etiqueta `v1.0.0` |
 | En AD-EL POS | La tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea». AD-EL POS lo estimó en dos etapas (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
 | Portal | Cuentas con contraseña; que el dueño vincule y desvincule sus sucursales; avisos por correo. El panel de administración irá en `cloud-admin.sicrat.com` |
 | Reportes | Los reportes en línea, con el día comercial de cada restaurante |

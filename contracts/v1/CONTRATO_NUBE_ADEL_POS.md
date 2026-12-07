@@ -1,9 +1,10 @@
 # Contrato v1 entre AD-EL POS y ADEL POS Cloud
 
-**Versión 1.0, candidata 2** (`1.0.0-rc.2`). Etiqueta del repositorio: `v1.0.0-rc.2`.
+**Versión `1.0.0`.** Etiqueta del repositorio: `v1.0.0`.
 
-La versión definitiva (`v1.0.0`) se publicará cuando la conversación de AD-EL POS confirme esta candidata
-(sección 17.3). Lo que cambió desde la candidata 1 está, cambio por cambio, en [`CAMBIOS.md`](CAMBIOS.md).
+Es la versión definitiva: tuvo dos candidatas, y AD-EL POS revisó cada una contra su código (sección 17.3). Lo
+que cambió de una a otra, y de la candidata 2 a esta versión, está, cambio por cambio, en
+[`CAMBIOS.md`](CAMBIOS.md).
 
 Este documento es el contrato. Si otro archivo de esta carpeta (el OpenAPI, un esquema, el código de referencia o
 un vector de prueba) dice algo distinto, **manda este documento**.
@@ -935,6 +936,33 @@ Una cuarentena se resuelve sola cuando después llega una versión válida del m
 mismo `id`). Un registro en cuarentena **no** se reenvía por su cuenta: si el punto de venta manda registros que
 caen en cuarentena, es un error del programa que hay que corregir.
 
+**Columnas excluidas.** De varias tablas de AD-EL POS se envían solo algunas columnas (sección 9). Las que no se
+envían son las columnas **excluidas** de ese tipo: su lista exacta es `excluded`, tipo por tipo, en
+`schemas/record-types.json`. Si un registro trae de todos modos una columna excluida de su tipo, la nube **la
+descarta sin guardarla** y crea una alerta. El registro no va a cuarentena por eso, y el lote no se rechaza:
+
+1. **La lista es `excluded`.** Una columna que no está en `columns` ni en `excluded` de su tipo sigue siendo
+   **desconocida**, y se guarda. Un tipo desconocido no tiene columnas excluidas.
+2. **Las columnas prohibidas van primero** (sección 9.2). Un registro con una columna prohibida va a cuarentena
+   con `forbidden_column`, aunque esa columna también esté en `excluded` (pasa con `users.password_hash`,
+   `users.pin_hash`, `users.initial_password` y `devices.secret_hash`) y aunque traiga además otras columnas
+   excluidas, que en ese registro no se cuentan: de él no se guarda nada.
+3. **Solo cuentan las claves de primer nivel de `data`**, con su nombre exacto y con cualquier valor, también
+   `null`. Las claves de dentro de un valor `jsonb` (`quote_line`, `counts`, `accounts`) no se tocan.
+4. **El registro se aplica sin esas columnas.** La nube no las valida, y compara el contenido
+   (`record_changed_same_version`, sección 8.5) ya sin ellas: el mismo registro con una columna excluida y sin
+   ella tiene el mismo contenido.
+5. **Una alerta por lote, no una por registro:** `excluded_columns_dropped` (anexo A), que dice de qué tipos y
+   qué columnas, nunca sus valores. La respuesta del lote las cuenta en `records.excluded_columns_dropped`
+   (sección 8.7).
+
+El valor de una columna excluida **no se guarda en ninguna parte** de la nube. Si el registro que la trae va a
+cuarentena por otro motivo, su contenido no se guarda, como con una columna prohibida. Y si llega borrado y con
+`data`, sus columnas excluidas también se cuentan.
+
+Un punto de venta que cumple este contrato arma cada registro solo con las columnas de `columns`, y nunca envía
+una columna excluida: si esa alerta aparece, es un error del programa que hay que corregir.
+
 ### 8.7 Respuesta `200`
 
 ```json
@@ -942,7 +970,7 @@ caen en cuarentena, es un error del programa que hay que corregir.
   "stream": "live",
   "accepted_sequence": 1,
   "duplicate": false,
-  "records": { "applied": 1, "unchanged": 0, "quarantined": 0 },
+  "records": { "applied": 1, "unchanged": 0, "quarantined": 0, "excluded_columns_dropped": 0 },
   "checkpoints": [
     { "id": "102d49fc-1677-40d1-b864-601fc1c4d03b", "result": "match" }
   ],
@@ -982,6 +1010,7 @@ caen en cuarentena, es un error del programa que hay que corregir.
 | `records.applied` | Registros nuevos o que reemplazaron al guardado |
 | `records.unchanged` | Registros que la nube ya tenía igual o con una versión mayor, y los repetidos dentro del lote |
 | `records.quarantined` | Registros que fueron a cuarentena |
+| `records.excluded_columns_dropped` | Columnas excluidas que traían los registros del lote y que la nube descartó sin guardar (sección 8.6). Se cuenta cada columna de cada registro. Con un punto de venta que cumple este contrato es siempre `0` |
 | `checkpoints` | Un elemento por cada corte de control del lote, en su orden, con su `id` y su `result`: `match`, `mismatch` o `not_compared` (sección 12.4). Lista vacía si el lote no trae cortes |
 | `cloud`, `data`, `clock`, `server_time` | Como en las demás respuestas (secciones 15.3, 13 y 14) |
 
@@ -1002,6 +1031,8 @@ Con `200`, el punto de venta borra el lote de su cola. Con cualquier otra respue
 - Las columnas exactas de cada tipo, con su tipo de dato y si admiten nulo, están en
   `schemas/records/<tipo>.schema.json` y, todas juntas, en `schemas/record-types.json`. Esos archivos se generan
   del modelo de datos de AD-EL POS y **son parte de este contrato**.
+- Las columnas de una tabla que **no se envían** son las **excluidas** de ese tipo: la lista `excluded` de
+  `schemas/record-types.json`. Si llegan, la nube las descarta sin guardarlas (sección 8.6).
 - **Cambia** y **Solo se agrega** son las dos clases de la sección 8.5.
 
 ### 9.2 Columnas prohibidas
@@ -1082,8 +1113,10 @@ AD-EL POS: la nube no la verifica, porque no recibe esas dos columnas. Otros reg
 `restaurant_item_versions` trae cada versión de una partida vendida, con su cotización (`quote_line`: el nombre,
 la variante, la categoría y los complementos elegidos). `sales_recognitions.version_id` apunta a ella, y de ahí
 sale el reporte «Complementos seleccionados». De esa tabla viajan **solo** las cinco columnas listadas: nunca
-`request`, que trae las indicaciones libres de la partida. `quote_line` es una columna `jsonb`: viaja tal cual está
-en AD-EL POS (sección 2.4). Este contrato no define sus claves, y la nube la guarda sin revisarlas.
+`request`, la petición con que se capturó la partida: lo que necesitan los reportes ya está en `quote_line`.
+`quote_line` trae, además de la cotización, **las indicaciones de preparación** que escribió el personal (`notes` y
+`quick_notes`, en la partida y en cada componente). Es una columna `jsonb`: viaja tal cual está en AD-EL POS
+(sección 2.4). Este contrato no define sus claves, y la nube la guarda sin revisarlas.
 
 > **Dos `version` distintas.** La columna `version` de `restaurant_item_versions` es un dato del registro
 > (`data.version`): el número de versión de la partida (1, 2, 3…). **No tiene relación** con la `version` de la
@@ -1146,7 +1179,8 @@ interna, borradores (`restaurant_draft_items`), eventos (`restaurant_events`, `r
 `restaurant_item_units` y las asignaciones).
 
 Dos tablas viajan solo en parte (sección 9.5): de `restaurant_item_versions` nunca se envía `request`, y de
-`cash_shift_reports` nunca se envía `snapshot`.
+`cash_shift_reports` nunca se envía `snapshot`. Las indicaciones de preparación de una partida **sí se envían**:
+van dentro de `quote_line`.
 
 Lo demás que la nube necesita de esos detalles llega en los registros de la sección 10.
 
@@ -1187,17 +1221,20 @@ se agrega; su `id` es el `id` de la unidad cancelada (`unit_id`).
 | `device_id` | `uuid` | Sí | En qué terminal |
 | `released_to_kitchen` | `boolean` | Sí | Si la unidad ya se había liberado a cocina |
 | `event_id` | `uuid` | No | El evento de `restaurant_events` que la canceló. Todas las unidades de una misma cancelación traen el mismo |
-| `item_id`, `version_id` | `uuid` | No | La partida de la unidad y su versión (el `id` de su `restaurant_item_versions`) |
-| `quantity_before` | `integer` | No | Las unidades activas que tenía esa partida en la cuenta antes del cambio |
+| `item_id`, `version_id` | `uuid` | No | La partida de la unidad (`restaurant_items`) y la versión de esa partida con que se canceló la unidad (el `id` de su `restaurant_item_versions`) |
+| `quantity_before` | `integer` | No | Las unidades activas **de esa versión** (`version_id`) que tenía la cuenta antes del cambio: el renglón de la cuenta tal como lo muestra AD-EL POS |
 | `table_id`, `table_name` | `uuid`, `text` | No | La mesa de la cuenta en el momento de la cancelación |
 | `table_union_id`, `table_union_name` | `uuid`, `text` | No | La unión de mesas en ese momento |
 
 Los ocho últimos campos (de `event_id` a `table_union_name`) son los que necesita «Modificaciones de cantidades»:
-agrupar las unidades de una misma cancelación, saber cuántas tenía la partida y mostrar la mesa o la unión de ese
-momento, sin que la nube tenga que reconstruir la historia de las uniones. Son opcionales para que un registro sin
-ellos siga siendo válido, pero el punto de venta **debe enviarlos siempre que los tenga**: `event_id`, `item_id`,
-`version_id` y `quantity_before` los tiene en toda cancelación; los de la mesa y la unión, solo si la cuenta estaba
-en una mesa o en una unión.
+agrupar las unidades de una misma cancelación, saber cuántas tenía esa versión de la partida y mostrar la mesa o la
+unión de ese momento, sin que la nube tenga que reconstruir la historia de las uniones. Son opcionales para que un
+registro sin ellos siga siendo válido, pero el punto de venta **debe enviarlos siempre que los tenga**: `event_id`,
+`item_id`, `version_id` y `quantity_before` los tiene en toda cancelación; los de la mesa y la unión, solo si la
+cuenta estaba en una mesa o en una unión.
+
+Una cancelación se reporta con **un renglón por cada `event_id` y `version_id`**: sus unidades canceladas son las
+que traen ese par, y la cantidad nueva es `quantity_before` menos ese número.
 
 ### 10.2 `open_accounts`
 
@@ -1783,11 +1820,13 @@ secuencia, de versión y de época, y los códigos de error existentes.
 Un cambio incompatible sería la versión 2: otra ruta (`/api/v2`), otros prefijos (`ADELPOS-CLOUD-V2-…`) y otra
 carpeta (`contracts/v2/`).
 
-### 17.3 Lo que falta para la versión definitiva
+### 17.3 Cómo se llegó a la versión `1.0.0`
 
-Este contrato es la **candidata 2** (`1.0.0-rc.2`). La candidata 1 dejó seis puntos por confirmar con la
-conversación de AD-EL POS. Los seis quedaron resueltos con sus respuestas, y los cambios que salieron de ahí ya
-están aplicados en esta candidata (el archivo `CAMBIOS.md` de esta carpeta los lista uno por uno):
+Este contrato es la **versión `1.0.0`**: ya no es una candidata. Tuvo dos, y la conversación de AD-EL POS revisó
+cada una contra su código. El archivo `CAMBIOS.md` de esta carpeta lista cada cambio, uno por uno.
+
+**La candidata 1** (`1.0.0-rc.1`) dejó seis puntos por confirmar. Los seis quedaron resueltos con las respuestas
+de AD-EL POS, y los cambios que salieron de ahí se aplicaron en la candidata 2:
 
 | # | Punto de la candidata 1 | Cómo quedó |
 | --- | --- | --- |
@@ -1798,9 +1837,18 @@ están aplicados en esta candidata (el archivo `CAMBIOS.md` de esta carpeta los 
 | 5 | Las uniones de mesas | No se envían: `unit_cancellation` lleva la mesa y la unión del momento de la cancelación (sección 10.1) |
 | 6 | El historial importado dos veces | Los lotes reemplazados (sección 11.5) |
 
-Lo único que falta para publicar la `v1.0.0` es que la conversación de AD-EL POS **confirme esta candidata**. La
-versión definitiva será este mismo contrato con el número de versión cambiado, sin ningún otro cambio. Si pide
-correcciones, habrá una candidata 3.
+**La candidata 2** (`1.0.0-rc.2`) quedó confirmada, con tres cambios que entraron a esta versión:
+
+| Cambio | Dónde |
+| --- | --- |
+| `quantity_before`, en `unit_cancellation`, se cuenta por versión de la partida, no por partida | Sección 10.1 |
+| `quote_line`, en `restaurant_item_versions`, trae también las indicaciones de preparación | Secciones 9.5 y 9.8 |
+| La nube descarta sin guardar las columnas excluidas de cada tipo, con una alerta y un conteo en la respuesta | Secciones 8.6 y 8.7, y el anexo A |
+
+Los dos primeros corrigen el texto: lo que viaja es lo mismo. El tercero no cambia nada de lo que envía el punto
+de venta.
+
+De aquí en adelante este contrato cambia solo con las reglas de la sección 17.1.
 
 ---
 
@@ -1821,7 +1869,7 @@ en esas llaves solo debe existir en la computadora de un desarrollador.
 | 4 | `signature_negative` | Firmas que deben fallar: cuerpo, ruta, método, compresión, entorno, host, par, desafío u hora alterados, y firmas auténticas presentadas donde no corresponden (una prueba del contrato de licencias ante la nube, y al revés) | `reference/` |
 | 5 | `decimal_cases` | Decimales válidos e inválidos, con su forma completa. Entre los inválidos, el número JSON que escriben `to_jsonb` y `row_to_json` (sección 2.4) | `reference/` |
 | 6 | `batch_envelopes` | Sobres válidos e inválidos | `reference/` |
-| 7 | `record_cases` | Un ejemplo válido de cada tipo de registro, y registros que van a cuarentena con su motivo: entre ellos, el instante que termina en `+00:00` (sección 2.4) y una partida con su `data.version` en la `version` del sobre (sección 9.5). También, `unit_cancellation` sin sus campos nuevos y en una unión de mesas | `reference/` |
+| 7 | `record_cases` | Un ejemplo válido de cada tipo de registro, y registros que van a cuarentena con su motivo: entre ellos, el instante que termina en `+00:00` (sección 2.4) y una partida con su `data.version` en la `version` del sobre (sección 9.5). También, `unit_cancellation` sin sus campos nuevos y en una unión de mesas. Y seis casos de las columnas excluidas (sección 8.6): `dropped_columns` dice las que la nube descarta, y un caso sin esa clave no descarta ninguna | `reference/` |
 | 8 | `sequence_scenarios` | Lotes en orden, repetidos, en conflicto, con hueco, con `batch_id` reutilizado y los dos flujos intercalados | El servicio |
 | 9 | `version_scenarios` | Versión mayor, igual, igual con otro contenido, menor y borrado; el mismo registro por los dos flujos (primero por `live` con la versión 7 y después por `history` con la 1: queda la 7); un registro inválido que no detiene el lote; y los tipos y campos de la candidata 2 (`restaurant_item_versions`, `unit_cancellation` y `cash_shift_reports`) | El servicio |
 | 10 | `epoch_scenarios` | Primera época, época nueva, época anterior, restauración con un registro perdido, el historial anterior que no se marca, y los cuatro casos del historial reemplazado de la sección 11.5 (escenarios `legacy_…`): un lote que reemplaza a otro sin restaurar, restaurar un respaldo anterior a la importación, restaurar uno tomado entre la importación y su reemplazo, e importar el historial con la sucursal ya vinculada. Cada uno con su corte de control del historial | El servicio |
@@ -1857,3 +1905,4 @@ nube en cada situación. En una etapa posterior, algunas se convertirán en avis
 | `control_mismatch` | Un corte de control no coincide (sección 12.4) |
 | `record_changed_same_version` | Llegó un registro con la misma versión que el guardado y otro contenido (sección 8.5). No se crea en la carga inicial con un tipo que cambia (sección 8.2) |
 | `record_quarantined` | Un lote trajo registros que fueron a cuarentena (sección 8.6) |
+| `excluded_columns_dropped` | Un lote trajo columnas que el contrato excluye de su tipo: la nube las descartó sin guardarlas (sección 8.6) |

@@ -1,6 +1,11 @@
-# Cambios del contrato v1: de la candidata 1 a la candidata 2
+# Cambios del contrato v1
 
-De `1.0.0-rc.1` (etiqueta `v1.0.0-rc.1`) a `1.0.0-rc.2` (etiqueta `v1.0.0-rc.2`).
+> **La versión vigente es la `1.0.0`** (etiqueta `v1.0.0`). AD-EL POS confirmó la candidata 2 con dos correcciones
+> de texto. Lo que cambió de la candidata 2 a la `1.0.0` está al final, en la
+> [sección 7](#7-de-la-candidata-2-a-la-100): es lo único que hay que leer si ya se revisó la candidata 2. Las
+> secciones 1 a 6 son el registro del cambio anterior, y se quedan como se publicaron con la candidata 2.
+
+**Secciones 1 a 6:** de `1.0.0-rc.1` (etiqueta `v1.0.0-rc.1`) a `1.0.0-rc.2` (etiqueta `v1.0.0-rc.2`).
 
 **Para la conversación de AD-EL POS.** Es lo que hay que leer para confirmar la candidata 2 sin releer el contrato
 completo. Si este archivo y el contrato dicen algo distinto, manda el contrato.
@@ -106,7 +111,7 @@ Son parte del contrato: la nube ya se comporta así.
 | 8 | Si los registros de una instantánea ocupan varios lotes, el corte va al final del **último**. Y el corte posterior a la carga inicial se manda por `live` solo después del `200` del lote con `complete: true`: uno que llega antes no se compara, ni entonces ni al reenviarlo | Sección 12.3 | `checkpoint_scenarios`: `after_the_initial_load` y `not_compared_before_history_completes` |
 | 9 | `GET /api/health` está fuera de `/api/v1`. Un rechazo al vincular no gasta la clave de conexión, pero sí cuenta como intento fallido: por eso conviene la consulta previa | Secciones 3.2 y 6.4 | — |
 | 10 | Los ocho campos nuevos de `unit_cancellation` son opcionales en el esquema, pero el punto de venta **debe enviarlos siempre que los tenga**. El contrato da por hecho que `event_id`, `item_id`, `version_id` y `quantity_before` existen en toda cancelación, y los de la mesa y la unión, solo si la cuenta estaba en una. **AD-EL POS debe confirmar que es así en sus tres caminos de cancelación** | Sección 10.1 | `record_cases`: los tres de `unit_cancellation` |
-| 11 | El contrato **no define las claves de `quote_line`** (`restaurant_item_versions`): la columna viaja tal cual está en AD-EL POS y la nube la guarda sin revisarla. El `quote_line` de los vectores es solo ilustrativo: no es la forma real | Sección 9.5 | `record_cases`: `valid_restaurant_item_versions` |
+| 11 | El contrato **no define las claves de `quote_line`** (`restaurant_item_versions`): la columna viaja tal cual está en AD-EL POS y la nube la guarda sin revisarla. El `quote_line` de los vectores es solo ilustrativo: no es la forma real. **Corregida en la `1.0.0`:** `quote_line` trae, además de la cotización, las indicaciones de preparación que escribió el personal (`notes` y `quick_notes`, en la partida y en cada componente); la candidata 2 daba a entender que no viajaban | Sección 9.5 | `record_cases`: `valid_restaurant_item_versions` |
 
 ### 4.2 Sugerencias de la guía
 
@@ -152,3 +157,64 @@ No vienen de C1 a C16:
 
 Con la confirmación se publica la `v1.0.0`: estos mismos archivos con el número de versión cambiado, y ningún otro
 cambio. Si hay correcciones, se hace una candidata 3 con este mismo procedimiento.
+
+---
+
+## 7. De la candidata 2 a la `1.0.0`
+
+De `1.0.0-rc.2` (etiqueta `v1.0.0-rc.2`) a **`1.0.0`** (etiqueta `v1.0.0`).
+
+AD-EL POS revisó la candidata 2 contra su código (`RESPUESTA_CONTRATO_NUBE_RC2.md`, en `docs/referencia/` del
+repositorio de ADEL POS Cloud) y la confirmó, con **dos correcciones de texto**. El propietario las aceptó, y pidió
+además una precisión: que la nube **descarte sin guardar** las columnas que el contrato excluye de cada tipo.
+AD-EL POS también la confirmó. No hubo candidata 3: las tres cosas entraron juntas a la `1.0.0`.
+
+### 7.1 En corto
+
+- **Nada cambia en lo que envía AD-EL POS:** ni las rutas, ni los mensajes firmados, ni los tipos de registro, ni
+  sus columnas.
+- **Dos textos corregidos:** qué cuenta `quantity_before` (por versión de la partida) y qué trae `quote_line`
+  (también las indicaciones de preparación).
+- **Una regla nueva de la nube:** una columna excluida que llegue no se guarda en ninguna parte. La respuesta de
+  un lote trae un conteo nuevo, `records.excluded_columns_dropped`, que con AD-EL POS es siempre `0`.
+- **Los 55 esquemas por tipo y `record-types.json` son los mismos** (solo cambió `contract_version`). Los 94 casos
+  de `record_cases` de la candidata 2 siguen idénticos y en su lugar; se agregaron seis al final.
+
+### 7.2 Los cambios, uno por uno
+
+«—» quiere decir que esa pieza no cambió con ese cambio.
+
+| Cambio | Contrato | Guía | Esquemas y OpenAPI | Referencia (`reference/`) | Vectores |
+| --- | --- | --- | --- | --- | --- |
+| **Corrección 1.** `quantity_before` se cuenta por versión, no por partida | 10.1: los renglones de `item_id`, `version_id` y de `quantity_before` («las unidades activas **de esa versión**»), y la frase final: una cancelación se reporta con un renglón por cada `event_id` y `version_id` | 12.1: esos dos renglones, el párrafo «`quantity_before` se cuenta por versión» y la tabla que dice de dónde salen los cuatro campos en cada uno de los tres caminos de cancelación | — | — | — (los tres casos de `unit_cancellation` no contradicen la regla: en ellos cada partida tiene una sola versión) |
+| **Corrección 2.** `quote_line` trae también las indicaciones de preparación | 9.5: `request` es «la petición con que se capturó la partida», y `quote_line` trae además las indicaciones (`notes` y `quick_notes`, en la partida y en cada componente). 9.8: las indicaciones **sí se envían**, dentro de `quote_line` | 1.4 (el aviso antes de conectar las menciona), 4.3 y 14 | — | — | — (el `quote_line` de los vectores sigue siendo solo ilustrativo). En este archivo, la precisión 11 de la sección 4.1 |
+| **Las columnas excluidas.** La nube las descarta sin guardarlas | 8.6: el bloque nuevo «Columnas excluidas», con la regla y sus cinco puntos. 8.7: `records.excluded_columns_dropped`. 9.1: dónde está la lista (`excluded`, en `schemas/record-types.json`). Anexo A: la alerta nueva `excluded_columns_dropped` | 4.3 («Las columnas excluidas tampoco se leen») y 15.1 | `schemas/responses.schema.json`: `records.excluded_columns_dropped` en la respuesta de un lote. `openapi.yaml`: la descripción de `POST /api/v1/batches` y sus tres ejemplos de respuesta. Los esquemas de `schemas/records/` y la lista `excluded` de `record-types.json` no cambian | `records.go`: `CheckRecord` quita las columnas excluidas después de revisar las prohibidas, y dice cuáles eran en `Checked.Dropped`; `RecordType.ExcludedIn`. `client.go`: `BatchResponse.Records.ExcludedColumnsDropped`. `vectors_test.go`: `TestExcludedColumnsAreDropped` y `TestEveryExcludedColumnIsDropped` | `record_cases`: la clave nueva `dropped_columns` (viene solo cuando la nube descarta alguna columna) y seis casos al final (de 94 a 100): `excluded_column_request_is_dropped`, `excluded_column_snapshot_is_dropped`, `forbidden_column_wins_over_excluded` (cuarentena, `forbidden_column`), `unknown_column_next_to_an_excluded_one`, `excluded_name_inside_quote_line_is_kept` y `same_record_with_an_excluded_column` |
+| **El texto de la guía.** No es parte del contrato | — | 5: en la carga inicial, las tablas que cambian se leen **siempre por su llave primaria**, con el motivo y la prueba de AD-EL POS; ya no da por exacta la lectura por `ctid` de una tabla que cambia. 4.2, 4.3, 5, 6 y 12.1: cada «Sugerencia de la nube» trae debajo la decisión de AD-EL POS. 11: el corte posterior a la carga inicial trae el conteo de cada tabla leída en más de una página. 16: lo que quedó resuelto y lo que sigue sin comprobar | — | — | — |
+| **La versión `1.0.0`** | El encabezado y 17.3, que ya no habla de una candidata: dice cómo quedó cada una. 18: el renglón de `record_cases` | El encabezado y 16.2 | `schemas/record-types.json` (`contract_version`) y `openapi.yaml` (`info.version` y el primer renglón de su descripción) | `doc.go` (`ContractVersion`) | `fixture_version` y `contract` |
+
+### 7.3 La regla de las columnas excluidas, en cinco puntos
+
+Es la sección 8.6 del contrato. AD-EL POS propuso los cinco detalles al confirmarla:
+
+1. **La lista es `excluded` de `schemas/record-types.json`** (la traen 17 tipos). Una columna que no está en
+   `columns` ni en `excluded` sigue siendo desconocida, y se guarda.
+2. **Las columnas prohibidas van primero:** un registro con una columna prohibida va a cuarentena, aunque esa
+   columna también esté en `excluded` y aunque traiga otras excluidas.
+3. **Solo cuentan las claves de primer nivel de `data`**, con su nombre exacto y con cualquier valor, también
+   `null`. Las de dentro de un valor `jsonb` no se tocan.
+4. **El registro se aplica sin esas columnas**, y el contenido se compara ya sin ellas: el mismo registro con una
+   columna excluida y sin ella no deja la alerta `record_changed_same_version`.
+5. **Una alerta por lote,** `excluded_columns_dropped`, con los tipos y las columnas, nunca sus valores. Y el
+   conteo en la respuesta: `records.excluded_columns_dropped`.
+
+El valor de una columna excluida no queda guardado en ninguna parte de la nube. Con AD-EL POS, que arma cada
+registro solo con las columnas de `columns`, esa alerta nunca debería aparecer.
+
+### 7.4 Qué tiene que hacer quien ya trabajaba con la candidata 2
+
+- **Copiar la carpeta `contracts/v1/` otra vez**, sin cambios, en la etiqueta `v1.0.0`. El cambio exacto se ve, en
+  el repositorio de ADEL POS Cloud, con `git diff v1.0.0-rc.2 v1.0.0 -- contracts/v1/`.
+- **Correr las pruebas de la carpeta:** `cd reference && go test ./...`.
+- **Nada más.** Lo que se envía es lo mismo. La respuesta de un lote trae un campo más, que un cliente de la
+  candidata 2 ignora (sección 17.1). Conviene registrar cuando `records.excluded_columns_dropped` no sea `0`: es un
+  error del programa, igual que un registro en cuarentena.

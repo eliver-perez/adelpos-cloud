@@ -6,25 +6,30 @@ Para quien va a programar, dentro de AD-EL POS, la conexión con ADEL POS Cloud.
 en [`contracts/v1/CONTRATO_NUBE_ADEL_POS.md`](../contracts/v1/CONTRATO_NUBE_ADEL_POS.md). Aquí, «sección N» a
 secas es una sección **del contrato**; las de esta guía se citan como «sección N de esta guía» o por su número con
 punto («4.2»). Esta guía dice **cómo cumplir el contrato dentro de AD-EL POS**, con sus nombres reales, que salen
-de dos documentos:
+de tres documentos:
 
 - [`docs/referencia/MODELO_DATOS_PARA_NUBE.md`](referencia/MODELO_DATOS_PARA_NUBE.md): el modelo de datos de
   AD-EL POS. Se cita como «MODELO §N».
 - [`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`](referencia/RESPUESTAS_CONTRATO_NUBE.md): la revisión que
   AD-EL POS hizo de la candidata 1 contra su código (`main`, esquema 32), con sus pruebas y sus mediciones. Se cita
   como «RESPUESTAS §N».
+- [`docs/referencia/RESPUESTA_CONTRATO_NUBE_RC2.md`](referencia/RESPUESTA_CONTRATO_NUBE_RC2.md): la revisión que
+  hizo de la candidata 2, con sus dos correcciones y su decisión sobre cada sugerencia de esta guía. Se cita como
+  «RESPUESTA RC2 §N».
 
 **Qué se le entrega a AD-EL POS:** la carpeta [`contracts/v1/`](../contracts/v1/README.md) completa, que se copia
 sin cambios. Trae el contrato, `openapi.yaml`, los esquemas, los vectores de prueba y una implementación de
 referencia en Go, con un cliente que ya hace todo el recorrido.
 
-**El contrato es la candidata 2** (`1.0.0-rc.2`). Lo que la candidata 1 dejó «por confirmar» ya tiene respuesta, y
-esta guía ya trae esos cambios: el más importante es que **la tabla de salida no usa ningún candado** (4.2). La
-sección 16 de esta guía dice cómo quedó cada punto y qué falta para la `v1.0.0`. El resumen de lo que cambió entre
-las dos candidatas está en [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md).
+**El contrato es la versión `1.0.0`.** AD-EL POS revisó sus dos candidatas contra su código, y esta guía ya trae
+lo que salió de ahí. Lo más importante: **la tabla de salida no usa ningún candado** (4.2) y, en la carga inicial,
+**las tablas que cambian se leen por su llave primaria** (sección 5 de esta guía). La sección 16 de esta guía dice
+cómo quedó cada punto y qué falta por comprobar al programar. El resumen de lo que cambió de una candidata a otra,
+y de la candidata 2 a la `1.0.0`, está en [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md).
 
-Donde esta guía agrega un cuidado que no viene de las respuestas de AD-EL POS, lo marca como **«Sugerencia de la
-nube»**: es de AD-EL POS decidir si lo toma.
+Donde esta guía agregó un cuidado que no venía de las respuestas de AD-EL POS, lo marca como **«Sugerencia de la
+nube»**. Era de AD-EL POS decidir si lo tomaba, y ya decidió sobre las seis (RESPUESTA RC2 §4): cada una trae
+debajo su **«Decisión de AD-EL POS»**.
 
 ---
 
@@ -130,8 +135,9 @@ en esta pantalla antes de conectar la sucursal, y el dueño lo acepta ahí.** El
 
 1. **Qué datos se guardan en la nube:** las ventas, los cobros, la caja, el catálogo, las existencias y el
    historial del sistema anterior. También los datos de los clientes que haya en las cuentas (nombre, teléfono y
-   notas), los textos libres que escribe el personal (motivos, referencias, comentarios) y los nombres de usuario
-   de los empleados. Nunca contraseñas ni PIN. El detalle está en [`docs/SECURITY.md`](SECURITY.md), sección 5.
+   notas), los textos libres que escribe el personal (motivos, referencias, comentarios y las indicaciones de
+   preparación de los productos) y los nombres de usuario de los empleados. Nunca contraseñas ni PIN. El detalle
+   está en [`docs/SECURITY.md`](SECURITY.md), sección 5.
 2. **Quién los ve:** el dueño del negocio, y el personal que administra el servicio.
 3. **Que se puede desconectar** cuando quiera, con el botón «Desconectar», y que la nube conserva lo ya enviado.
 
@@ -302,6 +308,12 @@ lee la tabla de salida. Conviene que el disparador no escriba en ese estado, o q
 empezar una época (sección 6 de esta guía), conviene borrar todo lo que ve la instantánea inicial: ya lo cubre la
 carga inicial.
 
+> **Decisión de AD-EL POS: adaptada** (RESPUESTA RC2 §4, sugerencia 2). Toma la segunda forma: mientras la
+> instalación no está vinculada, el trabajo de fondo **vacía la tabla de salida en cada ciclo**; al vincularse, el
+> paso que fija `S0` borra lo que quede (sección 6 de esta guía). **No** impide que el disparador escriba: cada
+> disparador tendría que leer el estado de la vinculación, una búsqueda dentro de cada venta; y activar y
+> desactivar los disparadores con `ALTER TABLE` toma candados sobre unas 50 tablas en plena operación.
+
 ### 4.3 Dónde se arma cada registro, y con qué formato
 
 **El registro se arma fuera de la transacción de la venta:** en el trabajo de envío, leyendo la tabla en la misma
@@ -353,6 +365,10 @@ viajan solo en la carga inicial, y por eso se empieza una época nueva después 
 guía). Sin disparador, la importación de millones de filas no llena la tabla de salida, y sus borrados nunca
 llegan al envío.
 
+> **Decisión de AD-EL POS: adoptada** (RESPUESTA RC2 §4, sugerencia 3). Una importación con la sucursal vinculada
+> empieza una época nueva en su misma transacción (sección 6 de esta guía), así que esas filas solo viajan en la
+> carga inicial. **`legacy_import_batches` sí lleva disparador:** es un tipo que cambia.
+
 **Las columnas prohibidas no se leen nunca:** `users.password_hash`, `users.pin_hash`, `devices.secret_hash` ni
 nada parecido (sección 9.2). Como el serializador solo lee las columnas de `record-types.json`, no hay forma de
 que una viaje por descuido. Si la nube recibe una, manda el registro a cuarentena y no guarda su contenido.
@@ -361,12 +377,29 @@ que una viaje por descuido. Si la nube recibe una, manda el registro a cuarenten
 
 | Tipo | Qué viaja | Qué no | Clase |
 | --- | --- | --- | --- |
-| `restaurant_item_versions` | `id`, `item_id`, `version`, `quote_line`, `created_at` | `request`, que trae las indicaciones libres de la partida | Solo se agrega (la tabla solo recibe `INSERT`: `operations/confirmations.go:112`) |
+| `restaurant_item_versions` | `id`, `item_id`, `version`, `quote_line`, `created_at` | `request`, la petición con que se capturó la partida: lo que necesitan los reportes ya está en `quote_line` | Solo se agrega (la tabla solo recibe `INSERT`: `operations/confirmations.go:112`) |
 | `cash_shift_reports` | `id`, `shift_id`, `kind`, `sequence`, `previous_report_id`, `covered_from`, `covered_to`, `created_by`, `device_id`, `operation_id`, `created_at` | `snapshot`, el documento completo del corte de caja | Solo se agrega (solo `INSERT`: `payments/cash_reports.go:362`) |
 
 En `restaurant_item_versions` hay **dos `version` distintas**: la columna de la tabla viaja dentro de `data`
 (`data.version`: 1, 2, 3…), y la `version` de la envoltura del registro es siempre `1`, porque el tipo solo se
 agrega. `quote_line` viaja tal cual está en la base.
+
+**`quote_line` trae también las indicaciones de preparación** que escribió el personal (corrección 2 de la
+`1.0.0`; RESPUESTA RC2, «Corrección 2»). Cada nivel del desglose, la partida y cada componente, lleva `notes` (el
+texto libre de preparación, hasta 500 caracteres) y `quick_notes` (las indicaciones rápidas, con su `text`):
+`catalog/quote_models.go:151,154` y `:109-113`. `request` trae esa misma personalización: dejarlo fuera evita
+mandar los datos dos veces, pero el texto viaja. **AD-EL POS no las quita antes de enviar.** Lo decidió el
+propietario, con el mismo criterio que las notas de las cuentas: el dueño ya ve esos textos en su punto de venta.
+Por eso el aviso de 1.4 las menciona.
+
+**Las columnas excluidas tampoco se leen.** `record-types.json` dice, tipo por tipo, qué columnas de su tabla no
+viajan: la lista `excluded` (`request`, `snapshot` y las demás; la traen 17 tipos). Desde la `1.0.0`, si la nube
+recibe una, **la descarta sin guardarla**: aplica el registro sin esa columna, la cuenta en
+`records.excluded_columns_dropped` de la respuesta del lote y deja una alerta por lote (sección 8.6). No es una
+cuarentena, pero sí un error del programa: conviene registrarlo cuando ese número no sea cero. Con el
+serializador de arriba no puede pasar, y AD-EL POS lo fija con una prueba: para cada tipo, las claves de `data`
+que produce el serializador son exactamente las de `columns`, y los `record_cases` válidos de los vectores pasan
+sin cambios (RESPUESTA RC2 §5).
 
 ### 4.4 Por qué no sirven como cursor `created_at`, `updated_at` ni la posición
 
@@ -457,41 +490,71 @@ base, al WAL y a cada respaldo.
 | # | Paso | Motivo |
 | --- | --- | --- |
 | 1 | **Al empezar, fijar la instantánea `S0`** (`pg_current_snapshot()`) y guardarla como la «instantánea anterior» de `live` (4.2). El primer envío de `live` trae los renglones de salida que `S0` todavía no veía | Parte el trabajo en dos sin hueco: lo confirmado antes de `S0` lo trae la carga inicial; lo de después, `live` |
-| 2 | **Leer cada tabla por páginas**, cada página en su propia transacción corta, con una llave en orden físico: el `sequence` de los libros, la llave primaria del historial o rangos de páginas (`ctid`). Una página es un lote: hasta 5000 registros y 4 MiB. Se arma justo antes de enviarlo y se guarda solo hasta su `200` | Cada transacción dura menos de 0.1 s, y en la base nunca hay más de un lote de la carga |
+| 2 | **Leer cada tabla por páginas**, cada página en su propia transacción corta, con la regla de abajo: las tablas que cambian, **siempre por su llave primaria**; las que solo se agregan, por su llave de orden o por rangos de `ctid`. Una página es un lote: hasta 5000 registros y 4 MiB. Se arma justo antes de enviarlo y se guarda solo hasta su `200` | Cada transacción dura menos de 0.1 s, y en la base nunca hay más de un lote de la carga |
 | 3 | **Versión `1` en todo:** en los tipos que solo se agregan y también en los que cambian | `live` manda la posición más 1 (2 o más): cualquier cambio posterior gana, llegue antes o después de su página |
 | 4 | **`complete: true` en el lote de la última página de la última tabla**, y solo ahí | Con ese lote la nube cierra la carga inicial (sección 8.2): empieza a comparar cortes, anota los lotes del historial y, en una época nueva, marca lo que no llegó |
 | 5 | **Los cortes de control, solo después:** en una instantánea posterior a la lectura de la última página, y enviados después del `200` de `complete: true` | Antes, la nube podría tener renglones que esa instantánea no veía, y antes del cierre no compara (sección 11 de esta guía) |
 | 6 | **El historial anterior se omite si la nube ya lo tiene:** las filas de los once tipos `legacy_*` de un lote que esté en `data.legacy_batches_complete`. Los renglones de `legacy_import_batches` se mandan **siempre** | Es casi todo el volumen y no cambia nunca. Los renglones de `legacy_import_batches` le dicen a la nube qué lotes siguen existiendo (sección 11.5) |
 
+**Con qué llave se lee cada tabla (paso 2).** Es la regla exacta de AD-EL POS (RESPUESTA RC2 §4, sugerencia 1):
+
+1. **Las 27 tablas de tipos que cambian se leen siempre por su llave primaria, nunca por `ctid`.** Por páginas
+   (`WHERE (llave) > $última ORDER BY llave LIMIT n`), cada una en su propia transacción corta. Las llaves
+   compuestas (`inventory_stock` e `inventory_stock_levels`) se comparan como fila. Es exacto porque las llaves
+   nunca cambian (no hay `UPDATE` de `id`, `code`, `item_id` ni `warehouse_id`): un renglón que existía en `S0` se
+   lee exactamente una vez, cambie o no de página.
+2. **Las 25 tablas de tipos que solo se agregan,** por su llave de orden (el `sequence` de los libros, la llave
+   primaria del historial) o por rangos de `ctid`. Sus renglones nunca cambian de página, porque nunca reciben un
+   `UPDATE`. AD-EL POS lo fija con una prueba que falla si aparece un `UPDATE` o un `ON CONFLICT … DO UPDATE` sobre
+   esas tablas.
+3. **El disparador conserva su filtro** (4.2, paso 1), también durante la carga. Quitarlo obligaría a cada
+   disparador a consultar el estado de la carga, una búsqueda dentro de la venta, y llenaría la tabla de salida
+   con cada `devices.last_seen_at`.
+4. **El corte de control posterior a la carga inicial trae el conteo de cada tabla que se leyó en más de una
+   página** (sin sumas; `users` y `roles`, sin la identidad de soporte), no solo las cuatro que mueven dinero. La
+   nube compara cualquier tipo del contrato (sección 12.2), contar cuesta poco, y una pérdida se vería ese mismo
+   día.
+
 **Por qué no se pierde nada.** Lo confirmado antes de `S0` sigue visible en todas las páginas. Lo que se creó,
-cambió o se borró después de `S0` llega por `live`.
+cambió o se borró después de `S0` llega por `live`: un `INSERT` y un `DELETE` siempre dejan su renglón de salida, y
+un `UPDATE`, siempre que cambie una columna que viaja.
 
 **Por qué los repetidos no estorban.** Lo confirmado entre `S0` y la lectura de su página llega **dos veces**: en
 su página y por `live`. La nube lo resuelve sola (sección 8.2): es el mismo `id` con la misma versión y el mismo
-contenido (los que solo se agregan), o con una versión menor (`1` contra la posición más 1). Leyendo por rangos de
-`ctid`, un renglón que cambia puede incluso leerse dos veces por `history`, donde estaba y donde quedó su versión
-nueva: llega con la misma versión `1` y otro contenido, la nube conserva el primero **sin alerta**, y el cambio
-llega por `live` con una versión mayor.
+contenido (los que solo se agregan), o con una versión menor (`1` contra la posición más 1). Con la regla de
+arriba, ningún renglón se lee dos veces por `history`. Si un tipo que cambia llegara dos veces con la misma versión
+`1` y otro contenido, la nube conservaría el primero **sin alerta**, y el cambio llegaría por `live` con una
+versión mayor: queda como tolerancia de la nube, que con AD-EL POS no hace falta.
 
-**Sugerencia de la nube: cuidado al juntar la lectura por `ctid` con el filtro del disparador.** Leer por rangos
-de `ctid` es exacto porque «un renglón que se mueve de página es uno que cambió después de `S0`, y ese cambio
-llega por `live`». Eso supone que **todo** `UPDATE` deja su renglón de salida. Pero el disparador de 4.2 no escribe
-cuando solo cambian columnas que no viajan (o cuando el `UPDATE` no cambia ningún valor), y PostgreSQL crea igual
-una versión nueva del renglón, que puede quedar en otra página. Si quedó en un rango ya leído y la versión vieja
-estaba en uno todavía sin leer, ese renglón no llega por `history` ni por `live`. Dos formas de evitarlo:
+**Por qué no por `ctid` en una tabla que cambia.** Leer por rangos de `ctid` supone que un renglón que se mueve de
+página es uno que cambió después de `S0`, y que ese cambio llega por `live`. Pero el disparador no escribe cuando
+solo cambian columnas que no viajan (o cuando el `UPDATE` no cambia ningún valor), y PostgreSQL crea igual una
+versión nueva del renglón, que puede quedar en otra página. Si queda en un rango ya leído y la versión vieja estaba
+en uno todavía sin leer, ese renglón **no llega por `history` ni por `live`**. Las 27 tablas que cambian reciben
+`UPDATE`, y varias en columnas que no viajan: `devices.last_seen_at` en cada petición,
+`catalog_products.availability`, `users.pin_set_at` y otras.
 
-- en las tablas que se leen por `ctid` en más de una página, que el disparador escriba en **todo** `UPDATE`, sin
-  filtro; o
-- leer por `ctid` solo las tablas que nunca reciben `UPDATE` (las que solo se agregan), y las demás por su llave
-  primaria o en una sola página.
+**La prueba de AD-EL POS** (RESPUESTA RC2 §4, sugerencia 1; clúster aislado, tabla desechable): 50,000 renglones
+con llave UUID y un disparador con el filtro de 4.2, cargados en 10 partes. Entre dos partes pasa el trabajo de un
+restaurante: se borran 300 renglones y corre `VACUUM` (que deja espacio libre en páginas ya leídas), 2,000
+renglones cambian **solo** una columna que no viaja, 200 cambian una que viaja y entran 100 nuevos. Perdido es un
+renglón que existe al final y no llegó por ninguno de los dos flujos.
 
-El filtro no da problema en una tabla que cabe en una sola página (se lee en una sola instantánea), ni en una que
-se lee por una llave que no cambia. Lo mismo aplica a cualquier operación que reescriba la tabla durante la carga
-(`VACUUM FULL`, `CLUSTER`): no deben correr mientras se lee por `ctid`.
+| Lectura de la carga | Disparador | Perdidos (de 48,000) | Leídos dos veces por `history` |
+| --- | --- | --- | --- |
+| Rangos de `ctid` | Con filtro | **517** y **539** (dos corridas) | 220 y 202 |
+| Rangos de `ctid` | Sin filtro | 0 | 191 |
+| **Llave primaria** | Con filtro | **0** y **0** | **0** y **0** |
 
-Como comprobación, el corte de control posterior a la carga inicial puede traer el conteo de cada tabla que se
-leyó en más de una página, no solo las cuatro que mueven dinero: la nube compara cualquier tipo del contrato
-(sección 12.2), y contar cuesta poco.
+**Sugerencia de la nube: cuidado al juntar la lectura por `ctid` con el filtro del disparador.** Con la
+candidata 2, esta guía avisaba de ese riesgo y daba dos salidas: que el disparador escribiera en todo `UPDATE` de
+las tablas leídas por `ctid`, o leer por `ctid` solo las tablas que nunca reciben `UPDATE`.
+
+> **Decisión de AD-EL POS: adaptada, con la regla exacta de arriba** (RESPUESTA RC2 §4, sugerencia 1). Tomó la
+> segunda salida y la precisó: llave primaria en las 27 tablas que cambian, y el filtro del disparador se queda.
+> También corrigió su respuesta a la candidata 1, que daba por exacta la lectura por `ctid` (RESPUESTAS §3.4): con
+> el filtro del disparador no lo es. Las operaciones que reescriben una tabla (`VACUUM FULL`, `CLUSTER`,
+> `pg_repack`) solo importarían en las tablas leídas por `ctid`, y AD-EL POS no corre ninguna.
 
 **Lo que midió AD-EL POS** (cada página con su conversión a JSON, sin paralelismo):
 
@@ -500,7 +563,8 @@ leyó en más de una página, no solo las cuatro que mueven dinero: la nube comp
 | 5000 renglones del libro de ventas, por `sequence` | 84 a 96 ms |
 | 5000 renglones del libro del sistema anterior, por `sequence` | 45 ms |
 | De 5000 a 8,764 renglones por rango de `ctid` | 38 a 76 ms |
-| 5000 renglones por un UUID al azar (sin orden físico) | Alrededor de 0.5 s: no conviene |
+| 5000 renglones de una tabla que cambia, por su llave primaria (UUID al azar): 400,000 renglones con las 21 columnas de `restaurant_accounts`, después de reiniciar PostgreSQL | 28 a 46 ms (RESPUESTA RC2 §4) |
+| 5000 renglones del libro por un UUID al azar: 5 millones de renglones, sin orden físico | Alrededor de 0.5 s: no conviene. Los libros se leen por `sequence` |
 
 A un lote por segundo (sección 7 de esta guía), 2 millones de registros son unos 400 lotes: unos 7 minutos.
 
@@ -573,6 +637,16 @@ la época anterior y, después de una restauración, los que volvieron con el re
 columna `xid` un número de transacción de la base anterior, que en la base restaurada ya no significa nada. Los
 renglones de las transacciones que todavía no confirman no se ven, no se borran, y salen después por `live`.
 
+> **Decisión de AD-EL POS: adoptada, y es más que limpieza** (RESPUESTA RC2 §4, sugerencia 4). Después de
+> restaurar, esos renglones no sirven: en el mismo clúster su `xid` queda por debajo de `pg_snapshot_xmin(S0)`,
+> nunca se leerían y se acumularían para siempre; con PostgreSQL reinstalado (otro clúster, el contador empieza
+> de nuevo) pueden quedar **por encima** del contador, y se leerían en cada ciclo hasta borrarse con su `200`. Se
+> hace como dice la sugerencia, junto con reemplazar la «instantánea anterior» guardada, que también es de la
+> base anterior (el paso 3 de arriba). Una consecuencia aceptada: si al importar con la sucursal vinculada se
+> retiran productos del lote anterior (`legacyimport/write_live.go:169`), sus borrados no viajan como
+> `deleted: true`; quedan marcados «ya no está en el punto de venta» al cerrar la carga (sección 11.4), igual que
+> en una restauración. Solo pasa en una instalación sin operación propia.
+
 **Empezar una época nueva a propósito** es cambiar la semilla por otra. Es la salida segura cuando AD-EL POS ya no
 sabe qué recibió la nube, o cuando lo que debe viajar por `history` cambió. Se usa en cuatro casos:
 
@@ -603,6 +677,13 @@ inicial. Como la instalación no tiene operación propia, esa carga es casi solo
 **Sugerencia de la nube:** cambiar la semilla **en la misma transacción de la importación**. El envío revisa la
 época antes de armar cada lote, así que ningún lote de la época anterior puede salir con el historial a medias:
 por ejemplo, un corte de control que ya cuente las filas del lote nuevo cuando la nube todavía no las tiene.
+
+> **Decisión de AD-EL POS: adoptada** (RESPUESTA RC2 §4, sugerencia 5). La importación ya es una sola
+> transacción, con los candados de operación (`legacyimport/write.go:272`): cambiar ahí la semilla hace que el
+> historial nuevo y la época nueva se vean juntos. Lo hace **siempre, esté o no vinculada la instalación:** sin
+> vinculación no tiene efecto, y así la importación no consulta el estado. Los lotes ya armados de la época
+> anterior se descartan (el paso 1 de arriba); uno que esté en camino en ese momento se armó con una instantánea
+> anterior a la importación, y no trae nada del historial nuevo.
 
 La nube también deja como reemplazado un lote que **no llega** en la carga inicial de una época nueva: es lo que
 pasa al restaurar un respaldo anterior a la importación. Los cuatro casos reales están en la sección 11.5 y en
@@ -742,6 +823,10 @@ de todos quedan repartidos en dos horas. La nube no comprueba la fórmula.
 2. se envía por `live` **solo después de recibir el `200`** del lote `history` con `complete: true`. Antes de ese
    cierre la nube no compara, y un corte se compara una sola vez: enviado antes, se pierde como control.
 
+Ese corte trae, además de las tablas de arriba, **el conteo de cada tabla que la carga leyó en más de una página**
+(sin sumas; `users` y `roles`, sin la identidad de soporte). Es la comprobación de la carga por partes (sección 5
+de esta guía): una pérdida se vería ese mismo día.
+
 Mientras la carga inicial no termina, no se calcula ningún otro corte.
 
 **El historial anterior.** El último lote de la carga inicial puede traer, después de sus registros, un corte de
@@ -799,8 +884,8 @@ unidades; la cola sin conexión no cancela; y ninguna escritura vuelve a activar
 | `author_id`, `device_id` | `restaurant_events.author_id` y `device_id`. Están siempre: son `NOT NULL` y salen de la sesión |
 | `authorized_by` | Solo en `account.cancelled` con supervisor (y en eventos antiguos). `item.cancelled` e `item.modified` ya no lo llevan |
 | `released_to_kitchen` | `EXISTS (SELECT FROM app.kitchen_unit_releases k WHERE k.unit_id = u.id)` |
-| `item_id`, `version_id` | La partida de la unidad y su versión: el `id` de su `restaurant_item_versions`, que también viaja (4.3) |
-| `quantity_before` | Las unidades activas que tenía esa partida en la cuenta **antes** del cambio, como la calcula el reporte (con `restaurant_operations.response` o `before.units` del evento) |
+| `item_id`, `version_id` | La partida de la unidad (`restaurant_items`) y la versión de esa partida **con que se canceló la unidad**: el `id` de su `restaurant_item_versions`, que también viaja (4.3) |
+| `quantity_before` | Las unidades activas **de esa versión** (`version_id`) que tenía la cuenta **antes** del cambio: el renglón de la cuenta tal como lo muestra AD-EL POS. Se cuenta por versión, no por partida (abajo) |
 | `table_id`, `table_name` | La mesa de la cuenta **en el momento de la cancelación** |
 | `table_union_id`, `table_union_name` | La unión de mesas **en ese momento** (`tableunions.UnionNameAtSQL`), como ya la guarda `account_cancellations` |
 
@@ -810,12 +895,54 @@ opcionales para que un registro sin ellos siga siendo válido, pero AD-EL POS **
 la cuenta estaba en una. Con ellos la nube no necesita las tablas de uniones (`table_unions`, `table_groups`), que
 no se envían.
 
+**`quantity_before` se cuenta por versión, no por partida** (corrección 1 de la `1.0.0`; RESPUESTA RC2,
+«Corrección 1»). AD-EL POS cuenta por versión en todos lados: el renglón de la cuenta se agrupa por versión
+(`operations/accounts_read.go:236-243`), cancelar y editar toman las unidades activas de esa versión
+(`operations/amendments.go:38-40`), cancelar la cuenta agrupa por versión
+(`operations/account_cancellation.go:113-131`), y «Modificaciones de cantidades» da un renglón por versión
+(`reports/cancellations.go:386-410`). Y una cuenta puede tener **la misma partida en dos versiones activas**: se
+divide la cuenta, se edita la partida en una de las dos (sus unidades pasan a la versión nueva) y después se
+vuelven a juntar; dividir y combinar mueven las unidades sin cambiarles la versión (`operations/transfers.go:163`,
+`operations/merges.go:61`). Por eso la nube reporta una cancelación con **un renglón por cada `event_id` y
+`version_id`**: sus unidades canceladas son las que traen ese par, y la cantidad nueva es `quantity_before` menos
+ese número. Si agrupara por `event_id` e `item_id`, la cantidad nueva saldría mal, incluso negativa.
+
+**De dónde salen esos cuatro campos en cada camino** (RESPUESTA RC2 §3, «Precisión 10, en detalle»). En los
+tres, AD-EL POS los tiene dentro de la transacción de la cancelación:
+
+| Campo | `item.cancelled` (cancelar unidades) | `item.modified` (reducir al editar) | `account.cancelled` (cancelar la cuenta) |
+| --- | --- | --- | --- |
+| `event_id` | El `id` del evento lo genera Go (`newID()`) y lo inserta en la misma transacción (`operations/queries.go:66-72`). Una cancelación es un solo evento | Igual | Igual: **un evento para todas las partidas** (`account_cancellation.go:243-250`). Todas las unidades de la cuenta llevan el mismo `event_id` |
+| `item_id` | `restaurant_item_units.item_id`, `NOT NULL` (`0004_restaurant_operations.sql:130`) | Igual | Igual, para cada unidad |
+| `version_id` | `restaurant_item_units.version_id`, `NOT NULL` (`0004:131`). Es la versión de la partida pedida (`input.VersionID`), porque solo se cancelan unidades de esa versión (`cancellations.go:44`, `amendments.go:38-40`) | La versión **anterior**. Las unidades canceladas conservan su `version_id`; solo las que siguen pasan a la versión nueva (`amendment_persistence.go:41-48` contra `:56-57`). Es `before.version_id` del evento (`amendments.go:313-314`) | Su propia `version_id`. Las unidades se agrupan por versión (`account_cancellation.go:113-131`), y cada grupo va en `before.lines[]` con su `version_id` |
+| `quantity_before` | Las unidades activas de esa versión en la cuenta antes: `len(units)` de `heldUnits` (`cancellations.go:44`). Ya escrito: `restaurant_operations.response` (la cuenta como quedó, `NOT NULL`, `0004:89`), sumando el renglón activo de esa versión más las canceladas. Es la receta del reporte (`reports/cancellations.go:410-417`) | `len(before.units)` del evento: todas las activas de esa versión (`amendments.go:197`, `:317`) | `len(before.lines[i].units)` del grupo de esa versión. **Para cada partida:** el renglón de `before.lines` cuyo `version_id` es el de la unidad da `item_id` (en su registro de versión), `version_id` y `quantity_before` |
+
+En la carga inicial, las cancelaciones anteriores a la etapa de la nube los sacan de lo que ya quedó escrito, con
+esas mismas fuentes: la forma de los eventos no cambia desde la etapa 5 de AD-EL POS, `account.cancelled` existe
+desde la 9D, y ningún código borra `restaurant_events` ni `restaurant_operations`.
+
 **Sugerencia de la nube: los datos «del momento» no se leen de las tablas vivas.** El registro se arma en el
 envío, que puede ocurrir minutos después de la cancelación, o días si no había internet. Para entonces la cuenta
 pudo cambiar de mesa o salir de una unión. La mesa, la unión y la cantidad anterior hay que tomarlas de lo que
 quedó escrito en la cancelación (el evento y la historia de las uniones), o guardarlas en esa misma transacción,
 como hace `account_cancellations`. Lo demás no cambia después: una unidad cancelada no se vuelve a tocar, y las
 versiones de una partida y el `pricing_snapshot` de un pedido no se modifican.
+
+> **Decisión de AD-EL POS: adaptada** (RESPUESTA RC2 §4, sugerencia 6).
+>
+> - **Las cancelaciones nuevas:** los tres caminos guardan, en la misma transacción, una fila pequeña por unidad
+>   cancelada (o por cancelación, con sus unidades), con `event_id`, `quantity_before`, la mesa y su nombre, y la
+>   unión y su nombre de ese momento. `account_cancellations` ya lo hace con la unión
+>   (`account_cancellation.go:207-218`). `item_id` y `version_id` no hace falta guardarlos: una unidad cancelada
+>   ya no cambia.
+> - **Las anteriores a la etapa de la nube** (en la carga inicial): `event_id` y `quantity_before` salen de los
+>   eventos, con la receta del reporte (la tabla de arriba). La mesa es **la mesa actual de la cuenta**, y la unión
+>   sale de `tableunions.UnionNameAtSQL` a la hora de la cancelación. Es lo mismo que muestra hoy «Modificaciones
+>   de cantidades» (`reports/cancellations.go:63-66`), así que los dos reportes coinciden. No hay historia de mesas
+>   por cuenta: la cambian tres escrituras, y una de ellas (quitar una mesa de una unión, `table_unions.go:860`) no
+>   deja evento por cuenta.
+> - En esa misma etapa, «Modificaciones de cantidades» de AD-EL POS puede leer la mesa de esa fila nueva, para que
+>   el punto de venta y la nube sigan mostrando lo mismo.
 
 ### 12.2 `open_accounts`: la foto de las cuentas abiertas
 
@@ -889,7 +1016,8 @@ sucursal, y sirve también para la vinculación nueva.
 La lista completa está en el contrato (sección 9.8) y en MODELO §16.2.
 
 **Sí se envían** los datos de los clientes de las cuentas (nombre, teléfono y **notas**: `restaurant_accounts`
-viaja con todas sus columnas) y los nombres de usuario de los empleados. Lo decidió el propietario: quien entra a
+viaja con todas sus columnas), **las indicaciones de preparación** de los productos (`notes` y `quick_notes`,
+dentro de `quote_line`: 4.3) y los nombres de usuario de los empleados. Lo decidió el propietario: quien entra a
 la nube es el mismo dueño del negocio, que ya ve esos datos en su punto de venta. Están en
 [`docs/SECURITY.md`](SECURITY.md), sección 5, y el aviso de 1.4 los menciona.
 
@@ -909,7 +1037,7 @@ pruebas de AD-EL POS deben reproducir, byte por byte, las secciones que no neces
 | `signature_negative` | Lo que **no** debe verificar |
 | `decimal_cases` | Los importes como texto. Entre los inválidos, el número JSON que escriben `to_jsonb` y `row_to_json` |
 | `batch_envelopes` | Los sobres de los lotes, válidos e inválidos |
-| `record_cases` | Un ejemplo válido de cada tipo de registro, y los que van a cuarentena con su motivo: entre ellos, el instante que termina en `+00:00`. También, `unit_cancellation` sin sus campos nuevos y en una unión de mesas |
+| `record_cases` | Un ejemplo válido de cada tipo de registro, y los que van a cuarentena con su motivo: entre ellos, el instante que termina en `+00:00`. También, `unit_cancellation` sin sus campos nuevos y en una unión de mesas. Y desde la `1.0.0`, seis casos de las columnas excluidas: `dropped_columns` dice las que la nube descarta, y un caso sin esa clave no descarta ninguna |
 | `clock_cases` | La diferencia de hora |
 
 Las otras secciones (`sequence_scenarios`, `version_scenarios`, `epoch_scenarios`, `checkpoint_scenarios` y
@@ -985,7 +1113,7 @@ nube.
 
 ---
 
-## 16. Lo que ya se confirmó, y lo que falta
+## 16. Lo que ya se confirmó, y lo que falta por comprobar
 
 ### 16.1 Las ocho preguntas de la candidata 1
 
@@ -1006,46 +1134,73 @@ Además, de los 27 reportes que leen también el historial anterior, 24 se repro
 y 3 no. Para esos 3 son los campos nuevos de `unit_cancellation` y los dos tipos nuevos
 (`restaurant_item_versions` y `cash_shift_reports`).
 
-### 16.2 Lo que falta para la `v1.0.0`
+### 16.2 La candidata 2: confirmada, y la `1.0.0`
 
-**Que AD-EL POS confirme la candidata 2.** [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md) lista cada
-cambio y dónde quedó, para no releer todo. La versión definitiva será este mismo contrato con el número cambiado.
+AD-EL POS revisó la candidata 2 contra su código y la confirmó (RESPUESTA RC2), con dos correcciones de texto y
+una precisión del propietario. Las tres entraron a la **`1.0.0`**, sin una candidata 3.
+[`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md) lista cada cambio y dónde quedó.
 
-Al aplicar los cambios, la nube agregó precisiones que las respuestas no traían. Conviene revisarlas una por una:
+| Qué | Cómo quedó | Dónde |
+| --- | --- | --- |
+| **Corrección 1** | `quantity_before` se cuenta **por versión**, no por partida. Una cancelación se reporta con un renglón por cada `event_id` y `version_id` | Contrato, sección 10.1; 12.1 |
+| **Corrección 2** | `quote_line` trae también **las indicaciones de preparación** (`notes` y `quick_notes`). AD-EL POS no las quita | Contrato, secciones 9.5 y 9.8; 1.4, 4.3 y sección 14 de esta guía |
+| **Las columnas excluidas** | Si llega una columna que su tipo excluye, la nube la **descarta sin guardarla**, con una alerta. No cambia nada de lo que envía AD-EL POS | Contrato, secciones 8.6 y 8.7; 4.3 |
 
-| Precisión | Dónde |
-| --- | --- |
-| En la carga inicial, un registro de un tipo que cambia que llega dos veces con la misma versión y otro contenido **no deja alerta** | Contrato, secciones 8.2 y 8.5; sección 5 de esta guía |
-| La versión de la carga inicial debe ser **menor** que la de cualquier cambio enviado por `live` (`1` y posición más 1 son la forma recomendada) | Contrato, sección 8.2 |
-| Los borrados de las filas `legacy_*` de un lote reemplazado **no se envían** | Contrato, sección 9.7; 4.3 |
-| Un registro puede citar al usuario reservado de soporte, que no viaja | Contrato, sección 9.4 |
-| `GET /api/health` está fuera de `/api/v1`, y un rechazo al vincular no gasta la clave pero sí cuenta como intento | Contrato, secciones 3.2 y 6.4; 1.2 |
-| Un renglón de `legacy_import_batches` que llega **borrado** también deja su lote como reemplazado | Contrato, sección 11.5 |
-| Un lote reemplazado que vuelve con `status: "completed"` queda vigente **al cerrarse** la carga inicial de esa época, no antes | Contrato, sección 11.5 |
-| El corte de control cuenta **solo los renglones que viajan** | Contrato, sección 12.3; sección 11 de esta guía |
-| El corte va al final del **último** lote de su instantánea, y el posterior a la carga sale después del `200` de `complete: true` | Contrato, sección 12.3; sección 11 de esta guía |
-| Los ocho campos nuevos de `unit_cancellation` son opcionales en el esquema, pero se envían **siempre que se tengan**: el contrato da por hecho que `event_id`, `item_id`, `version_id` y `quantity_before` existen en toda cancelación | Contrato, sección 10.1; 12.1 |
-| El contrato **no define las claves de `quote_line`**: viaja tal cual, y el de los vectores es solo ilustrativo | Contrato, sección 9.5; 4.3 |
+**Las once precisiones** que la nube agregó al aplicar los cambios de la candidata 1. AD-EL POS las confirmó una
+por una (RESPUESTA RC2 §3):
 
-Y las **sugerencias de la nube** de esta guía, que AD-EL POS decide si toma:
+| Precisión | Dónde | Qué respondió AD-EL POS |
+| --- | --- | --- |
+| En la carga inicial, un registro de un tipo que cambia que llega dos veces con la misma versión y otro contenido **no deja alerta** | Contrato, secciones 8.2 y 8.5; sección 5 de esta guía | **Confirmada.** Con la regla de la sección 5 de esta guía, a AD-EL POS no le pasa: queda como tolerancia de la nube |
+| La versión de la carga inicial debe ser **menor** que la de cualquier cambio enviado por `live` (`1` y posición más 1 son la forma recomendada) | Contrato, sección 8.2 | **Confirmada.** La posición sale de una identidad que empieza en 1: `live` manda 2 o más |
+| Los borrados de las filas `legacy_*` de un lote reemplazado **no se envían** | Contrato, sección 9.7; 4.3 | **Confirmada.** Sin disparador en esas tablas, nunca llegan a la tabla de salida |
+| Un registro puede citar al usuario reservado de soporte, que no viaja | Contrato, sección 9.4 | **Confirmada.** Ese usuario puede operar, así que aparece en `created_by`, `author_id` y otras columnas |
+| `GET /api/health` está fuera de `/api/v1`, y un rechazo al vincular no gasta la clave pero sí cuenta como intento | Contrato, secciones 3.2 y 6.4; 1.2 | **Confirmada.** La dirección que guarde AD-EL POS terminará en `/api/v1` |
+| Un renglón de `legacy_import_batches` que llega **borrado** también deja su lote como reemplazado | Contrato, sección 11.5 | **Confirmada**, y con AD-EL POS nunca pasa: ningún código borra renglones de esa tabla |
+| Un lote reemplazado que vuelve con `status: "completed"` queda vigente **al cerrarse** la carga inicial de esa época, no antes | Contrato, sección 11.5 | **Confirmada.** Es el caso de restaurar un respaldo tomado entre la importación y su reemplazo |
+| El corte de control cuenta **solo los renglones que viajan** | Contrato, sección 12.3; sección 11 de esta guía | **Confirmada.** Si un corte incluye `users` o `roles`, se cuentan sin la identidad de soporte |
+| El corte va al final del **último** lote de su instantánea, y el posterior a la carga sale después del `200` de `complete: true` | Contrato, sección 12.3; sección 11 de esta guía | **Confirmada.** Ese corte se calcula en el primer ciclo de `live` después de ese `200` |
+| Los ocho campos nuevos de `unit_cancellation` son opcionales en el esquema, pero se envían **siempre que se tengan**: el contrato da por hecho que `event_id`, `item_id`, `version_id` y `quantity_before` existen en toda cancelación | Contrato, sección 10.1; 12.1 | **Confirmada en los tres caminos**, con la corrección 1. La mesa y la unión no siempre existen: por eso son opcionales |
+| El contrato **no define las claves de `quote_line`**: viaja tal cual, y el de los vectores es solo ilustrativo | Contrato, sección 9.5; 4.3 | **Confirmada**, con la corrección 2. Su profundidad máxima es de 29 niveles, dentro de los 32 que admite la sección 2.4 |
 
-| Sugerencia | Dónde |
-| --- | --- |
-| Que la tabla de salida no crezca sola mientras la instalación no está vinculada | 4.2 |
-| Que las once tablas `legacy_*` que solo se agregan no lleven disparador | 4.3 |
-| El cuidado al juntar la lectura por `ctid` con el filtro del disparador. **Es la única que toca la exactitud de la carga inicial:** conviene que AD-EL POS la revise contra su diseño | Sección 5 de esta guía |
-| Vaciar la tabla de salida al empezar una época | Sección 6 de esta guía |
-| Cambiar la semilla en la misma transacción de la importación del historial | Sección 6 de esta guía |
-| De dónde tomar los datos «del momento» de una cancelación | 12.1 |
+**Las seis sugerencias de la nube** de esta guía. No son parte del contrato, y AD-EL POS ya decidió sobre cada
+una (RESPUESTA RC2 §4):
+
+| # | Sugerencia | Dónde | Decisión de AD-EL POS |
+| --- | --- | --- | --- |
+| 1 | El cuidado al juntar la lectura por `ctid` con el filtro del disparador | Sección 5 de esta guía | **Adaptada, con una regla exacta:** las tablas que cambian, siempre por su llave primaria; el disparador conserva su filtro |
+| 2 | Que la tabla de salida no crezca sola mientras la instalación no está vinculada | 4.2 | **Adaptada:** el trabajo de fondo la vacía en cada ciclo; no se impide que el disparador escriba |
+| 3 | Que las once tablas `legacy_*` que solo se agregan no lleven disparador | 4.3 | **Adoptada.** `legacy_import_batches` sí lo lleva |
+| 4 | Vaciar la tabla de salida al empezar una época | Sección 6 de esta guía | **Adoptada, y es más que limpieza:** después de restaurar, esos renglones traen números de transacción de la base anterior |
+| 5 | Cambiar la semilla en la misma transacción de la importación del historial | Sección 6 de esta guía | **Adoptada:** siempre, esté o no vinculada la instalación |
+| 6 | De dónde tomar los datos «del momento» de una cancelación | 12.1 | **Adaptada:** una fila pequeña por cancelación, en su misma transacción; y una receta para las anteriores a la nube |
 
 ### 16.3 Lo que nadie ha comprobado todavía
 
-AD-EL POS lo dejó dicho (RESPUESTAS §3.13). Saldrá al implementar y al probar en una instalación real:
+**Resuelto con la revisión de la candidata 2:**
 
-- el costo de los cortes y de la carga inicial en una computadora de restaurante, con disco frío o mecánico;
-- la compresión real de los lotes (el texto de las pruebas comprime peor que el real);
-- el volumen real de renglones de la tabla de salida por día;
-- si la instalación real tiene cancelaciones `account.void` de sus primeras etapas, que el contrato no cubre;
-- el efecto de `pg_upgrade` en la época (debería cambiarla; AD-EL POS no lo usa hoy).
+- **`account.void` nunca canceló unidades.** Ese evento antiguo solo anulaba cuentas sin productos activos, así
+  que no hay cancelaciones de las primeras etapas que el contrato no cubra (RESPUESTA RC2 §3).
+- **El costo de leer por llave primaria** una tabla que cambia: de 28 a 46 ms por página de 5000, con la caché del
+  sistema caliente y una tabla sintética (sección 5 de esta guía). Falta medirlo en una computadora de restaurante
+  (abajo).
+
+**Sigue abierto.** AD-EL POS lo dejó dicho (RESPUESTAS §3.13 y RESPUESTA RC2 §6). Saldrá al implementar y al
+probar en una instalación real:
+
+- **El serializador todavía no existe.** Que nunca enviará una columna excluida es un compromiso del diseño: lo
+  comprobará la prueba de 4.3 en la etapa de implementación.
+- **Los datos de la instalación real**, que no se consultaron: que toda unidad cancelada tenga su evento, que toda
+  `item.cancelled` tenga su respuesta de operación, y si existe alguna cuenta con la misma partida en dos versiones
+  activas. El código lo garantiza desde la etapa 5 de AD-EL POS. La consulta de solo lectura para comprobarlo:
+  unidades con `state = 'cancelled'` sin un evento `item.cancelled`, `item.modified` o `account.cancelled` de su
+  cuenta que las nombre en `after.unit_ids` o en `after.cancelled_unit_ids`.
+- **El costo en una computadora de restaurante**, con disco frío o mecánico: el de los cortes, el de la carga
+  inicial y el de leer por llave primaria.
+- **La prueba del `ctid` con la operación real.** Intercaló los cambios en orden, sin escritores concurrentes, y
+  en una tabla sintética. El mecanismo no depende de la concurrencia, pero no se repitió con las tablas reales.
+- La compresión real de los lotes (el texto de las pruebas comprime peor que el real).
+- El volumen real de renglones de la tabla de salida por día.
+- El efecto de `pg_upgrade` en la época (debería cambiarla; AD-EL POS no lo usa hoy).
 
 El trabajo que le toca a AD-EL POS, en orden y con su tamaño, está en RESPUESTAS §5.

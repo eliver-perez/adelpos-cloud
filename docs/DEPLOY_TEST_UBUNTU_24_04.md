@@ -21,7 +21,8 @@ que se podía probar fuera de Linux (`deploy/README.md` dice qué y cómo); las 
 ejecutar. Por eso importa respetar cada «Debes ver».
 
 **Si el VPS ya tiene instalada la `1.0.0-rc.1`**, no repitas la guía: ve directo al
-[paso 14](#14-actualizar-de-100-rc1-a-100-rc2), que corrige el respaldo y actualiza el programa.
+[paso 14](#14-actualizar-de-100-rc1-a-100-rc2), que corrige el respaldo y actualiza el programa. **Si ya tiene la
+`1.0.0-rc.2`**, ve al [paso 15](#15-actualizar-de-100-rc2-a-100), que solo cambia el programa.
 
 ## Qué queda instalado
 
@@ -565,7 +566,7 @@ adelcloud-test version
 **Debes ver:**
 
 ```
-adelcloud 1.0.0-rc.2
+adelcloud 1.0.0
 ```
 
 `adelcloud-test` es el comando para administrar la nube: corre el programa con los dos archivos de configuración.
@@ -699,7 +700,7 @@ sudo journalctl -u adelcloud-test-api.service -n 3 --no-pager
 **Debes ver** `active`, y en el diario un renglón como este (el número de llaves puede ser otro):
 
 ```
-level=INFO msg="ADEL POS Cloud escuchando" version=1.0.0-rc.2 address=127.0.0.1:8710 environment=test public_host=cloud.sicrat.com license_keys=1
+level=INFO msg="ADEL POS Cloud escuchando" version=1.0.0 address=127.0.0.1:8710 environment=test public_host=cloud.sicrat.com license_keys=1
 ```
 
 Si dice `activating` o `failed`, el diario explica por qué. Los motivos más comunes están en el anexo B.
@@ -1091,13 +1092,6 @@ sudo adelcloud-test admin sucursal-crear --cuenta EL-IDENTIFICADOR-DE-LA-CUENTA 
 sudo adelcloud-test admin clave-generar --sucursal EL-IDENTIFICADOR-DE-LA-SUCURSAL
 ```
 
-**Si se te pasó apuntar un identificador, no vuelvas a crear la cuenta ni la sucursal.** Este comando muestra
-todas las cuentas con sus sucursales, y de cada una su `Identificador` y su `Licencia (license_id)`:
-
-```bash
-sudo adelcloud-test admin listar
-```
-
 **Debes ver:**
 
 ```
@@ -1108,6 +1102,13 @@ Clave de conexión:  CLD-XXXX-XXXX-XXXX
 
 Es de un solo uso. Esta es la única vez que se muestra: la nube no la guarda,
 solo su huella. Entrégala al dueño por un medio seguro; se captura en AD-EL POS.
+```
+
+**Si se te pasó apuntar un identificador, no vuelvas a crear la cuenta ni la sucursal.** Este comando muestra
+todas las cuentas con sus sucursales, y de cada una su `Identificador` y su `Licencia (license_id)`:
+
+```bash
+sudo adelcloud-test admin listar
 ```
 
 **e) Vincular.** **En la Mac:**
@@ -1197,7 +1198,8 @@ La cuenta de prueba puede quedarse. Para dejar libre la sucursal:
    instalar los que cambiaron, con el mismo comando `install` de su paso. Después de cambiar una unidad de
    systemd: `sudo systemctl daemon-reload` y reiniciar el servicio.
 
-Si la versión nueva trae pasos propios, tiene su apartado: el de la `1.0.0-rc.2` es el paso 14.
+Si la versión nueva trae pasos propios, tiene su apartado: el de la `1.0.0-rc.2` es el paso 14, y el de la
+`1.0.0`, el paso 15.
 
 Mientras la API está detenida (unos segundos), los puntos de venta reciben un error `502` de Nginx. No pierden
 nada: guardan sus lotes y los envían después.
@@ -1396,6 +1398,117 @@ Con esto el VPS queda en la `1.0.0-rc.2`.
 **Para volver atrás** es el paso 13.2 en su segundo caso: como `migrate` aplicó una migración, hay que regresar
 primero la base al respaldo que hizo el paso 14.4 y después el programa. El respaldo corregido (el guion y la
 unidad nuevos) se queda: no depende de la versión del programa.
+
+---
+
+## 15. Actualizar de 1.0.0-rc.2 a 1.0.0
+
+Para el VPS que ya tiene instalada la `1.0.0-rc.2` (el paso 14). Es el paso 13.1 y una comprobación corta.
+
+Qué cambia en el VPS: **solo el programa**, que pasa a la `1.0.0`.
+
+No cambian:
+
+- **la base:** esta versión no trae ninguna migración nueva, y `migrate` debe decir que ya estaba al día;
+- **los archivos de `deploy/`:** ninguno cambió. No hay que copiar la carpeta otra vez ni volver a instalar el
+  guion del respaldo, las unidades de systemd o la configuración de Nginx;
+- la configuración (`config.env` y `owner.env`), las llaves de licencias y el certificado.
+
+Qué hace distinto el programa nuevo: si un punto de venta manda una columna que el contrato excluye de su tipo,
+la nube ya no la guarda. La descarta, tampoco guarda el cuerpo de ese lote y deja una alerta
+`excluded_columns_dropped`. Lo que la nube ya tenía guardado no cambia. A este VPS solo le ha enviado datos el
+simulador, que nunca manda una de esas columnas.
+
+### 15.1 Actualizar el programa
+
+**En la Mac**, desde la raíz del repositorio, ya con la versión `1.0.0` (la etiqueta `v1.0.0`). Compila para el
+procesador del VPS y copia, como en los pasos 5.1 y 5.2. Si el procesador era `x86_64` (si era `aarch64`, con
+`GOARCH=arm64`):
+
+```bash
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/adelcloud-linux ./cmd/adelcloud
+shasum -a 256 dist/adelcloud-linux
+scp dist/adelcloud-linux USUARIO@IP_DEL_VPS:adelcloud-nuevo
+```
+
+**Debes ver** la huella SHA-256 del programa. **Apúntala.**
+
+**En el VPS.** Compara la huella y haz un respaldo:
+
+```bash
+sha256sum ~/adelcloud-nuevo
+sudo systemctl start adelcloud-test-backup.service
+sudo journalctl -u adelcloud-test-backup.service -n 4 --no-pager
+```
+
+**Debes ver** la misma huella que en la Mac, letra por letra, y los cuatro renglones de un respaldo que salió
+bien, con `Respaldo terminado`. **Si no ves `Respaldo terminado`, detente aquí** (paso 14.2).
+
+Guarda el programa actual, instala el nuevo, migra y arranca:
+
+```bash
+sudo cp -p /srv/adelpos-cloud/test/bin/adelcloud /srv/adelpos-cloud/test/bin/adelcloud.anterior
+sudo systemctl stop adelcloud-test-api.service
+sudo install -o root -g root -m 0755 ~/adelcloud-nuevo /srv/adelpos-cloud/test/bin/adelcloud
+rm ~/adelcloud-nuevo
+adelcloud-test version
+sudo adelcloud-test migrate
+sudo systemctl start adelcloud-test-api.service
+sleep 2
+systemctl is-active adelcloud-test-api.service
+curl -s https://cloud.sicrat.com/api/health; echo
+```
+
+**Debes ver**, en ese orden:
+
+```
+adelcloud 1.0.0
+La base de datos ya estaba al día: no había migraciones pendientes.
+active
+{"status":"ok","environment":"test"}
+```
+
+**`migrate` debe decir que la base ya estaba al día.** Si en su lugar aplica alguna migración, el VPS no tenía la
+`1.0.0-rc.2`: apúntalo, porque cambia cómo se vuelve atrás (paso 13.2), y revisa el paso 14, que además corrige
+el respaldo.
+
+El punto 4 del paso 13.1 (los archivos de `deploy/`) no aplica esta vez: ninguno cambió.
+
+### 15.2 Comprobar con el simulador
+
+Con la misma carpeta del simulador que ya está vinculada (`$HOME/adelcloud-sim-prueba`). No hace falta vincularla
+otra vez ni tocar su licencia.
+
+**En la Mac**, desde la raíz del repositorio:
+
+```bash
+go build -o dist/pos-simulator ./tools/pos-simulator
+SIM="$HOME/adelcloud-sim-prueba"
+dist/pos-simulator estado --carpeta "$SIM"
+dist/pos-simulator operar --carpeta "$SIM" --cuentas 5
+dist/pos-simulator corte-control --carpeta "$SIM"
+```
+
+**Debes ver**, en ese orden:
+
+- de `estado`: `Vinculada:          sí, con la sucursal «Centro» …`, `Función cloud:      activa (active)`,
+  `Carga inicial:      completa, …` y `En cuarentena:      0 registros`;
+- de `operar`: `Operación simulada: 5 cuentas, …` y un lote `live` con `en cuarentena 0`;
+- de `corte-control`: `El corte de control cuadra: la nube tiene lo mismo que esta base.`
+
+**En el VPS:**
+
+```bash
+sudo adelcloud-test admin alertas
+```
+
+**Debes ver** las mismas alertas que había antes de actualizar: **ninguna nueva**, y ninguna de tipo
+`excluded_columns_dropped`, `control_mismatch` ni `record_quarantined`.
+
+Con esto el VPS queda en la `1.0.0`.
+
+**Para volver atrás** es el paso 13.2 en su primer caso: como `migrate` dijo que la base ya estaba al día, basta
+con regresar el programa.
 
 ---
 

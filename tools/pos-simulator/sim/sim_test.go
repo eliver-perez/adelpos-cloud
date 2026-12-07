@@ -110,6 +110,11 @@ func checkRecord(t *testing.T, record map[string]any) {
 	if checked.Problem != nil {
 		t.Fatalf("el registro %s/%s iría a cuarentena: %s en «%s»: %s", recordType, id, checked.Problem.Code, checked.Problem.Column, checked.Problem.Message)
 	}
+	// Como AD-EL POS, el simulador arma cada registro solo con las columnas del contrato: la
+	// nube no debe tener que descartar ninguna (contrato, sección 8.6).
+	if len(checked.Dropped) > 0 {
+		t.Fatalf("el registro %s/%s trae columnas que el contrato excluye de su tipo: %v", recordType, id, checked.Dropped)
+	}
 	if deleted {
 		return
 	}
@@ -959,8 +964,8 @@ func TestLiveBatchesAreValid(t *testing.T) {
 		inBatch := map[string]bool{}
 		for position := range batch.Records {
 			record := &batch.Records[position]
-			if checked := cloudcontract.CheckRecord(record); checked.Type == nil || checked.Problem != nil {
-				t.Fatalf("el registro %s/%s del lote %s no es válido", record.Type, record.ID, pending.File)
+			if checked := cloudcontract.CheckRecord(record); checked.Type == nil || checked.Problem != nil || len(checked.Dropped) > 0 {
+				t.Fatalf("el registro %s/%s del lote %s no es válido, o trae columnas excluidas", record.Type, record.ID, pending.File)
 			}
 			unique := key(record.Type, record.ID)
 			if inBatch[unique] {

@@ -1,6 +1,6 @@
 {
-  "fixture_version": "1.0.0-rc.2",
-  "contract": "Contrato v1 entre AD-EL POS y ADEL POS Cloud (versión 1.0.0-rc.2)",
+  "fixture_version": "1.0.0",
+  "contract": "Contrato v1 entre AD-EL POS y ADEL POS Cloud (versión 1.0.0)",
   "warning": "Archivo generado por contracts/v1/generate-fixtures: no lo edites a mano. Las semillas y las llaves son públicas y solo sirven para pruebas.",
   "environment": "test",
   "host": "cloud.sicrat.com",
@@ -5261,6 +5261,204 @@
       "problem": "id_mismatch",
       "column": "id",
       "schema_valid": null
+    },
+    {
+      "name": "excluded_column_request_is_dropped",
+      "description": "Una versión de partida que trae request, una columna que el contrato excluye de su tipo: el registro se aplica sin ella y la nube deja la alerta excluded_columns_dropped. Su forma canónica es la del caso valid_restaurant_item_versions (comparar canonical_sha256).",
+      "record": {
+        "type": "restaurant_item_versions",
+        "id": "dd6bd06e-d332-4a76-ae8f-8fe112b545fd",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "dd6bd06e-d332-4a76-ae8f-8fe112b545fd",
+          "item_id": "1e77875e-d694-4939-834f-680c1ca83374",
+          "version": 1,
+          "quote_line": {
+            "category_id": "a39d98ce-1361-4835-a9b9-9ae2b253b244",
+            "category_name": "Tacos",
+            "groups": [
+              {
+                "name": "Salsa",
+                "options": [
+                  {
+                    "name": "Salsa verde",
+                    "price": "0.00",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ],
+            "name": "Tacos al pastor (orden)",
+            "promotion": "0.00",
+            "subtotal": "85.00",
+            "total": "85.00"
+          },
+          "created_at": "2026-12-01T17:06:00Z",
+          "request": {
+            "notes": "Sin cebolla",
+            "product_id": "a95b720a-460f-426a-a87a-4a83c7e319e1",
+            "quantity": 1
+          }
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "ff3a448676aed87f3fb36f36bec49bf3482fd02c579235945d483229e629dd2f",
+      "canonical": "{\"created_at\":\"2026-12-01T17:06:00Z\",\"id\":\"dd6bd06e-d332-4a76-ae8f-8fe112b545fd\",\"item_id\":\"1e77875e-d694-4939-834f-680c1ca83374\",\"quote_line\":{\"category_id\":\"a39d98ce-1361-4835-a9b9-9ae2b253b244\",\"category_name\":\"Tacos\",\"groups\":[{\"name\":\"Salsa\",\"options\":[{\"name\":\"Salsa verde\",\"price\":\"0.00\",\"quantity\":1}]}],\"name\":\"Tacos al pastor (orden)\",\"promotion\":\"0.00\",\"subtotal\":\"85.00\",\"total\":\"85.00\"},\"version\":1}",
+      "dropped_columns": [
+        "request"
+      ],
+      "schema_valid": true
+    },
+    {
+      "name": "excluded_column_snapshot_is_dropped",
+      "description": "Un corte de caja que trae snapshot, el documento completo del corte, que el contrato excluye de su tipo: el registro se aplica sin él. Su forma canónica es la del caso valid_cash_shift_reports.",
+      "record": {
+        "type": "cash_shift_reports",
+        "id": "020edec9-4c55-46e1-8447-bba439e11921",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "020edec9-4c55-46e1-8447-bba439e11921",
+          "shift_id": "f83ca4c7-4bde-4793-816e-4eca18f0ad72",
+          "kind": "partial",
+          "sequence": 1,
+          "covered_from": "2026-12-01T14:00:00Z",
+          "covered_to": "2026-12-01T18:00:00Z",
+          "created_by": "bedcbc49-c855-4381-b701-534a2d5d516f",
+          "device_id": "bf623f45-31dc-461f-bf49-e2bb612d300e",
+          "operation_id": "a9119812-d206-4c6f-a2fa-51ff514d2d39",
+          "created_at": "2026-12-01T18:00:05Z",
+          "snapshot": {
+            "cash_expected": "830.00",
+            "sales_total": "1250.00"
+          }
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "1fcb9f57201e24ebdd7346a14bc5415c3d7e385a349d2cc58da1aa97ebe93e7b",
+      "canonical": "{\"covered_from\":\"2026-12-01T14:00:00Z\",\"covered_to\":\"2026-12-01T18:00:00Z\",\"created_at\":\"2026-12-01T18:00:05Z\",\"created_by\":\"bedcbc49-c855-4381-b701-534a2d5d516f\",\"device_id\":\"bf623f45-31dc-461f-bf49-e2bb612d300e\",\"id\":\"020edec9-4c55-46e1-8447-bba439e11921\",\"kind\":\"partial\",\"operation_id\":\"a9119812-d206-4c6f-a2fa-51ff514d2d39\",\"sequence\":1,\"shift_id\":\"f83ca4c7-4bde-4793-816e-4eca18f0ad72\"}",
+      "dropped_columns": [
+        "snapshot"
+      ],
+      "schema_valid": true
+    },
+    {
+      "name": "forbidden_column_wins_over_excluded",
+      "description": "Un usuario que trae una columna prohibida (password_hash) y otra que su tipo excluye (pin_set_at): gana la prohibida. El registro va a cuarentena y no se guarda nada de su contenido.",
+      "record": {
+        "type": "users",
+        "id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "bedcbc49-c855-4381-b701-534a2d5d516f",
+          "username": "ana",
+          "display_name": "Ana López",
+          "role_id": "14380181-0886-441e-8d21-344b8a41b1f4",
+          "active": true,
+          "created_at": "2026-12-01T12:00:00Z",
+          "updated_at": "2026-12-01T12:00:00Z",
+          "short_name": "Ana",
+          "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA",
+          "pin_set_at": "2026-12-01T12:00:00Z"
+        }
+      },
+      "known_type": true,
+      "result": "quarantine",
+      "problem": "forbidden_column",
+      "column": "password_hash",
+      "schema_valid": false
+    },
+    {
+      "name": "unknown_column_next_to_an_excluded_one",
+      "description": "Un rol con una columna que la nube no conoce (badge_color) y otra que su tipo excluye (reserved): la desconocida se guarda y la excluida no. Su forma canónica es la del caso valid_unknown_column.",
+      "record": {
+        "type": "roles",
+        "id": "14380181-0886-441e-8d21-344b8a41b1f4",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "14380181-0886-441e-8d21-344b8a41b1f4",
+          "code": "waiter",
+          "name": "Mesero",
+          "badge_color": "#336699",
+          "reserved": false
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "4eecbc77fb4605e0afc64fe5b8276cbabb785cf0b09f7be23b2cb4ffaff4519c",
+      "canonical": "{\"badge_color\":\"#336699\",\"code\":\"waiter\",\"id\":\"14380181-0886-441e-8d21-344b8a41b1f4\",\"name\":\"Mesero\"}",
+      "dropped_columns": [
+        "reserved"
+      ],
+      "schema_valid": true
+    },
+    {
+      "name": "excluded_name_inside_quote_line_is_kept",
+      "description": "Una versión de partida cuyo quote_line trae, por dentro, claves que se llaman como columnas excluidas (request, tax_rate): no se tocan. La regla solo mira las claves de primer nivel de data.",
+      "record": {
+        "type": "restaurant_item_versions",
+        "id": "dd6bd06e-d332-4a76-ae8f-8fe112b545fd",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "dd6bd06e-d332-4a76-ae8f-8fe112b545fd",
+          "item_id": "1e77875e-d694-4939-834f-680c1ca83374",
+          "version": 1,
+          "quote_line": {
+            "name": "Tacos al pastor (orden)",
+            "request": {
+              "notes": "Sin cebolla"
+            },
+            "tax_rate": "16.00",
+            "total": "85.00"
+          },
+          "created_at": "2026-12-01T17:06:00Z"
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "6b7a38c254c961d7723f8a79627ad59673e99c8b9dabd38ecd16a4844c83aa71",
+      "canonical": "{\"created_at\":\"2026-12-01T17:06:00Z\",\"id\":\"dd6bd06e-d332-4a76-ae8f-8fe112b545fd\",\"item_id\":\"1e77875e-d694-4939-834f-680c1ca83374\",\"quote_line\":{\"name\":\"Tacos al pastor (orden)\",\"request\":{\"notes\":\"Sin cebolla\"},\"tax_rate\":\"16.00\",\"total\":\"85.00\"},\"version\":1}",
+      "schema_valid": true
+    },
+    {
+      "name": "same_record_with_an_excluded_column",
+      "description": "El mismo rol del caso valid_roles, con la misma versión y una columna que su tipo excluye (created_at). La forma canónica es la misma (comparar canonical_sha256): si la nube ya tenía el registro, no cambia nada y no se crea la alerta record_changed_same_version.",
+      "record": {
+        "type": "roles",
+        "id": "14380181-0886-441e-8d21-344b8a41b1f4",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "id": "14380181-0886-441e-8d21-344b8a41b1f4",
+          "code": "waiter",
+          "name": "Mesero",
+          "created_at": "2026-12-01T12:00:00Z"
+        }
+      },
+      "known_type": true,
+      "result": "valid",
+      "problem": null,
+      "column": null,
+      "canonical_sha256": "2e7649c14be3243fe9255fe1cbe6e2b660dcfb3c658538079ae38bd26f0a422d",
+      "canonical": "{\"code\":\"waiter\",\"id\":\"14380181-0886-441e-8d21-344b8a41b1f4\",\"name\":\"Mesero\"}",
+      "dropped_columns": [
+        "created_at"
+      ],
+      "schema_valid": true
     }
   ],
   "scenario_format": {

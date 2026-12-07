@@ -327,7 +327,7 @@ type QuarantineRow struct {
 	BatchID    string
 	ReceivedAt time.Time
 	// HasRaw dice si se guardó el contenido original. Nunca se guarda si traía una columna
-	// prohibida.
+	// prohibida o una que el contrato excluye de su tipo.
 	HasRaw bool
 }
 

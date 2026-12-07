@@ -2,81 +2,62 @@
 
 ## 1. Etapa y prompt vigente
 
-**Etapa terminada:** la etapa 2, contrato `1.0.0-rc.2` (candidata 2) y correcciones de la instalación, el 4 de
-diciembre de 2026. Prompt: `docs/ETAPAS/ETAPA_2_CONTRATO_V1_0_0_Y_CORRECCIONES.md`.
+**Etapa terminada: el cierre de la etapa 2, con el contrato `1.0.0`.** Prompt:
+`docs/ETAPAS/ETAPA_2_CIERRE_CONTRATO_V1_0_0.md`. Fuente: `docs/referencia/RESPUESTA_CONTRATO_NUBE_RC2.md` (la
+respuesta de AD-EL POS a la candidata 2).
 
-El código de la etapa 2 está **sin subir**: el commit y la etiqueta `v1.0.0-rc.2` los hace el propietario. Hasta
-entonces `git status` muestra todo como modificado o nuevo, y es correcto. La etapa 1 es el commit `a8346e6`
-(`v1.0.0-rc.1`), instalada en el VPS.
+El trabajo está **sin subir**: todo lo que `git status` muestra como modificado o nuevo es de este cierre, sobre el
+commit `1ab9974` (etiqueta `v1.0.0-rc.2`). El propietario revisa, hace el commit y pone la etiqueta `v1.0.0`.
 
-No hay prompt de una etapa 3. Lo que sigue es corto y está en «Siguiente».
+**No hay un prompt para la etapa que sigue.** Si la sesión nueva no trae uno, pregunta al propietario qué sigue
+antes de tocar nada.
 
 ## 2. Plan
 
-Los 13 pasos de la etapa 2, todos hechos:
-
-1. [x] Leer el prompt y las respuestas, y comprobar la línea base.
-2. [x] Decisiones del propietario (D-087 a D-093).
-3. [x] Versionar `docs/` (sin secretos) y corregir los enlaces.
-4. [x] Tipos y columnas del contrato (C6.4, C7, C8, C9, C12): `tools/contract-schemas` y lo generado.
-5. [x] El documento del contrato y sus piezas a mano (C1 a C16, salvo C13), con la versión `1.0.0-rc.2`.
-6. [x] Servicio: el historial reemplazado (migración `0002`, `internal/ingest/legacy.go`, D-099).
-7. [x] Servicio: revisión de C2 y C3 (D-097 y D-100).
-8. [x] Vectores: 7 escenarios y 9 casos nuevos, recorridos por HTTP.
-9. [x] Simulador y `scripts/e2e-local.sh` (23 pasos; D-101 a D-103).
-10. [x] Instalación: el respaldo como `postgres` (D-104) y el paso 14 de la guía.
-11. [x] Guía de integración reescrita, y la consulta de entorno en la referencia y el simulador (D-105).
-12. [x] Documentos: `contracts/v1/CAMBIOS.md`, `docs/ARQUITECTURA.md`, `docs/SECURITY.md`, `README.md`, `AVANCE.md`.
-13. [x] Cierre: la revisión del prompt §8.1 completa, con la prueba de volumen, y la entrega de §8.2. Los
-        resultados están en `AVANCE.md`, «Etapa 2».
+1. [x] Leer el prompt y la respuesta, reescribir este archivo y comprobar la línea base.
+2. [x] Decisiones del propietario en `docs/DECISIONS.md` (D-106 a D-110).
+3. [x] Corrección 1, `quantity_before` por versión: contrato §10.1 y guía 12.1.
+4. [x] Corrección 2, `quote_line` trae las indicaciones: contrato §9.5 y §9.8; guía 1.4, 4.3 y 14;
+       `docs/SECURITY.md` §3.4 y §5.1; `contracts/v1/CAMBIOS.md` §4.1 (precisión 11).
+5. [x] Columnas excluidas, el servicio: descartar sin guardar, la alerta `excluded_columns_dropped` por lote, no
+       guardar el cuerpo del lote y el conteo en la respuesta.
+6. [x] Columnas excluidas, el contrato: §8.6, §8.7, §9.1 y el anexo A; `responses.schema.json` y `openapi.yaml`;
+       `docs/SECURITY.md` §3.4 y §4.4; decisiones D-111 a D-115.
+7. [x] Columnas excluidas, vectores y pruebas: seis casos nuevos en `record_cases` (100), recorridos por HTTP, y
+       `TestExcludedColumnIsNotKeptAnywhere`.
+8. [x] Guía de integración: la regla del `ctid` (sección 5), la decisión de AD-EL POS en cada sugerencia y la
+       sección 16.
+9. [x] Guía de instalación: el inciso d del paso 12 y el paso 15, «Actualizar de 1.0.0-rc.2 a 1.0.0».
+10. [x] La versión `1.0.0` en todas las piezas, regenerado; contrato §17.3; `CAMBIOS.md` §7; `AVANCE.md`.
+11. [x] Cierre: todas las comprobaciones del prompt §8 pasan, y la entrega del §9 está en `AVANCE.md`.
 
 ## 3. En curso
 
-Nada. La etapa está entregada, compila y sus pruebas pasan. Se espera:
+Nada. El proyecto compila y todas las pruebas pasan (7 de diciembre de 2026). El resultado de cada comprobación,
+la prueba de volumen (2 min 25 s) y la explicación de cada archivo tocado están en `AVANCE.md`, «Cierre de la
+etapa 2 — El contrato `1.0.0`».
 
-- **Al propietario:** revisar y subir (commit y etiqueta `v1.0.0-rc.2`), actualizar el VPS con el paso 14 de
-  `docs/DEPLOY_TEST_UBUNTU_24_04.md`, y llevar a la conversación de AD-EL POS el mensaje de la entrega. El
-  mensaje de commit y ese mensaje están en `AVANCE.md`, «Textos de la entrega».
-- **A AD-EL POS:** que confirme la candidata 2 con `contracts/v1/CAMBIOS.md`, o que pida correcciones.
+Cómo quedó, en corto:
+
+- La referencia del contrato descarta las columnas excluidas en `CheckRecord` (`Checked.Dropped`), después de
+  revisar las prohibidas. El servicio las cuenta, deja **una** alerta por lote, no guarda el cuerpo de ese lote y
+  responde `records.excluded_columns_dropped`. **Sin migración nueva** (D-113) y sin cambios en `deploy/`.
+- El simulador no cambió: nunca manda una columna excluida, y ahora lo vigilan sus pruebas y la de punta a punta.
 
 ## 4. Siguiente
 
-**Pregunta primero al propietario cuál de los dos casos es.** No empieces ninguno por tu cuenta.
+Le toca al propietario (el detalle y los textos listos para pegar están en `AVANCE.md`, «Lo que le toca al
+propietario» y «Textos de la entrega»):
 
-### A. AD-EL POS confirmó: el cierre como `v1.0.0` (prompt §8.3, D-093)
+1. Revisar, hacer el commit y poner la etiqueta `v1.0.0`.
+2. Sacar el commit con `git rev-parse v1.0.0` y ponerlo en el mensaje para AD-EL POS, que ya trae el SHA-256 del
+   contrato.
+3. Actualizar el VPS con el paso 15 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`.
+4. Llevar el mensaje a la conversación de AD-EL POS.
 
-Un commit mínimo: cambia el número de versión y nada más. Lo que AD-EL POS confirmó debe ser lo que se publica.
-
-1. Comprueba la línea base (compila y pruebas) y que el propietario ya subió la `rc.2`.
-2. Cambia `1.0.0-rc.2` por `1.0.0`, a mano, en:
-   - `contracts/v1/reference/doc.go` (`ContractVersion`): de ahí la toman los vectores;
-   - `tools/contract-schemas/main.go` (`contractVersion`): de ahí la toma `schemas/record-types.json`;
-   - `internal/cli/cli.go` (`Version`): es lo que dice `adelcloud version`;
-   - `contracts/v1/openapi.yaml`: `info.version` y el primer renglón de su descripción;
-   - `contracts/v1/CONTRATO_NUBE_ADEL_POS.md`: la cabecera y la sección 17.3, que dejan de decir «candidata 2» y
-     «se publicará». `TestContractDeclaresItsVersion` exige que el documento diga `` `1.0.0` `` y `` `v1.0.0` ``;
-   - `contracts/v1/README.md` (el párrafo de la versión).
-3. Regenera: `go run ./tools/contract-schemas` y `cd contracts/v1/generate-fixtures && go run .` Solo deben
-   cambiar `contract_version` en `record-types.json`, y `fixture_version` y `contract` en `vectors.json` (se
-   comprobó en el código: la versión no entra en ningún otro dato). Si cambia cualquier otra cosa, detente y
-   avisa. `scripts/validate-contract.sh` exige que `info.version` sea la de `record-types.json`.
-4. Documentos, solo donde nombran la versión: `README.md` (el estado), `AVANCE.md` (una sección corta),
-   `docs/INTEGRACION_ADEL_POS.md` (la cabecera y 16.2), `docs/ARQUITECTURA.md` (sección 7), `docs/SECURITY.md`
-   (el alcance) y `contracts/v1/CAMBIOS.md` (una línea al inicio: la `v1.0.0` es la candidata 2 sin cambios). En
-   la guía de instalación: las dos salidas de ejemplo de los pasos 5 y 8 (`adelcloud 1.0.0-rc.2`), y un párrafo
-   que diga que el VPS se actualiza con el paso 13.1, sin migración nueva. El paso 14 se queda como está.
-5. **No toques:** `migrations/0002_historial_reemplazado.sql` (su comentario nombra la `rc.2`: es historia),
-   `docs/DECISIONS.md` (salvo una decisión nueva, si la hay), ni los textos «candidata 2» de los vectores, de
-   `generate-fixtures/` y de la sección 18 del contrato.
-6. Corre la revisión del prompt §8.1 completa (los comandos están abajo; la de volumen, también) y entrega: el
-   mensaje de commit y la etiqueta **`v1.0.0`**.
-
-### B. AD-EL POS pidió correcciones: la candidata 3
-
-El mismo procedimiento de la etapa 2, con la versión `1.0.0-rc.3`: cada corrección en todas las piezas del
-contrato (documento, `openapi.yaml`, esquemas, `reference/` y vectores), en la guía de integración y, si toca al
-servicio, en el servicio y el simulador. `contracts/v1/CAMBIOS.md` gana una sección «De la candidata 2 a la
-candidata 3». Pide al propietario las correcciones por escrito antes de empezar.
+Después siguen, en este orden (`AVANCE.md`, «Lo que sigue»): la etapa de AD-EL POS, el portal, los reportes y
+producción. Cada una necesita su prompt en `docs/ETAPAS/`. Para empezar la que venga: lee su prompt completo y
+reescribe este archivo con su plan.
 
 ## 5. Comandos
 
@@ -89,8 +70,8 @@ candidata 3». Pide al propietario las correcciones por escrito antes de empezar
   no está). Con carreras: `ADELCLOUD_REQUIRE_DB=1 go test -race ./internal/integration/`.
 - Volumen (2 millones de registros, unos 2.5 min; deja 2.4 GB en `adelcloud_test` hasta la siguiente corrida de
   pruebas): `ADELCLOUD_REQUIRE_DB=1 ADELCLOUD_VOLUME=1 go test -timeout 60m -run TestVolume -v ./internal/integration/`
-  (`ADELCLOUD_VOLUME_SALES=8000` para una corrida chica). **Solo corre si se pide: córrela siempre que cambie el
-  simulador o la recepción de lotes.**
+  (`ADELCLOUD_VOLUME_SALES=8000` para una corrida chica). Se repite cuando cambia `internal/records` o
+  `internal/ingest`, y se anota el tiempo en `AVANCE.md`.
 - Ver cada respuesta de un escenario: `ADELCLOUD_TRACE=1 go test -v -run TestEpochScenarios ./internal/integration/`
 - Pruebas de la referencia: `cd contracts/v1/reference && go test ./...`
 - Punta a punta: `scripts/e2e-local.sh` (compila, levanta la API en 127.0.0.1:8719 con la base `adelcloud_e2e`,
@@ -103,30 +84,26 @@ candidata 3». Pide al propietario las correcciones por escrito antes de empezar
 - Regenerar esquemas y registro de tipos: `go run ./tools/contract-schemas` (comprobar: `-check`)
 - Validar el contrato con `npx`: `scripts/validate-contract.sh` (OpenAPI y esquemas contra los vectores);
   con `--with-service` corre además las pruebas de integración y valida cada respuesta real del servicio.
+- Qué cambió respecto a la candidata 2: `git diff --stat v1.0.0-rc.2` (cada archivo está explicado en `AVANCE.md`).
 - Go 1.27.3 se usa solo (lo fija `toolchain` en `go.mod`). `postgresql@18` está instalado con Homebrew.
 - Hay un clúster de AD-EL POS corriendo en la Mac (`/Library/Application Support/AD-EL POS/postgres`): **no se
   toca**.
 
 ## 6. Decisiones
 
-D-001 a D-105 (`docs/DECISIONS.md`). De la etapa 2: D-087 a D-093 son del propietario; de D-094 a D-105, de
-Claude Code.
+D-001 a D-115 (`docs/DECISIONS.md`). De este cierre: D-106 a D-110 (del propietario) y D-111 a D-115.
 
 ## 7. Problemas abiertos
 
-- El VPS no se toca desde aquí: lo actualiza el propietario con el paso 14 de la guía de instalación.
-- No se puede probar systemd en la Mac: la unidad nueva del respaldo (`User=postgres`) se revisó por lectura, y
-  el guion se corrió a mano contra el clúster local. Falta comprobarlo en el VPS (paso 14.2 de la guía).
-- **Pregunta abierta para el propietario:** la nube acepta y guarda cualquier columna que no conozca. Si AD-EL POS
-  enviara por error `restaurant_item_versions.request` o `cash_shift_reports.snapshot`, quedarían guardadas
-  (`docs/SECURITY.md`, sección 3.4). ¿Deben ir a cuarentena, como las columnas prohibidas? Sería un cambio al
-  contrato: si lo quiere, entra en una candidata 3 o en una versión 1.x.
-- Pendiente de confirmar por AD-EL POS, junto con la candidata 2: las once precisiones de
-  `contracts/v1/CAMBIOS.md`, sección 4.1 (la primera es D-097), y qué hace con las seis sugerencias de la 4.2.
-- La prueba de volumen pasa (2 min 28 s). Quedó sin investigar, porque no cambia la conclusión: la corrida fue un
-  5% más lenta que en la etapa 1, y en una de dos corridas el corte de control con la tabla llena tardó 1.4 s en
-  lugar de 0.6 s (`AVANCE.md`, «Prueba de volumen» de la etapa 2).
+- **Sin subir:** el commit y la etiqueta `v1.0.0` los hace el propietario. El VPS sigue en la `1.0.0-rc.2` hasta
+  que corra el paso 15 de la guía de instalación, que no se pudo probar aquí (no hay acceso al VPS).
+- `docs/referencia/` tiene dos archivos nuevos que entran a un repositorio público: la respuesta de AD-EL POS
+  (copiada sin cambios desde `~/Documents/ADEL-POS-Cloud/`, porque no estaba en el proyecto) y la tarea
+  `TAREA_CONFIRMAR_CONTRATO_NUBE_RC2.md`, que dejó el propietario. Él decide si las dos se suben.
+- Lo que AD-EL POS dejó como «No comprobado» está en la guía de integración, sección 16.3. Sale en su etapa.
 - Un enlace roto que no es nuestro: `third_party/adelpos-license-contract-v1.1.1/docs/INTEGRACION_CLOUD.md` apunta
   a un archivo del proyecto de licencias. Esa copia no se modifica (una prueba vigila su SHA-256).
 - Pendientes del propietario desde la etapa 1: una copia de los respaldos fuera del VPS, y el límite de 60
   desafíos por minuto (`AVANCE.md`).
+- La prueba de volumen varía mucho con la carga de la Mac (de 2 min 25 s a 3 min 10 s el mismo día, también con
+  el código de la candidata 2). Si se repite, que sea con la máquina desocupada.

@@ -128,11 +128,32 @@ type RecordType struct {
 
 	// byName ubica cada columna por su nombre. Se llena al cargar el paquete.
 	byName map[string]*Column
+	// excluded dice, por nombre, si una columna está en Excluded. Se llena al cargar el paquete.
+	excluded map[string]bool
 }
 
 // Column busca una columna del tipo por su nombre. Devuelve nil si no existe.
 func (recordType *RecordType) Column(name string) *Column {
 	return recordType.byName[name]
+}
+
+// ExcludedIn devuelve, en orden alfabético, las columnas que el contrato excluye del tipo
+// (Excluded) y que un «data» trae de todos modos. fields son las claves de primer nivel de
+// «data»: las de dentro de un valor (por ejemplo, las de quote_line) no cuentan. El nombre
+// debe ser exactamente el de la columna, y no importa su valor: cuenta aunque venga en null.
+// Devuelve nil si no trae ninguna.
+func (recordType *RecordType) ExcludedIn(fields map[string]json.RawMessage) []string {
+	if len(recordType.excluded) == 0 {
+		return nil
+	}
+	var found []string
+	for name := range fields {
+		if recordType.excluded[name] {
+			found = append(found, name)
+		}
+	}
+	sort.Strings(found)
+	return found
 }
 
 // recordTypesByName ubica cada tipo por su nombre.
@@ -145,6 +166,10 @@ func init() {
 		for position := range recordType.Columns {
 			column := &recordType.Columns[position]
 			recordType.byName[column.Name] = column
+		}
+		recordType.excluded = make(map[string]bool, len(recordType.Excluded))
+		for _, name := range recordType.Excluded {
+			recordType.excluded[name] = true
 		}
 		recordTypesByName[recordType.Name] = recordType
 	}
@@ -226,6 +251,13 @@ type Checked struct {
 	// registros con el mismo contenido dan los mismos bytes. Es nil si hay un problema o si
 	// el registro está borrado.
 	Canonical []byte
+	// Dropped son las columnas que el contrato excluye del tipo y que «data» traía de todos
+	// modos, en orden alfabético (RecordType.ExcludedIn). No entran en Canonical ni se
+	// validan: la nube las descarta sin guardarlas (contrato, sección 8.6). Se llena también
+	// cuando después se encontró un problema en otra columna. Es nil si no traía ninguna, si
+	// el tipo es desconocido, si el registro está borrado o si trae una columna prohibida:
+	// esa regla va primero y manda el registro a cuarentena.
+	Dropped []string
 }
 
 // maxDepth es el máximo de niveles de objetos y listas dentro de «data», contando a «data».
@@ -235,7 +267,8 @@ const maxDepth = 32
 //
 //   - Tipo conocido: valida cada columna con su tipo, que estén las obligatorias, que no haya
 //     columnas prohibidas y que el «id» cumpla la regla del tipo. Las columnas desconocidas
-//     se aceptan.
+//     se aceptan. Las columnas que el contrato excluye del tipo se descartan: no se validan
+//     ni entran en el contenido canónico, y Checked.Dropped dice cuáles eran.
 //   - Tipo desconocido: solo revisa que no haya columnas prohibidas ni contenido que la nube
 //     no pueda guardar.
 //   - Registro borrado: «data» no se toma en cuenta.
@@ -302,6 +335,13 @@ func CheckRecord(record *Record) Checked {
 	if recordType != nil {
 		columns = recordType.Columns
 		index = recordType.byName
+		// Las columnas excluidas del tipo se quitan antes de revisar lo demás. Va después de
+		// las prohibidas: un registro con una columna prohibida va a cuarentena aunque esa
+		// columna también esté excluida.
+		checked.Dropped = recordType.ExcludedIn(fields)
+		for _, name := range checked.Dropped {
+			delete(fields, name)
+		}
 	}
 	canonical, problem := checkObject(nil, columns, index, fields, "", 1)
 	if problem != nil {

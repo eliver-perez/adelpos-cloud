@@ -399,7 +399,7 @@
         "records": {
           "description": "Qué pasó con los registros del lote.",
           "type": "object",
-          "required": ["applied", "unchanged", "quarantined"],
+          "required": ["applied", "unchanged", "quarantined", "excluded_columns_dropped"],
           "properties": {
             "applied": {
               "description": "Registros nuevos o que reemplazaron al guardado.",
@@ -413,6 +413,11 @@
             },
             "quarantined": {
               "description": "Registros que fueron a cuarentena.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "excluded_columns_dropped": {
+              "description": "Columnas excluidas que traían los registros del lote y que la nube descartó sin guardar (contrato, sección 8.6). Se cuenta cada columna de cada registro. Con un punto de venta que cumple el contrato es siempre 0.",
               "type": "integer",
               "minimum": 0
             }

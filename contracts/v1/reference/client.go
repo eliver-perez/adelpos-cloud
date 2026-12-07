@@ -171,6 +171,10 @@ type BatchResponse struct {
 		Applied     int64 `json:"applied"`
 		Unchanged   int64 `json:"unchanged"`
 		Quarantined int64 `json:"quarantined"`
+		// ExcludedColumnsDropped son las columnas excluidas por el contrato que traían los
+		// registros del lote y que la nube descartó sin guardar (sección 8.6). Con un envío
+		// que arma cada registro solo con las columnas del contrato, siempre es cero.
+		ExcludedColumnsDropped int64 `json:"excluded_columns_dropped"`
 	} `json:"records"`
 	Checkpoints []CheckpointResult `json:"checkpoints"`
 	Cloud       CloudState         `json:"cloud"`

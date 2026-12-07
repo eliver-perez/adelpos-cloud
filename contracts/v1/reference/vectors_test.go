@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strings"
 	"testing"
 )
 
@@ -105,6 +107,8 @@ type vectorsFile struct {
 		Column          *string         `json:"column"`
 		CanonicalSHA256 string          `json:"canonical_sha256"`
 		Canonical       string          `json:"canonical"`
+		// DroppedColumns son las columnas excluidas que la nube descarta. Si no viene, ninguna.
+		DroppedColumns []string `json:"dropped_columns"`
 	} `json:"record_cases"`
 	ClockCases []struct {
 		Name             string `json:"name"`
@@ -432,6 +436,9 @@ func TestRecordCases(t *testing.T) {
 		if (checked.Type != nil) != current.KnownType {
 			t.Errorf("%s: known_type=%t, esperado %t", current.Name, checked.Type != nil, current.KnownType)
 		}
+		if strings.Join(checked.Dropped, ",") != strings.Join(current.DroppedColumns, ",") {
+			t.Errorf("%s: columnas descartadas %v, esperadas %v", current.Name, checked.Dropped, current.DroppedColumns)
+		}
 		switch current.Result {
 		case "valid":
 			if checked.Problem != nil {
@@ -483,6 +490,123 @@ func TestEquivalentDecimalsShareCanonicalForm(t *testing.T) {
 	}
 	if hashes["valid_nullable_omitted"] == "" || hashes["valid_nullable_omitted"] != hashes["valid_nullable_null"] {
 		t.Error("una columna omitida y una en null deben dar la misma forma canónica")
+	}
+}
+
+// TestExcludedColumnsAreDropped comprueba, con los casos de los vectores, la regla de las
+// columnas que el contrato excluye de un tipo (contrato, sección 8.6): el registro vale lo
+// mismo con ellas que sin ellas, y solo cuentan las claves de primer nivel de «data».
+func TestExcludedColumnsAreDropped(t *testing.T) {
+	vectors := loadVectors(t)
+	type recordCase struct {
+		hash      string
+		canonical string
+		dropped   []string
+		result    string
+	}
+	cases := map[string]recordCase{}
+	for _, current := range vectors.RecordCases {
+		cases[current.Name] = recordCase{current.CanonicalSHA256, current.Canonical, current.DroppedColumns, current.Result}
+	}
+	// Cada caso con una columna excluida da la misma forma canónica que su registro sin ella.
+	pairs := []struct {
+		with    string
+		without string
+		dropped string
+	}{
+		{"excluded_column_request_is_dropped", "valid_restaurant_item_versions", "request"},
+		{"excluded_column_snapshot_is_dropped", "valid_cash_shift_reports", "snapshot"},
+		{"unknown_column_next_to_an_excluded_one", "valid_unknown_column", "reserved"},
+		{"same_record_with_an_excluded_column", "valid_roles", "created_at"},
+	}
+	for _, pair := range pairs {
+		with, without := cases[pair.with], cases[pair.without]
+		if with.result != "valid" || with.hash == "" || with.hash != without.hash {
+			t.Errorf("%s debe ser válido y dar la misma forma canónica que %s", pair.with, pair.without)
+		}
+		if strings.Join(with.dropped, ",") != pair.dropped || len(without.dropped) != 0 {
+			t.Errorf("%s: columnas descartadas %v, esperada %s", pair.with, with.dropped, pair.dropped)
+		}
+		if strings.Contains(with.canonical, `"`+pair.dropped+`":`) {
+			t.Errorf("%s: la forma canónica trae la columna excluida: %s", pair.with, with.canonical)
+		}
+	}
+	// La desconocida que venía junto a la excluida sí se guarda.
+	if !strings.Contains(cases["unknown_column_next_to_an_excluded_one"].canonical, `"badge_color":`) {
+		t.Error("una columna desconocida se guarda aunque venga junto a una excluida")
+	}
+	// Una clave de dentro de quote_line que se llama como una columna excluida no se toca.
+	nested := cases["excluded_name_inside_quote_line_is_kept"]
+	if nested.result != "valid" || len(nested.dropped) != 0 ||
+		!strings.Contains(nested.canonical, `"request":{`) || !strings.Contains(nested.canonical, `"tax_rate":`) {
+		t.Errorf("lo de dentro de quote_line no se toca: %+v", nested)
+	}
+	// La columna prohibida va primero, aunque el registro traiga también una excluida.
+	if forbidden := cases["forbidden_column_wins_over_excluded"]; forbidden.result != "quarantine" || len(forbidden.dropped) != 0 {
+		t.Errorf("la columna prohibida debe mandar el registro a cuarentena: %+v", forbidden)
+	}
+}
+
+// TestEveryExcludedColumnIsDropped comprueba la regla con todas las columnas excluidas de
+// todos los tipos: un registro válido que además las trae todas sigue siendo válido, da la
+// misma forma canónica y dice cuáles se descartaron. Las prohibidas quedan fuera: mandan el
+// registro a cuarentena.
+func TestEveryExcludedColumnIsDropped(t *testing.T) {
+	vectors := loadVectors(t)
+	// checkedTypes son los tipos con columnas excluidas que tuvieron un caso válido.
+	checkedTypes := map[string]bool{}
+	for _, current := range vectors.RecordCases {
+		if !strings.HasPrefix(current.Name, "valid_") {
+			continue
+		}
+		record := &Record{}
+		if problem := parseRecord(current.Record, record); problem != nil {
+			t.Fatalf("%s: %v", current.Name, problem)
+		}
+		recordType := LookupRecordType(record.Type)
+		if recordType == nil || record.Deleted || len(recordType.Excluded) == 0 {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(record.Data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, name := range recordType.Excluded {
+			if recordType.Column(name) != nil {
+				t.Errorf("%s: «%s» está en las columnas y en las excluidas", recordType.Name, name)
+			}
+			if ForbiddenColumn(name) {
+				continue
+			}
+			fields[name] = json.RawMessage(`"valor-de-una-columna-excluida"`)
+			want = append(want, name)
+		}
+		sort.Strings(want)
+		data, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked := CheckRecord(&Record{Type: record.Type, ID: record.ID, Version: record.Version, Data: data})
+		if checked.Problem != nil {
+			t.Errorf("%s: con sus columnas excluidas debía seguir siendo válido: %s", current.Name, checked.Problem.Message)
+			continue
+		}
+		if strings.Join(checked.Dropped, ",") != strings.Join(want, ",") {
+			t.Errorf("%s: descartadas %v, esperadas %v", current.Name, checked.Dropped, want)
+		}
+		if SHA256Hex(checked.Canonical) != current.CanonicalSHA256 || strings.Contains(string(checked.Canonical), "valor-de-una-columna-excluida") {
+			t.Errorf("%s: la forma canónica debía ser la del registro sin columnas excluidas: %s", current.Name, checked.Canonical)
+		}
+		checkedTypes[record.Type] = true
+	}
+	for _, recordType := range RecordTypes() {
+		if len(recordType.Excluded) > 0 && !checkedTypes[recordType.Name] {
+			t.Errorf("%s tiene columnas excluidas y ningún caso válido las probó", recordType.Name)
+		}
+	}
+	if len(checkedTypes) == 0 {
+		t.Error("ningún tipo del contrato tiene columnas excluidas")
 	}
 }
 

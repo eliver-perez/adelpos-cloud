@@ -300,8 +300,9 @@ func recordCases() []any {
 
 	// add agrega un caso. wantProblem vacío significa que el registro debe ser válido.
 	// schemaValid dice si el JSON Schema del tipo, por sí solo, acepta «data»: true, false o
-	// nil cuando el esquema no puede expresar la regla (o el tipo no tiene esquema).
-	add := func(name string, note string, entry object, wantProblem string, schemaValid any, showCanonical bool) {
+	// nil cuando el esquema no puede expresar la regla (o el tipo no tiene esquema). Devuelve
+	// lo que dijo la validación de referencia, para los casos que comprueban algo más.
+	add := func(name string, note string, entry object, wantProblem string, schemaValid any, showCanonical bool) cloudcontract.Checked {
 		checked := checkRecord(entry)
 		caseEntry := object{{"name", name}, {"description", note}, {"record", entry}}
 		caseEntry = append(caseEntry, pair{"known_type", checked.Type != nil})
@@ -327,8 +328,13 @@ func recordCases() []any {
 			caseEntry = append(caseEntry, pair{"result", "quarantine"}, pair{"problem", checked.Problem.Code},
 				pair{"column", column})
 		}
+		// Las columnas excluidas que la nube descarta. La clave solo aparece cuando hay alguna.
+		if len(checked.Dropped) > 0 {
+			caseEntry = append(caseEntry, pair{"dropped_columns", checked.Dropped})
+		}
 		caseEntry = append(caseEntry, pair{"schema_valid", schemaValid})
 		cases = append(cases, caseEntry)
+		return checked
 	}
 
 	// Un ejemplo válido de cada tipo.
@@ -479,6 +485,53 @@ func recordCases() []any {
 		}), cloudcontract.ProblemInvalidValue, false, false)
 	add("checkpoint_id_is_not_a_uuid", "El id de un corte de control debe ser un UUID.",
 		record("ledger_checkpoint", "corte-1", 1, change(checkpoint, nil)), cloudcontract.ProblemIDMismatch, nil, false)
+
+	// Las columnas que el contrato excluye de un tipo (sección 8.6, versión 1.0.0): la nube
+	// las descarta sin guardarlas y aplica el registro sin ellas. Con AD-EL POS no deberían
+	// llegar nunca. Van al final para no mover los casos de la candidata 2.
+	//
+	// dropped agrega uno de esos casos y comprueba, contra la validación de referencia, qué
+	// columnas se descartaron y que la forma canónica es la del registro sin ellas (same).
+	dropped := func(name string, note string, entry object, same object, want ...string) {
+		checked := add(name, note, entry, "", true, true)
+		if strings.Join(checked.Dropped, ",") != strings.Join(want, ",") {
+			panic(fmt.Sprintf("el caso de registro %s descartó %v y se esperaba %v", name, checked.Dropped, want))
+		}
+		if without := checkRecord(same); without.Problem != nil || without.Dropped != nil ||
+			string(without.Canonical) != string(checked.Canonical) {
+			panic("el caso de registro " + name + " no da la misma forma canónica que su registro sin columnas excluidas")
+		}
+	}
+	plainItemVersion := record("restaurant_item_versions", itemVersion.ID, 1, change(itemVersion, nil))
+	plainShiftReport := record("cash_shift_reports", shiftReport.ID, 1, change(shiftReport, nil))
+	plainRole := record("roles", role.ID, 1, change(role, nil))
+	dropped("excluded_column_request_is_dropped", "Una versión de partida que trae request, una columna que el contrato excluye de su tipo: el registro se aplica sin ella y la nube deja la alerta excluded_columns_dropped. Su forma canónica es la del caso valid_restaurant_item_versions (comparar canonical_sha256).",
+		record("restaurant_item_versions", itemVersion.ID, 1, change(itemVersion, map[string]any{
+			"request": map[string]any{"product_id": u("product-pastor"), "quantity": 1, "notes": "Sin cebolla"},
+		})), plainItemVersion, "request")
+	dropped("excluded_column_snapshot_is_dropped", "Un corte de caja que trae snapshot, el documento completo del corte, que el contrato excluye de su tipo: el registro se aplica sin él. Su forma canónica es la del caso valid_cash_shift_reports.",
+		record("cash_shift_reports", shiftReport.ID, 1, change(shiftReport, map[string]any{
+			"snapshot": map[string]any{"sales_total": "1250.00", "cash_expected": "830.00"},
+		})), plainShiftReport, "snapshot")
+	add("forbidden_column_wins_over_excluded", "Un usuario que trae una columna prohibida (password_hash) y otra que su tipo excluye (pin_set_at): gana la prohibida. El registro va a cuarentena y no se guarda nada de su contenido.",
+		record("users", user.ID, 1, change(user, map[string]any{
+			"password_hash": "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA", "pin_set_at": at("12:00:00"),
+		})), cloudcontract.ProblemForbiddenColumn, false, false)
+	dropped("unknown_column_next_to_an_excluded_one", "Un rol con una columna que la nube no conoce (badge_color) y otra que su tipo excluye (reserved): la desconocida se guarda y la excluida no. Su forma canónica es la del caso valid_unknown_column.",
+		record("roles", role.ID, 1, change(role, map[string]any{"badge_color": "#336699", "reserved": false})),
+		record("roles", role.ID, 1, change(role, map[string]any{"badge_color": "#336699"})), "reserved")
+	nested := add("excluded_name_inside_quote_line_is_kept", "Una versión de partida cuyo quote_line trae, por dentro, claves que se llaman como columnas excluidas (request, tax_rate): no se tocan. La regla solo mira las claves de primer nivel de data.",
+		record("restaurant_item_versions", itemVersion.ID, 1, change(itemVersion, map[string]any{
+			"quote_line": map[string]any{
+				"name": "Tacos al pastor (orden)", "total": "85.00", "tax_rate": "16.00",
+				"request": map[string]any{"notes": "Sin cebolla"},
+			},
+		})), "", true, true)
+	if nested.Dropped != nil || !strings.Contains(string(nested.Canonical), `"request":{"notes":"Sin cebolla"}`) {
+		panic("el caso excluded_name_inside_quote_line_is_kept debía conservar lo de dentro de quote_line")
+	}
+	dropped("same_record_with_an_excluded_column", "El mismo rol del caso valid_roles, con la misma versión y una columna que su tipo excluye (created_at). La forma canónica es la misma (comparar canonical_sha256): si la nube ya tenía el registro, no cambia nada y no se crea la alerta record_changed_same_version.",
+		record("roles", role.ID, 1, change(role, map[string]any{"created_at": at("12:00:00")})), plainRole, "created_at")
 	return cases
 }
 

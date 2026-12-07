@@ -11,7 +11,9 @@
 //   - el primer envío de un registro en una época nueva (después de restaurar un respaldo)
 //     reemplaza al guardado si su contenido es distinto, sin comparar versiones: las
 //     versiones solo se pueden comparar dentro de una época;
-//   - un registro borrado se marca y conserva el último contenido conocido.
+//   - un registro borrado se marca y conserva el último contenido conocido;
+//   - las columnas que el contrato excluye de un tipo se descartan sin guardarse: el
+//     registro se guarda y se compara sin ellas (contrato, sección 8.6).
 package records
 
 import (
@@ -65,6 +67,11 @@ type Row struct {
 	// AppendOnly dice si el tipo es de los que solo se agregan. Es falso en los tipos que
 	// cambian y en los que el contrato no conoce.
 	AppendOnly bool
+	// Excluded son las columnas que el contrato excluye del tipo y que el registro traía de
+	// todos modos, en orden alfabético. No están en Data ni cuentan en ContentSHA256: se
+	// descartan sin guardarse. En un registro borrado son las de su contenido, que no se
+	// guarda pero viaja en el cuerpo del lote.
+	Excluded []string
 }
 
 // Rejected es un registro que va a cuarentena.
@@ -83,6 +90,11 @@ type Rejected struct {
 	// secretos), sea cual sea el motivo del rechazo. Con un solo registro así, tampoco se
 	// guarda el cuerpo original del lote.
 	Forbidden bool
+	// Excluded son las columnas que el contrato excluye del tipo y que el registro traía, en
+	// orden alfabético, sea cual sea el motivo del rechazo. Con alguna, Raw es nil y tampoco
+	// se guarda el cuerpo original del lote. Va vacío si el registro trae una columna
+	// prohibida: esa regla va primero.
+	Excluded []string
 }
 
 // Result cuenta lo que pasó con los registros de una llamada a Apply.
@@ -115,7 +127,7 @@ func (result *Result) Add(other Result) {
 func Check(record *cloudcontract.Record) (*Row, *Rejected) {
 	checked := cloudcontract.CheckRecord(record)
 	if checked.Problem != nil {
-		raw, forbidden := safeRaw(record.Data)
+		raw, forbidden, excluded := safeRaw(checked.Type, record.Data)
 		return nil, &Rejected{
 			Type:      record.Type,
 			ID:        record.ID,
@@ -125,6 +137,7 @@ func Check(record *cloudcontract.Record) (*Row, *Rejected) {
 			Message:   checked.Problem.Message,
 			Raw:       raw,
 			Forbidden: forbidden,
+			Excluded:  excluded,
 		}
 	}
 	row := &Row{
@@ -135,50 +148,77 @@ func Check(record *cloudcontract.Record) (*Row, *Rejected) {
 		KnownType:  checked.Type != nil,
 		AppendOnly: checked.Type != nil && !checked.Type.Mutable,
 	}
-	if !record.Deleted {
+	if record.Deleted {
+		// De un registro borrado no se revisa ni se guarda el contenido; pero si lo trae,
+		// viaja en el cuerpo del lote.
+		row.Excluded = ExcludedColumns(record)
+	} else {
 		row.Data = checked.Canonical
 		row.ContentSHA256 = cloudcontract.SHA256Hex(checked.Canonical)
+		// La revisión del contrato ya las quitó del contenido canónico.
+		row.Excluded = checked.Dropped
 	}
 	return row, nil
 }
 
 // safeRaw decide si el contenido original de un registro rechazado se puede guardar en la
-// cuarentena, y dice si trae alguna columna prohibida. No se guarda si trae una columna
-// prohibida (contraseñas, PIN, llaves, secretos), sea cual sea el motivo del rechazo, ni si
-// es demasiado grande, ni si no es un objeto JSON.
-func safeRaw(data json.RawMessage) (kept []byte, forbidden bool) {
-	readable, forbidden := inspect(data)
-	if !readable || forbidden || len(data) > maxStoredRaw {
-		return nil, forbidden
+// cuarentena, y dice si trae alguna columna prohibida y qué columnas excluidas de su tipo
+// trae. No se guarda si trae una columna prohibida (contraseñas, PIN, llaves, secretos) o
+// una excluida, sea cual sea el motivo del rechazo, ni si es demasiado grande, ni si no es
+// un objeto JSON. recordType es el tipo del registro, o nil si el contrato no lo conoce.
+func safeRaw(recordType *cloudcontract.RecordType, data json.RawMessage) (kept []byte, forbidden bool, excluded []string) {
+	readable, forbidden, excluded := inspect(recordType, data)
+	if !readable || forbidden || len(excluded) > 0 || len(data) > maxStoredRaw {
+		return nil, forbidden, excluded
 	}
-	return data, false
+	return data, false, nil
 }
 
 // HasForbiddenColumn dice si el contenido de un registro, tal como llegó, trae en su primer
 // nivel alguna columna prohibida. Es para los registros cuyo contenido no se revisa (los
 // borrados): aunque la nube no lo guarde en sus tablas, viaja en el cuerpo del lote.
 func HasForbiddenColumn(data json.RawMessage) bool {
-	_, forbidden := inspect(data)
+	_, forbidden, _ := inspect(nil, data)
 	return forbidden
 }
 
+// ExcludedColumns devuelve, en orden alfabético, las columnas que el contrato excluye del
+// tipo de un registro y que su contenido, tal como llegó, trae en su primer nivel. Es la
+// misma cuenta que hace Check con cada registro (Row.Excluded y Rejected.Excluded), sin
+// revisar nada más: sirve para los registros cuyo contenido no se revisa (los borrados) y
+// para contar otra vez las de un lote repetido. Devuelve nil si no trae ninguna, si el
+// contrato no conoce el tipo o si trae una columna prohibida.
+func ExcludedColumns(record *cloudcontract.Record) []string {
+	recordType := cloudcontract.LookupRecordType(record.Type)
+	if recordType == nil || len(recordType.Excluded) == 0 {
+		return nil
+	}
+	_, _, excluded := inspect(recordType, record.Data)
+	return excluded
+}
+
 // inspect revisa el contenido de un registro tal como llegó. Dice si se pudo leer como un
-// objeto JSON y si trae, en su primer nivel, alguna columna prohibida. Un contenido que no
-// es un objeto no tiene columnas.
-func inspect(data json.RawMessage) (readable bool, forbidden bool) {
+// objeto JSON, si trae en su primer nivel alguna columna prohibida y, si no, qué columnas
+// excluidas de su tipo trae. Un contenido que no es un objeto no tiene columnas. La regla
+// de las prohibidas va primero: con una, no se buscan las excluidas. recordType es el tipo
+// del registro, o nil si el contrato no lo conoce: entonces no hay columnas excluidas.
+func inspect(recordType *cloudcontract.RecordType, data json.RawMessage) (readable bool, forbidden bool, excluded []string) {
 	if len(data) == 0 {
-		return false, false
+		return false, false, nil
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return false, false
+		return false, false, nil
 	}
 	for name := range fields {
 		if cloudcontract.ForbiddenColumn(name) {
-			return true, true
+			return true, true, nil
 		}
 	}
-	return true, false
+	if recordType != nil {
+		excluded = recordType.ExcludedIn(fields)
+	}
+	return true, false, excluded
 }
 
 // alertsOnConflict dice si un registro que llega con la misma versión que el guardado y otro

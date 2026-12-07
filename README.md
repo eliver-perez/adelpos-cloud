@@ -2,11 +2,10 @@
 
 El servicio en la nube que recibe los datos de los restaurantes que usan AD-EL POS, para sus reportes en línea.
 
-**Estado: etapa 2 terminada (`1.0.0-rc.2`).** La nube ya recibe, verifica y guarda los datos de un punto de
-venta, en un entorno de **pruebas** (`cloud.sicrat.com`). El contrato con AD-EL POS es la **candidata 2**: trae
-los cambios que salieron de revisarlo contra el código de AD-EL POS, y falta que AD-EL POS la confirme para
-publicar la `v1.0.0`. Todavía no hay portal ni reportes: son las etapas que siguen. El detalle de lo hecho y lo
-que falta está en [`AVANCE.md`](AVANCE.md).
+**Estado: etapa 2 terminada (`1.0.0`).** La nube ya recibe, verifica y guarda los datos de un punto de venta, en
+un entorno de **pruebas** (`cloud.sicrat.com`). El contrato con AD-EL POS es la **versión `1.0.0`**: AD-EL POS
+revisó sus dos candidatas contra su código y la confirmó. Todavía no hay portal ni reportes: son las etapas que
+siguen. El detalle de lo hecho y lo que falta está en [`AVANCE.md`](AVANCE.md).
 
 ## Qué hace hoy
 
@@ -27,7 +26,7 @@ que falta está en [`AVANCE.md`](AVANCE.md).
 | Saber qué se hizo y qué falta | [`AVANCE.md`](AVANCE.md) |
 | **Integrar AD-EL POS con la nube** | [`docs/INTEGRACION_ADEL_POS.md`](docs/INTEGRACION_ADEL_POS.md) y el contrato |
 | Las reglas exactas: mensajes, firmas, errores, límites | [`contracts/v1/CONTRATO_NUBE_ADEL_POS.md`](contracts/v1/CONTRATO_NUBE_ADEL_POS.md) (la carpeta: [`contracts/v1/`](contracts/v1/README.md)) |
-| Qué cambió en el contrato de la candidata 1 a la candidata 2 | [`contracts/v1/CAMBIOS.md`](contracts/v1/CAMBIOS.md) |
+| Qué cambió en el contrato de una candidata a otra, y de la candidata 2 a la `1.0.0` | [`contracts/v1/CAMBIOS.md`](contracts/v1/CAMBIOS.md) |
 | **Instalar el entorno de pruebas** en el VPS | [`docs/DEPLOY_TEST_UBUNTU_24_04.md`](docs/DEPLOY_TEST_UBUNTU_24_04.md) (los archivos: [`deploy/`](deploy/README.md)) |
 | Entender cómo está hecho | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) |
 | Las amenazas, las limitaciones y la privacidad | [`docs/SECURITY.md`](docs/SECURITY.md) |
@@ -97,10 +96,9 @@ Sin `ADELCLOUD_REQUIRE_DB=1`, las pruebas de integración se saltan si el clúst
 
 ## Lo que sigue
 
-1. **AD-EL POS confirma la candidata 2,** con [`contracts/v1/CAMBIOS.md`](contracts/v1/CAMBIOS.md). Con eso se
-   publica la `v1.0.0`: el mismo código, con el número de versión cambiado.
-2. **AD-EL POS programa su parte,** con la guía de integración y la carpeta `contracts/v1/` copiada sin cambios.
-3. **El portal:** cuentas con contraseña, y que el dueño vincule y desvincule sus sucursales. El panel de
+1. **AD-EL POS programa su parte,** con la guía de integración y la carpeta `contracts/v1/` de la etiqueta
+   `v1.0.0`, copiada sin cambios.
+2. **El portal:** cuentas con contraseña, y que el dueño vincule y desvincule sus sucursales. El panel de
    administración irá en `cloud-admin.sicrat.com`.
-4. **Los reportes en línea,** con el día comercial de cada restaurante.
-5. **El entorno de producción.**
+3. **Los reportes en línea,** con el día comercial de cada restaurante.
+4. **El entorno de producción.**

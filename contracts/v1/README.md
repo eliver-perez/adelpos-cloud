@@ -3,15 +3,15 @@
 Esta carpeta es **todo lo que AD-EL POS necesita** para enviar sus datos a ADEL POS Cloud: qué manda, cómo lo firma
 y qué responde la nube. AD-EL POS la copia **sin cambios**.
 
-**Versión 1.0, candidata 2** (`1.0.0-rc.2`). Etiqueta del repositorio: `v1.0.0-rc.2`. La definitiva (`v1.0.0`) se
-publica cuando la conversación de AD-EL POS confirme esta candidata (sección 17.3 del contrato).
+**Versión `1.0.0`.** Etiqueta del repositorio: `v1.0.0`. Es la versión definitiva: AD-EL POS revisó sus dos
+candidatas contra su código (sección 17.3 del contrato).
 
 ## Qué hay aquí
 
 | Archivo | Qué es | Cómo se mantiene |
 | --- | --- | --- |
 | [`CONTRATO_NUBE_ADEL_POS.md`](CONTRATO_NUBE_ADEL_POS.md) | **El contrato**, en español. Si otro archivo difiere, **manda este** | A mano |
-| [`CAMBIOS.md`](CAMBIOS.md) | Lo que cambió de la candidata 1 a la candidata 2, cambio por cambio: qué secciones del contrato, qué esquemas, qué parte de la referencia y qué vectores. Es lo que hay que leer para confirmar la candidata 2 | A mano |
+| [`CAMBIOS.md`](CAMBIOS.md) | Lo que cambió de una versión a la siguiente, cambio por cambio: qué secciones del contrato, qué esquemas, qué parte de la referencia y qué vectores. De la candidata 1 a la candidata 2 (secciones 1 a 6) y de la candidata 2 a la `1.0.0` (sección 7) | A mano |
 | [`openapi.yaml`](openapi.yaml) | OpenAPI 3.1: las rutas, los encabezados, los cuerpos, las respuestas y los errores, con ejemplos | A mano |
 | [`schemas/batch.schema.json`](schemas/batch.schema.json) | El sobre de un lote y la envoltura de cada registro | A mano |
 | [`schemas/record.schema.json`](schemas/record.schema.json) | La envoltura de un registro suelto. Apunta a la definición que está en el esquema del lote | A mano |

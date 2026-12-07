@@ -71,6 +71,8 @@ type vectorsFile struct {
 		Problem         *string         `json:"problem"`
 		Column          *string         `json:"column"`
 		CanonicalSHA256 string          `json:"canonical_sha256"`
+		// DroppedColumns son las columnas excluidas que la nube descarta. Si no viene, ninguna.
+		DroppedColumns []string `json:"dropped_columns"`
 	} `json:"record_cases"`
 	SequenceScenarios   []scenario `json:"sequence_scenarios"`
 	VersionScenarios    []scenario `json:"version_scenarios"`
