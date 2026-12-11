@@ -16,7 +16,7 @@ function AccessCard(props: { title: string; children: ReactNode }) {
   return (
     <div className="access">
       <div className="access-card">
-        <Logo />
+        <Logo large />
         <h1>{props.title}</h1>
         {props.children}
       </div>

@@ -11465,6 +11465,10 @@ function messageOf(error) {
 	if (error instanceof ApiError) return error.message;
 	return "Algo salió mal. Intenta de nuevo.";
 }
+// src/assets/logo-fondo-oscuro.png
+var logo_fondo_oscuro_default = "/assets/logo-fondo-oscuro-B8KyVkW7.png";
+// src/assets/logo-fondo-claro.png
+var logo_fondo_claro_default = "/assets/logo-fondo-claro-DCzHaabe.png";
 // src/context.ts
 var PanelContext = (0, import_react.createContext)(null);
 function usePanel() {
@@ -11642,25 +11646,229 @@ function ChevronIcon() {
 function BackIcon() {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m15 6-6 6 6 6" }) });
 }
+function SunIcon() {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+		cx: "12",
+		cy: "12",
+		r: "4"
+	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" })] });
+}
+function MoonIcon() {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" }) });
+}
+function AutoIcon() {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+		cx: "12",
+		cy: "12",
+		r: "8.5"
+	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+		d: "M12 3.5a8.5 8.5 0 0 1 0 17Z",
+		fill: "currentColor"
+	})] });
+}
+function CheckIcon() {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m5 12.5 4.5 4.5L19 7.5" }) });
+}
+// src/theme.ts
+var themeChoices = [
+	{
+		value: "auto",
+		label: "Automático"
+	},
+	{
+		value: "light",
+		label: "Claro"
+	},
+	{
+		value: "dark",
+		label: "Oscuro"
+	}
+];
+function themeLabel(choice) {
+	return themeChoices.find((item) => item.value === choice)?.label ?? "Automático";
+}
+var storageKey = "adelcloud.panel.tema";
+var darkQuery = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function readChoice() {
+	try {
+		const saved = window.localStorage.getItem(storageKey);
+		if (saved === "light" || saved === "dark") return saved;
+	} catch {}
+	return "auto";
+}
+function saveChoice(choice) {
+	try {
+		window.localStorage.setItem(storageKey, choice);
+	} catch {}
+}
+function resolve(choice) {
+	if (choice === "auto") return {
+		choice,
+		theme: darkQuery !== null && darkQuery.matches ? "dark" : "light"
+	};
+	return {
+		choice,
+		theme: choice
+	};
+}
+var current = resolve(readChoice());
+var listeners = /* @__PURE__ */ new Set();
+function setMeta(name, content) {
+	let meta = document.head.querySelector(`meta[name="${name}"]`);
+	if (meta === null) {
+		meta = document.createElement("meta");
+		meta.name = name;
+		document.head.appendChild(meta);
+	}
+	meta.content = content;
+}
+function apply(next) {
+	current = next;
+	const root = document.documentElement;
+	root.setAttribute("data-theme", next.theme);
+	setMeta("color-scheme", next.theme);
+	const surface = getComputedStyle(root).getPropertyValue("--surface").trim();
+	if (surface !== "") setMeta("theme-color", surface);
+	listeners.forEach((listener) => listener());
+}
+function setThemeChoice(choice) {
+	saveChoice(choice);
+	apply(resolve(choice));
+}
+function subscribe(listener) {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+}
+function useTheme() {
+	return (0, import_react.useSyncExternalStore)(subscribe, () => current);
+}
+apply(current);
+darkQuery?.addEventListener("change", () => {
+	if (current.choice === "auto") apply(resolve("auto"));
+});
+window.addEventListener("storage", (event) => {
+	if (event.key === storageKey || event.key === null) apply(resolve(readChoice()));
+});
+// src/components/Theme.tsx
+function choiceIcon(choice) {
+	switch (choice) {
+		case "light": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SunIcon, {});
+		case "dark": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MoonIcon, {});
+		case "auto": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AutoIcon, {});
+	}
+}
+function ThemeMenu(props) {
+	const { choice } = useTheme();
+	const [open, setOpen] = (0, import_react.useState)(false);
+	const wrapper = (0, import_react.useRef)(null);
+	const button = (0, import_react.useRef)(null);
+	const listId = (0, import_react.useId)();
+	(0, import_react.useEffect)(() => {
+		if (!open) return;
+		const onPointerDown = (event) => {
+			if (wrapper.current !== null && !wrapper.current.contains(event.target)) setOpen(false);
+		};
+		const onKeyDown = (event) => {
+			if (event.key === "Escape") {
+				setOpen(false);
+				button.current?.focus();
+			}
+		};
+		document.addEventListener("pointerdown", onPointerDown);
+		document.addEventListener("keydown", onKeyDown);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown);
+			document.removeEventListener("keydown", onKeyDown);
+		};
+	}, [open]);
+	const choose = (value) => {
+		setThemeChoice(value);
+		setOpen(false);
+		button.current?.focus();
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		ref: wrapper,
+		className: "theme-picker theme-picker-" + props.placement,
+		onBlur: (event) => {
+			const next = event.relatedTarget;
+			if (next !== null && wrapper.current !== null && !wrapper.current.contains(next)) setOpen(false);
+		},
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+			ref: button,
+			type: "button",
+			className: "theme-button",
+			"aria-expanded": open,
+			"aria-controls": listId,
+			"aria-label": "Tema: " + themeLabel(choice),
+			title: "Tema: " + themeLabel(choice),
+			onClick: () => setOpen(!open),
+			children: [choiceIcon(choice), props.withLabel === true ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+				className: "theme-button-label",
+				children: ["Tema: ", themeLabel(choice)]
+			}) : null]
+		}), open ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			id: listId,
+			className: "theme-menu",
+			role: "group",
+			"aria-label": "Tema del panel",
+			children: themeChoices.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				type: "button",
+				className: "theme-option",
+				"aria-pressed": item.value === choice,
+				onClick: () => choose(item.value),
+				children: [
+					choiceIcon(item.value),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: item.label }),
+					item.value === choice ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "theme-option-check",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CheckIcon, {})
+					}) : null
+				]
+			}, item.value))
+		}) : null]
+	});
+}
+function ThemeOptions() {
+	const { choice } = useTheme();
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "segmented theme-options",
+		role: "group",
+		"aria-label": "Tema del panel",
+		children: themeChoices.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+			type: "button",
+			className: item.value === choice ? "segment segment-active" : "segment",
+			"aria-pressed": item.value === choice,
+			onClick: () => setThemeChoice(item.value),
+			children: [choiceIcon(item.value), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: item.label })]
+		}, item.value))
+	});
+}
 // src/components/Layout.tsx
-function Logo() {
+function Logo(props) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-		className: "logo",
-		"aria-label": "AD-EL POS Cloud",
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-			className: "logo-mark",
-			"aria-hidden": "true",
-			children: "AD"
-		}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-			className: "logo-text",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-				className: "logo-name",
-				children: "AD-EL POS"
-			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-				className: "logo-product",
-				children: "Cloud · Panel"
-			})]
-		})]
+		className: props.large === true ? "logo logo-large" : "logo",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+				className: "logo-image logo-for-light",
+				src: logo_fondo_claro_default,
+				alt: "AD-EL POS",
+				width: 384,
+				height: 89
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+				className: "logo-image logo-for-dark",
+				src: logo_fondo_oscuro_default,
+				alt: "AD-EL POS",
+				width: 384,
+				height: 89
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+				className: "logo-cloud",
+				children: "Cloud"
+			})
+		]
 	});
 }
 function section(route) {
@@ -11712,7 +11920,10 @@ function Layout(props) {
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("header", {
 				className: "topbar",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Logo, {}), environmentBadge]
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Logo, {}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "topbar-actions",
+					children: [environmentBadge, /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemeMenu, { placement: "down" })]
+				})]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("nav", {
 				className: "nav",
@@ -11728,9 +11939,15 @@ function Layout(props) {
 						ariaCurrent: item.key === current,
 						children: [item.icon, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: item.label })]
 					}) }, item.key)) }),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "nav-footer",
-						children: session.email
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemeMenu, {
+							placement: "up",
+							withLabel: true
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "nav-email",
+							children: session.email
+						})]
 					})
 				]
 			}),
@@ -14794,7 +15011,7 @@ function AccessCard(props) {
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "access-card",
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Logo, {}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Logo, { large: true }),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", { children: props.title }),
 				props.children
 			]
@@ -16526,6 +16743,11 @@ function MoreScreen() {
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronIcon, {})]
 			}) })]
+		}),
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Section, {
+			title: "Apariencia",
+			note: "Automático sigue el modo claro u oscuro de este dispositivo. La elección se guarda en este navegador.",
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemeOptions, {})
 		}),
 		/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Section, {
 			title: "Versión",

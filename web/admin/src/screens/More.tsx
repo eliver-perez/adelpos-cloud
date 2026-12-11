@@ -1,6 +1,8 @@
-// Más: la seguridad, la bitácora del panel, la versión del programa y salir.
+// Más: la seguridad, la bitácora del panel, la apariencia (el tema), la versión del programa y
+// salir.
 
 import { ChevronIcon } from "../components/Icons";
+import { ThemeOptions } from "../components/Theme";
 import { Button, Facts, PageHeader, Section } from "../components/Ui";
 import { usePanel } from "../context";
 import { Link } from "../router";
@@ -31,6 +33,12 @@ export function MoreScreen() {
           </Link>
         </li>
       </ul>
+      <Section
+        title="Apariencia"
+        note="Automático sigue el modo claro u oscuro de este dispositivo. La elección se guarda en este navegador."
+      >
+        <ThemeOptions />
+      </Section>
       <Section title="Versión">
         <Facts
           items={[

@@ -2,83 +2,60 @@
 
 ## 1. Etapa y prompt vigente
 
-**Etapa 3 — Panel de administración y conexión automática** (deja la versión `1.1.0-rc.1`, programa y contrato).
-Prompt: `docs/ETAPAS/ETAPA_3_PANEL_Y_CONEXION_AUTOMATICA.md` (266 líneas; léelo completo solo si este archivo no
-basta). La etapa empieza sobre el commit `1c2b66f` (etiqueta `v1.0.0`).
+**Etapa 3 — Logos, colores y selector de tema del panel** (deja el programa en `1.1.0-rc.2`; el contrato sigue
+en `1.1.0-rc.1`). Prompt: `docs/ETAPAS/ETAPA_3_LOGOS_COLORES_Y_TEMA.md` (97 líneas, se lee completo). Empieza
+sobre el commit `1ada279` (`1.1.0-rc.1`). Solo cambia el frontend del panel (`web/admin/`), la versión del
+programa y los documentos: nada de API, base, contrato, `deploy/` ni conexión automática.
 
 ## 2. Plan
 
 1. [x] Leer el prompt, reescribir este archivo y comprobar la línea base (pasa todo, 11 de diciembre de 2026).
-2. [x] Decisiones de diseño en `docs/DECISIONS.md` (D-116 en adelante).
-3. [x] Referencia del contrato en Go: mensajes `AUTOLINK` y `AUTOLINK-CHECK`, códigos nuevos, cuerpos; vectores.
-4. [x] Migración `0003`: bandera «Conexión automática», solicitudes de reemplazo, tablas del panel y permisos.
-5. [x] Servicio: `POST /api/v1/links/auto/check` y `/links/auto`, reemplazo con aprobación, bandera al desvincular;
-       pruebas de integración (tabla 3.3, reemplazos, firmas cruzadas).
-6. [x] Contrato escrito: sección nueva, §7, §17, `CAMBIOS.md`, `openapi.yaml`, esquemas, validación con `npx`.
-7. [x] Simulador: vincular en automático, con sus pruebas.
-8. [x] Panel, servidor: escucha aparte, usuario (argon2id), TOTP, códigos de respaldo, dispositivos recordados,
-       sesiones, CSRF, límite de intentos, encabezados; comandos `panel-usuario-crear`, `panel-contrasena`,
-       `panel-2fa-restablecer`.
-9. [x] Panel, API JSON: inicio, cuentas, sucursales (estado, detalle, clave, desvincular, bandera, reemplazo),
-       alertas, seguridad, bitácora y versión.
-10. [x] Pruebas del servidor del panel (prompt §6, segundo inciso).
-11. [x] Panel, navegador: React + TypeScript + Vite en `web/admin/`, compilado y embebido en el programa.
-12. [x] Revisión visual con capturas a 375 px y 1280 px, claro y oscuro (31 capturas, corregidas).
-13. [x] Punta a punta: `scripts/e2e-local.sh` con sucursal creada desde la API del panel y simulador automático.
-14. [x] Guía de integración (`docs/INTEGRACION_ADEL_POS.md`): sección 1 bis (siete partes), 16.4 y ajustes.
-15. [x] Instalación: `deploy/` (Nginx, systemd, configuración), paso 16 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`,
-        «Qué queda instalado», anexos, `docs/SECURITY.md` y `docs/ARQUITECTURA.md`.
-16. [x] Versión `1.1.0-rc.1` en todas las piezas, comprobaciones finales, `AVANCE.md` (entrega, mensaje para
-        AD-EL POS, SHA-256 del contrato).
+2. [x] Analizar los PNG de `assets/marca/` (colores, márgenes, contraste) y anotar decisiones (D-133 en adelante).
+3. [x] Generar con `sips` lo que usa el panel: logos ligeros, favicon, `apple-touch-icon`, íconos de 192 y 512 y
+       `manifest.json`; script para regenerarlos.
+4. [x] Colores: variables de CSS por tema (`data-theme`), acento del logo, estados sin confusión, contraste AA.
+5. [x] Tema: `public/theme.js` antes de pintar, `src/theme.ts`, selector en la barra, el menú y Más → Apariencia.
+6. [x] Logo con «Cloud» en la barra, el menú lateral y la entrada; quitar el marcador «AD».
+7. [x] Versión `1.1.0-rc.2` del programa (`internal/cli/cli.go`, `web/admin/package.json`).
+8. [x] Comprobaciones: tipos, pruebas, capturas (375/1280, claro/oscuro), selector, CSP, punta a punta.
+9. [x] Entrega: `AVANCE.md`, documentos que citan el logo o el tema, y este archivo («Etapa terminada»).
 
 ## 3. En curso
 
-**Etapa terminada** el 11 de diciembre de 2026. Todo compila y pasan todas las pruebas (24 paquetes, `-race` de
-integración, referencia, validación del contrato, `build-panel.sh` y `scripts/e2e-local.sh`, 31 pasos). El
-resultado de cada comprobación y la entrega están en `AVANCE.md`, sección «Etapa 3». SHA-256 del contrato:
-`70fe346edac5271877bd48d458d88639cc0708f6d28c2a8316918d4edf2518f8`.
-
-Al cerrar se corrió `go mod tidy`: `golang.org/x/crypto` y `golang.org/x/term` pasaron a dependencias directas,
-sin cambiar de versión.
+**Etapa terminada** el 11 de diciembre de 2026 (programa `1.1.0-rc.2`; contrato `1.1.0-rc.1`, sin cambios). Todo
+compila y pasan todas las pruebas: 24 paquetes con base, `gofmt` y `go vet` limpios, `scripts/build-panel.sh`,
+punta a punta (31 pasos) y las capturas (20, con 34 de 34 comprobaciones del tema, el selector y la CSP, sin
+errores de consola; quedaron en `.local/capturas-tema/` con su script `capturas.mjs`). El resultado y la entrega
+están en `AVANCE.md`, «Etapa 3, cambio — Logos, colores y selector de tema del panel».
 
 ## 4. Siguiente
 
-Lo hace el propietario (`AVANCE.md`, «Lo que le toca al propietario»): commit y etiqueta `v1.1.0-rc.1`, registro
-DNS de `cloud-admin`, paso 16 del VPS y el mensaje para AD-EL POS. Después, AD-EL POS hace su etapa N3 y revisa la
-`1.1.0-rc.1`; con su respuesta, la siguiente etapa de la nube cierra el contrato `1.1.0` (o la que diga el
-propietario en su próximo prompt). Una sesión nueva empieza con el prompt nuevo y reescribe este archivo.
+Lo hace el propietario (`AVANCE.md`, «Lo que le toca al propietario» de este cambio): commit con
+`assets/marca/` y el prompt, etiqueta `v1.1.0-rc.2` y actualizar el VPS (programa nuevo y reiniciar la API y el
+panel). No hay mensaje para AD-EL POS. Después sigue lo que diga el propietario en su próximo prompt (la `1.1.0`
+del contrato con la revisión de AD-EL POS, el portal o los reportes). Una sesión nueva empieza con el prompt nuevo y
+reescribe este archivo.
 
 ## 5. Comandos
 
 - Base local: `scripts/dev-db.sh start` (clúster propio en `./.local/pgdata`, 127.0.0.1:55710; `stop`, `status`,
-  `psql [dev|test|e2e]`, `url <base> <app|owner>`, `e2e-reset`, `destroy --yes`). Las cadenas de conexión
-  quedan en `.local/dev-db.env`.
-- Compilar y revisar: `gofmt -l . && go build ./... && go vet ./...` (`go vet` también en
-  `contracts/v1/reference` y en `contracts/v1/generate-fixtures`, que son módulos aparte).
-- Pruebas: `ADELCLOUD_REQUIRE_DB=1 go test ./...`. Con carreras: `ADELCLOUD_REQUIRE_DB=1 go test -race ./internal/integration/`.
-- Pruebas de la referencia: `cd contracts/v1/reference && go test ./...`
-- Volumen: `ADELCLOUD_REQUIRE_DB=1 ADELCLOUD_VOLUME=1 go test -timeout 60m -run TestVolume -v ./internal/integration/`
-  (solo si cambia `internal/records` o `internal/ingest`).
+  `psql [dev|test|e2e]`, `url <base> <app|owner>`, `e2e-reset`, `destroy --yes`).
+- Compilar y revisar: `gofmt -l . && go build ./... && go vet ./...`.
+- Logos e íconos del panel desde `assets/marca/`: `scripts/brand-assets.sh` (usa `sips`).
+- Pruebas: `ADELCLOUD_REQUIRE_DB=1 go test ./...`.
+- Panel (navegador): `scripts/build-panel.sh` (o `cd web/admin && npm run build`; solo tipos: `npx tsc --noEmit`).
+  Lo compilado (`web/admin/dist/`) va dentro del programa; su prueba: `go test ./web/admin/`.
 - Punta a punta: `scripts/e2e-local.sh` (deja todo en `.local/e2e/`).
-- Panel (navegador): `scripts/build-panel.sh` (o `cd web/admin && npm run build`; solo revisar tipos:
-  `npx tsc --noEmit`). El resultado `web/admin/dist/` va embebido en el programa; su prueba: `go test ./web/admin/`.
-- Simulador: `go run ./tools/pos-simulator ayuda`. Sus pruebas: `go test ./tools/pos-simulator/sim/`.
-- Regenerar vectores: `cd contracts/v1/generate-fixtures && go run .` (dos veces da el mismo archivo).
-- Regenerar esquemas: `go run ./tools/contract-schemas` (comprobar: `-check`).
-- Validar el contrato con `npx`: `scripts/validate-contract.sh` (`--with-service` corre además la integración).
-- Compilar para el VPS: `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false`
-  `-o dist/adelcloud-linux ./cmd/adelcloud`.
 - Hay un clúster de AD-EL POS corriendo en la Mac (`/Library/Application Support/AD-EL POS/postgres`): **no se
   toca**.
 
 ## 6. Decisiones
 
-D-116 a D-132 (esta etapa). D-001 a D-115 de etapas anteriores.
+D-133 en adelante (este cambio). D-001 a D-132 de etapas anteriores.
 
 ## 7. Problemas abiertos
 
-- En la raíz del proyecto hay un archivo suelto de 17 MB, sin seguimiento en git, cuyo nombre es un usuario y la IP
-  del VPS (parece un `scp` al que le faltó el `:`). No se toca; el propietario lo debe borrar antes del commit
-  (`AVANCE.md`, etapa 3). Su nombre no se escribe en los documentos: el repositorio es público.
+- `assets/marca/isotipo.png` mide 128 × 128: los íconos de 180, 192 y 512 px salen ampliados (el de 512, un poco
+  suave). Con uno más grande: `scripts/brand-assets.sh` y `scripts/build-panel.sh` (D-133).
 - Pendientes del propietario desde etapas anteriores: copia de los respaldos fuera del VPS y el límite de 60
   desafíos por minuto (`AVANCE.md`).

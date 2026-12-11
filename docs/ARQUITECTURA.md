@@ -69,7 +69,9 @@ administración nunca quedan en versiones distintas.
 
 - **Las pantallas:** una aplicación de React con TypeScript ([`web/admin/`](../web/admin)), compilada con Vite
   sin minimizar. Lo compilado (`web/admin/dist/`) entra al repositorio y va **dentro del programa** con
-  `go:embed`: el VPS no necesita Node (D-117). Se regenera con `scripts/build-panel.sh`.
+  `go:embed`: el VPS no necesita Node (D-117). Se regenera con `scripts/build-panel.sh`. Usa el logo y los colores
+  de AD-EL POS (`scripts/brand-assets.sh` genera sus logos e íconos desde `assets/marca/`, D-133 y D-134) y tiene
+  tema claro u oscuro, que se escoge en el panel y se aplica antes de pintar (D-135).
 - **Su API JSON**, bajo `/api/admin/` (D-130): el ingreso por pasos (contraseña, segundo factor, activarlo), y las
   consultas y acciones de cuentas, sucursales, alertas, seguridad y bitácora.
 
@@ -103,11 +105,13 @@ adelpos-cloud/
     generate-fixtures/          el programa que genera los vectores
   third_party/              copia sin cambios del contrato de licencias v1.1.1
   web/admin/                las pantallas del panel (React, TypeScript y Vite); dist/ es lo compilado (D-117)
+  assets/marca/             los originales del logo y del isotipo de AD-EL POS; no se modifican (D-133)
   tools/
     contract-schemas/       genera los esquemas y el registro de tipos a partir del anexo A del modelo de datos
     pos-simulator/          un punto de venta de mentira, para probar una nube de punta a punta
     panel-client/           entra al panel desde la terminal (calcula el código), para la prueba de punta a punta
-  scripts/                  la base local de pruebas, la prueba de punta a punta y la validación del contrato
+  scripts/                  la base local de pruebas, la prueba de punta a punta, la validación del contrato y
+                            los logos e íconos del panel
   deploy/                   lo que se instala en el VPS: systemd, Nginx, PostgreSQL, guiones y ejemplos
   docs/                     estos documentos, los requisitos, el modelo de datos de AD-EL POS, sus respuestas
                             al contrato y el prompt de cada etapa
@@ -335,7 +339,7 @@ salió con dos correcciones de texto y con la regla de las columnas excluidas, s
 | --- | --- | --- |
 | De cada paquete | `internal/*/…_test.go` | Las reglas sueltas, sin base de datos |
 | De las migraciones | `internal/db` | Que la migración `0002` se aplica bien sobre datos con la forma de la candidata 1, como los del VPS |
-| Del panel compilado | `web/admin` | Que `dist/` trae su página y sus archivos, sin scripts ni estilos en línea y sin minimizar |
+| Del panel compilado | `web/admin` | Que `dist/` trae su página y sus archivos, sin scripts ni estilos en línea y sin minimizar; que `theme.js` carga antes de los estilos y que los íconos y el manifest están, con sus medidas; y que los colores de `styles.css` tienen contraste AA en los dos temas (D-134) |
 | De la referencia | `contracts/v1/reference` | Firmas, claves, decimales, sobres y registros contra los vectores |
 | De integración | `internal/integration` | La API completa contra PostgreSQL, hablándole por HTTP con el cliente de referencia: los 38 escenarios, los 100 casos de registros y los 42 sobres de los vectores; el aislamiento entre cuentas; la concurrencia; los límites; la administración; la conexión automática (sus nueve comprobaciones, la consulta, los reemplazos y la bandera); y el panel (acceso, segundo factor, códigos, dispositivos, sesiones, límite de intentos, CSRF, acciones, bitácoras y que cada escucha tenga solo sus rutas) |
 | Del simulador | `tools/pos-simulator/sim` | Un punto de venta de mentira contra una nube real. Se comporta como el AD-EL POS del contrato: versiones por flujo, época con semilla y un corte de control después de cada carga inicial (D-101 a D-103) |

@@ -10,7 +10,9 @@ dicen.
 | D-087 a D-093 | El propietario, antes de la etapa 2 (sección 2 del prompt de esa etapa), con las respuestas de AD-EL POS al contrato `1.0.0-rc.1` | 4 de diciembre de 2026 |
 | D-094 a D-105 | Claude Code, durante la etapa 2, con el mismo criterio | 4 de diciembre de 2026 |
 | D-106 a D-110 | El propietario, al cerrar la etapa 2 (sección 2 del prompt del cierre), con la respuesta de AD-EL POS a la candidata 2 | 7 de diciembre de 2026 |
-| D-111 en adelante | Claude Code, durante el cierre de la etapa 2, con el mismo criterio | 7 de diciembre de 2026 |
+| D-111 a D-115 | Claude Code, durante el cierre de la etapa 2, con el mismo criterio | 7 de diciembre de 2026 |
+| D-116 a D-132 | Claude Code, durante la etapa 3 (panel y conexión automática), con el mismo criterio | 11 de diciembre de 2026 |
+| D-133 en adelante | Claude Code, durante el cambio de logos, colores y tema del panel (programa `1.1.0-rc.2`), con el mismo criterio | 11 de diciembre de 2026 |
 
 ---
 
@@ -1338,9 +1340,12 @@ clave tampoco la cambia: la decide el propietario con su interruptor. Cada cambi
 - **Nada en línea:** ni scripts, ni estilos, ni manejadores en el HTML, ni `style=` en los componentes. Así la CSP
   puede ser `script-src 'self'; style-src 'self'` sin `unsafe-inline`, y `TestCompiledPanel` lo revisa en `dist/`.
 - **El frontend no guarda nada** en el navegador (ni `localStorage` ni cookies propias): la sesión vive en las
-  cookies `HttpOnly` del servidor, y el token contra CSRF, en la memoria de la página.
+  cookies `HttpOnly` del servidor, y el token contra CSRF, en la memoria de la página. *(Cambia con D-135: desde
+  la `1.1.0-rc.2` guarda una sola cosa, la elección del tema.)*
 - **El logo es un marcador de texto** («AD» sobre un cuadro azul petróleo, más «AD-EL POS»), porque no hay un
   archivo del logo en el repositorio. Cambiarlo es reemplazar el componente `Logo` y `public/favicon.svg`.
+  *(Sustituido por D-133, D-134 y D-136: desde la `1.1.0-rc.2` el panel usa el logo, los colores y el isotipo de
+  AD-EL POS.)*
 
 **Motivo:** cada dependencia es código que corre en la página que administra todo; con pocas y fijas, se revisan
 y no cambian solas. Lo que hacen las que se evitaron (rutas, componentes, estilos) es poco en un panel de pocas
@@ -1364,3 +1369,124 @@ pantallas.
 
 **Motivo:** que el panel se instale, se detenga y se quite sin tocar la API, y que volver atrás no pierda datos de
 los restaurantes.
+
+## Decisiones tomadas durante el cambio de logos, colores y tema del panel (`1.1.0-rc.2`)
+
+Prompt: `docs/ETAPAS/ETAPA_3_LOGOS_COLORES_Y_TEMA.md`. Solo cambia el frontend del panel (`web/admin/`) y la
+versión del programa: ni la API, ni la base, ni el contrato, ni `deploy/`.
+
+### D-133 — Los logos y los íconos se generan de `assets/marca/` con `sips`, sin tocar los originales
+
+- **Los originales** (`assets/marca/logo-fondo-claro.png`, `logo-fondo-oscuro.png` e `isotipo.png`) no se
+  modifican. Lo que usa el panel lo genera `scripts/brand-assets.sh`, que solo usa `sips` (viene en macOS): no se
+  agregó ninguna dependencia. Si falta un original, el script se detiene.
+- **Logos** (`web/admin/src/assets/`): los originales miden 2048 × 682 px y pesan 519 y 555 KB, con mucho margen
+  transparente (el contenido ocupa x 116–1942, y 132–554 en el claro, y x 120–1939, y 136–552 en el oscuro). Se
+  recortan los dos con el mismo recuadro (x 114–1945, y 130–557), para que el logo no se mueva al cambiar de tema,
+  y se reducen a **384 px de ancho**: el doble de lo más ancho que se muestran (192 px, en la pantalla de entrada).
+  Quedan en 33 KB cada uno. Vite les pone su huella en el nombre, así que el navegador los guarda un año.
+- **Íconos** (`web/admin/public/`, con nombre fijo porque los citan `index.html` y `manifest.json`):
+  `favicon-32.png`, `apple-touch-icon.png` (180 px), `icon-192.png` e `icon-512.png`. Se quitó `favicon.svg`.
+- **`manifest.json`**: nombre «ADEL POS Cloud — Panel», nombre corto «ADEL Cloud» (el que cabe bajo el ícono del
+  teléfono), `display: standalone`, `theme_color` (el acento) y `background_color` (el fondo del tema claro), y
+  los dos íconos. Sin trabajador de servicio ni funcionamiento sin conexión. Se llama `.json` y no
+  `.webmanifest` para que el panel lo sirva con un tipo que Go ya conoce (`application/json`) sin cambiar el
+  servidor.
+- **El isotipo mide 128 × 128 px**, así que los íconos de 180, 192 y 512 px salen ampliados (el de 512 se ve un
+  poco suave). Con un isotipo de 512 px o más, basta correr el script otra vez. Sus esquinas transparentes tienen
+  un radio de 18 px de 128 (14 %), menor que la máscara de iOS (cerca de 22 %): la transparencia queda fuera de
+  la máscara y no hizo falta aplanarlo sobre un fondo.
+
+**Motivo:** el prompt pide no modificar los originales, no agregar dependencias y no mandar a la página imágenes
+de más de 200 KB. Con el script, cambiar la marca después es reemplazar un archivo y correr un comando.
+
+### D-134 — Los colores del panel salen del logo, con contraste AA en los dos temas
+
+**Los colores del logo**, medidos como el promedio de los pixeles opacos y azules de cada zona:
+
+| Logo | Zona | Color |
+| --- | --- | --- |
+| `logo-fondo-claro` | Letras «ADEL» (el 31 % de lo que no es transparente) | `#131c21` |
+| `logo-fondo-claro` | Recuadro de «POS» | `#0242c4` |
+| `logo-fondo-claro` | Símbolo, de abajo hacia arriba (promedio `#0069e5`) | `#004ace` → `#008bfb` |
+| `logo-fondo-oscuro` | Letras «ADEL» y «POS» | `#fdfdfd` |
+| `logo-fondo-oscuro` | Recuadro de «POS» | `#0472fc` |
+| `logo-fondo-oscuro` | Símbolo, de abajo hacia arriba (promedio `#0197fd`) | `#007ffd` → `#01b3fd` |
+
+**Cómo se usan** (`web/admin/src/styles.css`):
+
+| Variable | Claro | Oscuro | Para qué |
+| --- | --- | --- | --- |
+| `--accent` | `#0242c4`, el recuadro de «POS» | `#0369e9`, variante más oscura de `#0472fc` | Relleno de los botones principales y del interruptor |
+| `--accent-text` | `#0242c4` | `#4094fd`, variante más clara de `#0472fc` | Enlaces, la opción activa del menú, «Cloud» |
+| `--support` | `#008bfb`, la parte alta del símbolo | `#01b2fd`, la parte alta del símbolo | La franja de las tarjetas «Registros en cuarentena» y «Reemplazos» de Inicio, y (`--focus`) el anillo de enfoque |
+| `--text` / `--surface` | Texto `#131c21`, el carbón de «ADEL» | Superficie `#131c21` | El resto de los neutros se movió al mismo tono azul grisáceo |
+
+- **Las variantes del tema oscuro.** El azul del logo oscuro (`#0472fc`) da 4.36:1 con texto blanco y 3.96:1
+  como texto sobre la superficie: no llega a 4.5:1. Los botones usan `#0369e9` (el mismo tono, 4 puntos de
+  luminosidad menos: 5.0:1 con blanco y 3.45:1 contra la superficie) y el texto en azul, `#4094fd` (12 puntos
+  más: 5.6:1 sobre la superficie). En el tema claro, el azul del logo sirve tal cual: 8.1:1 con blanco.
+- **Los estados no cambian de significado.** El acento es azul (tono 213°) y ningún estado es azul: verde «Al
+  día», ámbar «Sin contacto» y rojo «Con problema» quedan igual; el gris de «Esperando conexión» y el gris oscuro
+  de «Suspendida» solo pasaron al gris nuevo (por ejemplo, de `#4f5e63` a `#505e68`). El azul no se usa para
+  ningún estado.
+- **Todos los colores en un solo lugar:** los dos primeros bloques de `styles.css` (`:root` para el claro y
+  `:root[data-theme="dark"]` para el oscuro). El resto del archivo solo usa variables: se quitaron las dos
+  consultas `prefers-color-scheme` y los colores sueltos (el botón de peligro, las sombras, el fondo de las
+  ventanas, el código QR). Fuera de `styles.css` solo quedan los dos colores de `manifest.json`.
+- **La prueba `TestColorContrast`** (`web/admin/contrast_test.go`) lee `styles.css` y revisa en los dos temas 31
+  combinaciones de texto y fondo (4.5:1) y de botones, bordes y anillo de enfoque (3:1), y que el tema oscuro
+  defina cada color del claro. Así un color se puede cambiar a mano sin romper la lectura.
+
+**Motivo:** el prompt pide los colores del logo, contraste AA siempre, variantes del mismo tono donde el color
+del logo no alcanza, y estados que no se confundan con el acento.
+
+### D-135 — El tema: Automático, Claro u Oscuro, guardado en el navegador (cambia D-131)
+
+- **El tema en uso** es el atributo `data-theme` de `<html>` («light» o «dark»), y `styles.css` tiene un bloque de
+  colores para cada uno.
+- **Antes de pintar:** `web/admin/public/theme.js`, un script normal (no módulo) en `<head>`, antes de la hoja de
+  estilos, lee la elección guardada y pone `data-theme` y `color-scheme`. Es un archivo aparte porque la CSP del
+  panel no deja correr scripts en línea (`script-src 'self'`). Así la primera vez que se pinta la página ya tiene
+  el tema correcto. `TestThemeAndIcons` revisa ese orden en lo compilado.
+- **Después:** `web/admin/src/theme.ts` aplica la elección otra vez (por si `theme.js` no corrió), la guarda al
+  escoger otra, y en Automático sigue al sistema mientras el panel está abierto. También pone el color de la barra
+  del navegador del teléfono (`theme-color`), leído de `--surface`, y se entera si se cambió en otra pestaña.
+- **Lo que se guarda:** la llave `adelcloud.panel.tema` de `localStorage`, con `auto`, `light` o `dark`. Si
+  `localStorage` falla, el panel usa Automático sin error, y escoger un tema lo cambia igual (solo que no se
+  recuerda al recargar). **Esto cambia D-131**, que decía que el frontend no guarda nada en el navegador: ahora
+  guarda esta elección, que no es un dato del negocio ni un secreto. La sesión sigue solo en las cookies
+  `HttpOnly` y el token contra CSRF, en la memoria de la página.
+- **Dónde se escoge:** un botón con ícono en la barra superior (teléfono) y al pie del menú lateral (computadora,
+  donde además dice «Tema: …»), que abre las tres opciones; y Más → Apariencia. Las opciones son botones con
+  `aria-pressed`; la lista se cierra al escoger, con Escape, al tocar fuera o al salir con Tab. Las pantallas de
+  entrada siguen el tema guardado, sin selector.
+
+**Motivo:** el prompt pide las tres opciones, Automático como inicial, guardar en `localStorage`, aplicar antes de
+pintar sin `unsafe-inline` y seguir al sistema con el panel abierto.
+
+### D-136 — El logo con «Cloud» en texto, del tema en uso
+
+- **El componente `Logo`** (`web/admin/src/components/Layout.tsx`) lleva las dos imágenes, y `styles.css` muestra
+  solo la del tema en uso. Cambiar de tema es inmediato, sin esperar a que cargue la otra imagen; el costo son 33
+  KB de más la primera vez (después, el navegador las tiene guardadas).
+- **«Cloud» es texto**, a la derecha del logo: del color `--accent-text`, en negritas y cursiva (las letras del
+  logo son cursivas), de 0.57 veces el alto del logo, para que sus mayúsculas midan lo que las letras «ADEL» (el
+  42 % del alto), y centrado con ellas.
+- **Tamaños:** 28 px de alto en la barra del teléfono, 30 px en el menú lateral y 44 px en la pantalla de entrada,
+  centrado. El texto alternativo es «AD-EL POS» y, con «Cloud», un lector de pantalla dice «AD-EL POS Cloud».
+- Se quitaron el marcador «AD» y el renglón «Cloud · Panel».
+
+**Motivo:** el prompt pide «Cloud» como texto, alineado y del color del acento, y el logo de fondo claro u oscuro
+según el tema en uso.
+
+### D-137 — La versión del programa y la del contrato pueden ser distintas
+
+- Desde aquí son números aparte: el programa pasa a **`1.1.0-rc.2`** y el contrato sigue en **`1.1.0-rc.1`**.
+- `adelcloud version` dice la **del programa** (`internal/cli/cli.go`, `Version`); `web/admin/package.json` la
+  sigue. La del contrato está en `contracts/v1` (`ContractVersion`, `schemas/record-types.json`, `openapi.yaml` y
+  los vectores) y solo cambia cuando cambia el contrato. Más → Versión, en el panel, muestra las dos.
+- La etiqueta del repositorio sigue a la versión del programa (`v1.1.0-rc.2`). Que el contrato no cambió se ve con
+  `git diff v1.1.0-rc.1 v1.1.0-rc.2 -- contracts/`, que sale vacío.
+
+**Motivo:** un cambio que solo toca el panel no debe obligar a AD-EL POS a revisar un contrato que no cambió.

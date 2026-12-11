@@ -1,23 +1,25 @@
 // El armazón del panel: el logo arriba y la navegación. En el teléfono la navegación es una
-// barra abajo (Inicio, Cuentas, Alertas, Más); en la computadora, un menú lateral.
+// barra abajo (Inicio, Cuentas, Alertas, Más); en la computadora, un menú lateral. El selector
+// de tema va en la barra superior (teléfono) y al pie del menú lateral (computadora).
 
 import type { ReactNode } from "react";
 
+import logoForDark from "../assets/logo-fondo-oscuro.png";
+import logoForLight from "../assets/logo-fondo-claro.png";
 import { usePanel } from "../context";
 import { Link, type Route } from "../router";
 import { AccountsIcon, AlertsIcon, HomeIcon, MoreIcon } from "./Icons";
+import { ThemeMenu } from "./Theme";
 
-// Logo es el marcador de texto del logo de AD-EL POS (no hay archivo del logo en el proyecto).
-export function Logo() {
+// Logo es el logo de AD-EL POS con la palabra «Cloud» a su derecha, como texto (D-136). Van
+// las dos versiones del logo y styles.css muestra la del tema en uso: así el cambio de tema es
+// inmediato, sin esperar a que cargue la otra imagen. «large» es el de la pantalla de entrada.
+export function Logo(props: { large?: boolean }) {
   return (
-    <span className="logo" aria-label="AD-EL POS Cloud">
-      <span className="logo-mark" aria-hidden="true">
-        AD
-      </span>
-      <span className="logo-text">
-        <span className="logo-name">AD-EL POS</span>
-        <span className="logo-product">Cloud · Panel</span>
-      </span>
+    <span className={props.large === true ? "logo logo-large" : "logo"}>
+      <img className="logo-image logo-for-light" src={logoForLight} alt="AD-EL POS" width={384} height={89} />
+      <img className="logo-image logo-for-dark" src={logoForDark} alt="AD-EL POS" width={384} height={89} />
+      <span className="logo-cloud">Cloud</span>
     </span>
   );
 }
@@ -57,7 +59,10 @@ export function Layout(props: { route: Route; children: ReactNode }) {
     <div className="shell">
       <header className="topbar">
         <Logo />
-        {environmentBadge}
+        <div className="topbar-actions">
+          {environmentBadge}
+          <ThemeMenu placement="down" />
+        </div>
       </header>
       <nav className="nav" aria-label="Navegación principal">
         <div className="nav-logo">
@@ -74,7 +79,10 @@ export function Layout(props: { route: Route; children: ReactNode }) {
             </li>
           ))}
         </ul>
-        <p className="nav-footer">{session.email}</p>
+        <div className="nav-footer">
+          <ThemeMenu placement="up" withLabel />
+          <p className="nav-email">{session.email}</p>
+        </div>
       </nav>
       <main className="content">{props.children}</main>
     </div>

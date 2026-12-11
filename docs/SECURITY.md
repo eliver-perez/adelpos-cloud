@@ -51,6 +51,7 @@ reportes. `cloud.sicrat.com` es el entorno `test`, y su panel, `cloud-admin.sicr
 | El secreto del segundo factor (TOTP) | En la aplicación de códigos del propietario, y en la base (`panel.users`), tal cual: hace falta para revisar cada código | Quien lea la base con el usuario dueño, o un respaldo (4.4) |
 | Los códigos de respaldo del panel | Los guarda el propietario; se muestran una sola vez. La base guarda solo su hash argon2id | Nadie |
 | Las sesiones y los dispositivos recordados del panel | En cookies del navegador (`HttpOnly`, `Secure`). La base guarda solo su SHA-256 (D-123) | El navegador que las recibió |
+| La elección del tema del panel (Automático, Claro u Oscuro) | En `localStorage` del navegador (D-135). No es un secreto ni un dato del negocio: es lo único que el frontend guarda en el navegador | Cualquier script de la misma página, que la CSP limita a los del propio panel |
 
 **La nube no tiene ninguna llave privada propia:** no firma nada, solo verifica. Quien se llevara todo lo que hay
 en el VPS no podría hacerse pasar por una instalación ni por el servidor de licencias.

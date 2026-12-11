@@ -1004,6 +1004,194 @@ sucursal con el `license_id` de tu instalación de prueba.
 
 ---
 
+## Etapa 3, cambio — Logos, colores y selector de tema del panel (`1.1.0-rc.2`)
+
+**Estado: terminado** el 11 de diciembre de 2026. Programa **`1.1.0-rc.2`**; el contrato **no cambia** (sigue en
+`1.1.0-rc.1`: desde aquí las dos versiones van aparte, D-137). Etiqueta propuesta `v1.1.0-rc.2`.
+
+**Prompt:** `docs/ETAPAS/ETAPA_3_LOGOS_COLORES_Y_TEMA.md`. Empieza sobre el commit `1ada279` (`1.1.0-rc.1`).
+
+### Qué cambia, en corto
+
+- **El logo de AD-EL POS** con «Cloud» a su derecha, en texto y del color del acento: en la barra del teléfono, en
+  el menú lateral y, más grande y centrado, en la entrada. Se ve el logo para fondo claro u oscuro según el tema
+  en uso. Ya no está el marcador «AD».
+- **Los colores salen del logo** (D-134): el acento es el azul del recuadro de «POS» (`#0242c4`) y el apoyo, el
+  azul claro del símbolo (`#008bfb`). En el tema oscuro, el azul del logo (`#0472fc`) no alcanza el contraste: los
+  botones usan `#0369e9` y el texto, `#4094fd`, del mismo tono. Los colores de estado no cambian.
+- **Selector de tema:** Automático (sigue al sistema; es la opción inicial), Claro u Oscuro. Está en la barra
+  superior (teléfono), al pie del menú lateral (computadora) y en Más → Apariencia. Se guarda en el navegador y
+  se aplica antes de pintar.
+- **Íconos** desde el isotipo: el de la pestaña, el de iOS y los de 192 y 512 px, con un `manifest` sencillo.
+- Solo cambia el frontend del panel y la versión del programa. **No hay migración** ni cambios en la API, el
+  contrato, `deploy/` o Nginx.
+
+### Las comprobaciones (§6 del prompt)
+
+| Comprobación | Resultado |
+| --- | --- |
+| TypeScript | Sin errores (`npx tsc --noEmit`, y `scripts/build-panel.sh` con `npm ci`) |
+| Las pruebas | Pasan todas: los 24 paquetes con pruebas (`ADELCLOUD_REQUIRE_DB=1 go test ./...`), con `gofmt` y `go vet` limpios. Nuevas en `web/admin`: `TestColorContrast` (31 combinaciones de color en los dos temas) y `TestThemeAndIcons` |
+| Las capturas | 20, con Chrome sin ventana, del programa compilado sobre los datos de punta a punta: la entrada (contraseña y código), Inicio y el detalle de una sucursal, a 375 y 1280 px, en claro y en oscuro; el selector abierto en los dos anchos y Más → Apariencia. En cada una, el logo del tema en uso (medido: una sola imagen visible, la correcta, cargada); nítido (la imagen de 384 px se muestra a entre 120 y 190 px, al doble o más); «Cloud» con el mismo centro vertical que el logo; y los colores sin confundirse con los estados |
+| Lo que se corrigió con las capturas | En el teléfono, las tres opciones de Apariencia no cabían y «Oscuro» quedaba cortado: ahora el ícono va arriba del texto. «Cloud» se veía un poco más grande que «ADEL»: bajó de 0.6 a 0.57 veces el alto del logo |
+| El selector | 34 comprobaciones automáticas, todas bien: las tres opciones desde la barra, el menú lateral y Más; la elección sobrevive a recargar (Oscuro con el sistema en claro, y Claro con el sistema en oscuro); en Automático, el panel cambia si el sistema cambia con el panel abierto; si `localStorage` falla, queda en Automático sin error |
+| Sin parpadeo | El tema escogido queda puesto antes de que exista `<body>` y antes de cargar la hoja de estilos, y nunca toma el otro valor. Con el código del panel bloqueado a propósito, la página ya se pinta del tema escogido solo con `theme.js` |
+| Sin errores de CSP | La página se sirvió con la CSP del panel (`script-src 'self'`, sin `unsafe-inline`). Cero errores y cero advertencias en la consola en toda la corrida; el `manifest` carga sin errores |
+| Punta a punta | `scripts/e2e-local.sh`: todo bien, 31 pasos en 51 segundos, con el panel final |
+| Compilar para el VPS | Compila |
+| Los originales | `assets/marca/` sin cambios (las huellas, abajo, son las mismas antes y después) |
+| Fuera de `web/admin/` | Solo la versión en `internal/cli/cli.go`. `contracts/`, `deploy/` y `migrations/` no cambian |
+
+Las capturas, su informe (`informe.json`) y el script que las tomó (`capturas.mjs`) quedaron en
+`.local/capturas-tema/`, fuera del repositorio.
+
+### Cada archivo que cambió
+
+| Archivo | Qué |
+| --- | --- |
+| `assets/marca/` (nuevo, lo dejó el propietario) | Los originales: los dos logos y el isotipo. No se modifican |
+| `scripts/brand-assets.sh` (nuevo) | Genera con `sips` los logos y los íconos del panel desde `assets/marca/` (D-133) |
+| `web/admin/src/assets/logo-fondo-claro.png`, `logo-fondo-oscuro.png` (nuevos) | Los logos recortados, de 384 px y 33 KB |
+| `web/admin/public/` | Nuevos: `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `manifest.json` y `theme.js` (el tema antes de pintar). Se quitó `favicon.svg` |
+| `web/admin/index.html` | Carga `theme.js` antes de los estilos, y cita los íconos y el `manifest` |
+| `web/admin/src/styles.css` | Los colores en dos bloques (claro y oscuro, por `data-theme`), sin colores sueltos; estilos del logo y del selector |
+| `web/admin/src/theme.ts` (nuevo) | La elección del tema: guardarla, aplicarla y seguir al sistema (D-135) |
+| `web/admin/src/components/Theme.tsx` (nuevo) | El selector: el botón con sus tres opciones, y las tres opciones de Más → Apariencia |
+| `web/admin/src/components/Layout.tsx`, `Icons.tsx`, `src/main.tsx` | El logo con «Cloud»; el selector en la barra y en el menú lateral; los íconos de sol, luna, automático y palomita |
+| `web/admin/src/screens/Access.tsx`, `More.tsx` | El logo grande en la entrada; la sección Apariencia |
+| `web/admin/contrast_test.go` (nuevo), `embed_test.go` | Las pruebas del contraste, del orden de `theme.js` y de los íconos y el `manifest` |
+| `web/admin/dist/` | Lo compilado, que va dentro del programa |
+| `web/admin/package.json`, `package-lock.json`, `internal/cli/cli.go` | La versión `1.1.0-rc.2` |
+| `docs/DECISIONS.md` | D-133 a D-137; D-131 dice qué cambió |
+| `docs/SECURITY.md`, `docs/ARQUITECTURA.md`, `README.md` | Lo que guarda el navegador, las pruebas del panel, el estado y los comandos |
+| `docs/ETAPAS/ETAPA_3_LOGOS_COLORES_Y_TEMA.md` (nuevo) | El prompt de este cambio |
+
+### Lo que conviene que el propietario sepa
+
+- **El isotipo mide 128 × 128 px.** Los íconos de 180, 192 y 512 px salen ampliados; el de 512 (el que Android usa
+  al abrir el panel desde la pantalla de inicio) se ve un poco suave. Si tienes el isotipo de 512 px o más (el de
+  la tienda de Android suele serlo), ponlo en `assets/marca/isotipo.png` y corre `scripts/brand-assets.sh` y
+  `scripts/build-panel.sh`.
+- **Los logos entran al repositorio, que es público:** los originales en `assets/marca/` y las copias en
+  `web/admin/`. De todos modos el panel los sirve a quien abra su página de entrada.
+- **La elección del tema es por navegador:** se guarda en ese navegador y no viaja a la nube.
+- **Desde la pantalla de inicio del teléfono,** el panel abre sin la barra del navegador. En el iPhone, ese acceso
+  tiene sus propias cookies: la primera vez pide entrar otra vez, y «Recordar este dispositivo» se marca aparte.
+- **Para cambiar un color a mano:** los dos primeros bloques de `web/admin/src/styles.css`; después,
+  `go test ./web/admin/` dice si el contraste sigue bien, y `scripts/build-panel.sh` compila.
+
+### Lo que le toca al propietario
+
+1. **Revisar y subir el código,** con la etiqueta `v1.1.0-rc.2`. Entran también `assets/marca/` y el prompt
+   (`docs/ETAPAS/ETAPA_3_LOGOS_COLORES_Y_TEMA.md`), que hoy están sin seguimiento. El mensaje de commit está
+   abajo.
+2. **Actualizar el VPS.** Es el paso 13.1 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`, sin migración, sin archivos
+   nuevos de `deploy/` y sin cambios en Nginx, reiniciando **los dos** servicios. Supone que el VPS ya tiene la
+   `1.1.0-rc.1` (el paso 16 hecho). Si todavía tiene la `1.0.0`, haz el paso 16 con este programa: en 16.3 verás
+   `adelcloud 1.1.0-rc.2`.
+
+   **En la Mac,** compila y copia (si el VPS es `aarch64`, con `GOARCH=arm64`):
+
+   ```bash
+   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/adelcloud-linux ./cmd/adelcloud
+   shasum -a 256 dist/adelcloud-linux
+   scp dist/adelcloud-linux USUARIO@IP_DEL_VPS:adelcloud-nuevo
+   ```
+
+   **Debes ver** la huella SHA-256 del programa. Apúntala.
+
+   **En el VPS,** compara la huella y haz un respaldo:
+
+   ```bash
+   sha256sum ~/adelcloud-nuevo
+   sudo systemctl start adelcloud-test-backup.service
+   sudo journalctl -u adelcloud-test-backup.service -n 4 --no-pager
+   ```
+
+   **Debes ver** la misma huella que en la Mac y `Respaldo terminado`. Si no ves `Respaldo terminado`, detente
+   (anexo B).
+
+   Guarda el programa actual, instala el nuevo y reinicia la API y el panel:
+
+   ```bash
+   sudo cp -p /srv/adelpos-cloud/test/bin/adelcloud /srv/adelpos-cloud/test/bin/adelcloud.anterior
+   sudo systemctl stop adelcloud-test-api.service
+   sudo install -o root -g root -m 0755 ~/adelcloud-nuevo /srv/adelpos-cloud/test/bin/adelcloud
+   rm ~/adelcloud-nuevo
+   adelcloud-test version
+   sudo adelcloud-test migrate
+   sudo systemctl start adelcloud-test-api.service
+   sudo systemctl restart adelcloud-test-panel.service
+   sleep 2
+   systemctl is-active adelcloud-test-api.service adelcloud-test-panel.service
+   curl -s https://cloud.sicrat.com/api/health; echo
+   curl -s https://cloud-admin.sicrat.com/api/health; echo
+   sudo journalctl -u adelcloud-test-panel.service -n 1 --no-pager -o cat
+   ```
+
+   **Debes ver**, en ese orden:
+
+   ```text
+   adelcloud 1.1.0-rc.2
+   La base de datos ya estaba al día: no había migraciones pendientes.
+   active
+   active
+   {"status":"ok","environment":"test"}
+   {"service":"panel","status":"ok"}
+   time=… level=INFO msg="panel de ADEL POS Cloud escuchando" version=1.1.0-rc.2 address=127.0.0.1:8711 environment=test timezone=America/Monterrey license_keys=…
+   ```
+
+   Después, **en el navegador**, abre `https://cloud-admin.sicrat.com`: la entrada muestra el logo con «Cloud». Ya
+   adentro, Más → Versión dice «adelcloud 1.1.0-rc.2» y, en «Contrato con AD-EL POS», `1.1.0-rc.1`. Prueba el
+   selector de tema. Si ves el panel anterior, recarga la página.
+
+   **Para volver atrás** (paso 13.2; como `migrate` no cambió la base, basta regresar el programa):
+
+   ```bash
+   sudo systemctl stop adelcloud-test-api.service
+   sudo install -o root -g root -m 0755 /srv/adelpos-cloud/test/bin/adelcloud.anterior /srv/adelpos-cloud/test/bin/adelcloud
+   sudo systemctl start adelcloud-test-api.service
+   sudo systemctl restart adelcloud-test-panel.service
+   adelcloud-test version
+   ```
+
+   **Debes ver** `adelcloud 1.1.0-rc.1`.
+
+3. **No hace falta mensaje para AD-EL POS:** este cambio no le afecta, y el contrato sigue en `1.1.0-rc.1`.
+4. **Sigue pendiente de la etapa 1,** antes de recibir restaurantes reales: una copia de los respaldos fuera del
+   VPS, y el límite de 60 desafíos por minuto si se quiere una carga inicial más rápida.
+
+### Textos de la entrega
+
+**Las huellas de los originales** (`shasum -a 256 assets/marca/*.png`), iguales antes y después del cambio:
+
+```text
+86482a6b1ae429f1a72b3781a702cd18eb5dbde099c3e4e1fcbfac74271ea470  assets/marca/isotipo.png
+fece00410137a618703c5921d2ce2aac5ef06227836b75505201e58125e05434  assets/marca/logo-fondo-claro.png
+82e1a563a24ebe59fa3676fbb8cae430da4ddc263034583a0f40bbd985e29116  assets/marca/logo-fondo-oscuro.png
+```
+
+**El mensaje de commit propuesto** (la etiqueta es `v1.1.0-rc.2`):
+
+```text
+Etapa 3: logos, colores y selector de tema del panel (1.1.0-rc.2)
+
+- El panel usa el logo de AD-EL POS (el de fondo claro u oscuro, según el tema en uso) con
+  «Cloud» en texto, en la barra, el menú lateral y la pantalla de entrada. Íconos de la
+  pestaña, de iOS y de 192 y 512 px con un manifest sencillo. Todo se genera desde
+  assets/marca/ con scripts/brand-assets.sh (sips); los originales no se tocan.
+- Los colores salen del logo, todos en variables de styles.css, con contraste WCAG AA en los
+  dos temas (prueba TestColorContrast). Los colores de estado no cambian.
+- Selector de tema: Automático (sigue al sistema), Claro u Oscuro, en la barra, el menú lateral
+  y Más → Apariencia. Se guarda en localStorage y se aplica antes de pintar con
+  public/theme.js, sin scripts en línea.
+- Versión del programa 1.1.0-rc.2. El contrato no cambia (1.1.0-rc.1): desde aquí las dos
+  versiones van aparte.
+- Decisiones D-133 a D-137.
+```
+
+---
+
 ## Lo que sigue
 
 | Etapa | Qué |

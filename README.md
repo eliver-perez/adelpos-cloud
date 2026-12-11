@@ -2,10 +2,11 @@
 
 El servicio en la nube que recibe los datos de los restaurantes que usan AD-EL POS, para sus reportes en línea.
 
-**Estado: etapa 3 terminada (`1.1.0-rc.1`).** La nube ya recibe, verifica y guarda los datos de un punto de
-venta, en un entorno de **pruebas** (`cloud.sicrat.com`), y el propietario la administra desde un **panel**
-(`cloud-admin.sicrat.com`). El contrato con AD-EL POS es la **candidata `1.1.0-rc.1`**: la `1.0.0`, que AD-EL POS
-ya confirmó, más la **conexión automática**, que falta que revise. Todavía no hay portal ni reportes: son las
+**Estado: etapa 3 terminada; programa `1.1.0-rc.2`.** La nube ya recibe, verifica y guarda los datos de un punto
+de venta, en un entorno de **pruebas** (`cloud.sicrat.com`), y el propietario la administra desde un **panel**
+(`cloud-admin.sicrat.com`), con el logo y los colores de AD-EL POS y tema claro u oscuro. El contrato con AD-EL
+POS es la **candidata `1.1.0-rc.1`** (desde la `1.1.0-rc.2` la versión del programa y la del contrato van aparte,
+D-137): la `1.0.0`, que AD-EL POS ya confirmó, más la **conexión automática**, que falta que revise. Todavía no hay portal ni reportes: son las
 etapas que siguen. El detalle de lo hecho y lo que falta está en [`AVANCE.md`](AVANCE.md).
 
 ## Qué hace hoy
@@ -47,8 +48,9 @@ migrations/         el esquema de la base, incluido dentro del programa
 contracts/v1/       el contrato con AD-EL POS: documento, OpenAPI, esquemas, referencia en Go y vectores
 third_party/        el contrato de licencias v1.1.1, copiado sin cambios
 web/admin/          las pantallas del panel (React, TypeScript y Vite); lo compilado va dentro del programa
+assets/marca/       los originales del logo y del isotipo de AD-EL POS (no se modifican)
 tools/              el generador de esquemas, el simulador de punto de venta y el cliente de prueba del panel
-scripts/            la base local de pruebas, la prueba de punta a punta y la validación del contrato
+scripts/            la base local, la prueba de punta a punta, la validación del contrato y los íconos del panel
 deploy/             lo que se instala en el VPS
 docs/               los documentos
 ```
@@ -90,6 +92,7 @@ corriendo en la misma computadora.
 | La prueba de volumen: 2 millones de registros | `ADELCLOUD_REQUIRE_DB=1 ADELCLOUD_VOLUME=1 go test -timeout 60m -run TestVolume -v ./internal/integration/` |
 | El simulador de punto de venta | `go run ./tools/pos-simulator ayuda` |
 | Volver a compilar las pantallas del panel | `scripts/build-panel.sh` (solo revisar los tipos: `cd web/admin && npx tsc --noEmit`) |
+| Volver a generar los logos y los íconos del panel desde `assets/marca/` | `scripts/brand-assets.sh` (usa `sips`, de macOS); después, `scripts/build-panel.sh` |
 | Probar el panel compilado | `go test ./web/admin/` |
 | La base local | `scripts/dev-db.sh start`, `stop`, `status`, `psql [dev\|test\|e2e]` |
 | Compilar para el VPS | Paso 5 de la guía de instalación |
