@@ -84,6 +84,12 @@ Conexión con la nube:
                           --url https://cloud.sicrat.com   dirección de la nube
                           --clave CLD-…                    clave de vinculación
                           --entorno test                   test (por omisión) o production
+  vincular-auto         Vincula sin clave (conexión automática): consulta primero, muestra la
+                        cuenta y la sucursal y el aviso, y vincula. La sucursal debe tener
+                        registrado el license_id de la licencia, con «cloud» activa.
+                          --url https://cloud.sicrat.com   dirección de la nube
+                          --entorno test                   test (por omisión) o production
+                          --solo-consultar                 consulta y no vincula
   estado                Muestra el estado local y el que reporta la nube.
   licencia-entregar     Entrega a la nube la licencia vigente de la carpeta.
   desvincular           Desvincula la instalación. La nube conserva los datos.
@@ -163,6 +169,7 @@ var commands = map[string]command{
 	"licencia-importar": licenseImport,
 	"llaves-dev":        devKeys,
 	"vincular":          link,
+	"vincular-auto":     autoLink,
 	"estado":            status,
 	"licencia-entregar": licenseDeliver,
 	"desvincular":       unlink,

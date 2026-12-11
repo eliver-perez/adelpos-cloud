@@ -1,10 +1,11 @@
 # Contrato v1 entre AD-EL POS y ADEL POS Cloud
 
-**Versión `1.0.0`.** Etiqueta del repositorio: `v1.0.0`.
+**Versión `1.1.0-rc.1`.** Etiqueta del repositorio: `v1.1.0-rc.1`.
 
-Es la versión definitiva: tuvo dos candidatas, y AD-EL POS revisó cada una contra su código (sección 17.3). Lo
-que cambió de una a otra, y de la candidata 2 a esta versión, está, cambio por cambio, en
-[`CAMBIOS.md`](CAMBIOS.md).
+Es la candidata 1 de la versión 1.1.0. A la versión definitiva `1.0.0` solo le **agrega** la conexión automática
+(sección 5 bis), con las reglas de la sección 17.1: nada de lo que ya existía cambia, y un punto de venta hecho para
+la `1.0.0` sigue funcionando igual sin tocar nada (sección 17.4). Lo que cambió de una versión a otra está, cambio
+por cambio, en [`CAMBIOS.md`](CAMBIOS.md).
 
 Este documento es el contrato. Si otro archivo de esta carpeta (el OpenAPI, un esquema, el código de referencia o
 un vector de prueba) dice algo distinto, **manda este documento**.
@@ -16,7 +17,8 @@ un vector de prueba) dice algo distinto, **manda este documento**.
 ADEL POS Cloud («la nube») recibe los datos de los restaurantes que usan AD-EL POS («el punto de venta») para sus
 reportes en línea. Este contrato define, completo:
 
-- cómo se **vincula** una instalación de AD-EL POS con una sucursal de la nube;
+- cómo se **vincula** una instalación de AD-EL POS con una sucursal de la nube: con una clave de conexión o, si la
+  sucursal ya está creada con su licencia, en automático;
 - cómo **firma** cada petición, sin llaves ni secretos nuevos;
 - cómo **envía sus datos** en lotes, sin duplicar ni perder nada, aunque se corte la conexión, se repita un
   envío o se restaure un respaldo;
@@ -39,6 +41,8 @@ manda este documento.
 | **Cuenta** | Un cliente de ADEL POS Cloud: una empresa con una o varias sucursales. |
 | **Sucursal** | Un restaurante dentro de una cuenta. El propietario de AD-EL POS registra en cada sucursal el `license_id` de su licencia. |
 | **Clave de conexión** | El texto `CLD-XXXX-XXXX-XXXX` que se captura una sola vez en el punto de venta para vincularlo con una sucursal. |
+| **Conexión automática** | Vincular sin clave de conexión: la nube encuentra la sucursal por el `license_id` de la licencia que presenta la instalación (sección 5 bis). |
+| **Solicitud de reemplazo** | Lo que guarda la nube cuando la conexión automática encuentra la sucursal conectada desde otra computadora. El propietario de AD-EL POS la aprueba o la rechaza (sección 5 bis.8). |
 | **Vinculación** | La relación entre un par y una sucursal. Una sucursal tiene una sola vinculación activa, y un par también. |
 | **Lote** | Un envío: un grupo de 1 a 5000 registros con su sobre. |
 | **Registro** | Un renglón de una tabla de AD-EL POS (o uno de los tres que arma el punto de venta), con su tipo, su identificador y su versión. |
@@ -55,6 +59,10 @@ manda este documento.
 3. En el punto de venta se captura la clave, en la pantalla «Reportes en línea». La instalación comprueba que la
    nube sea de su mismo entorno (sección 3.2), pide un **desafío** (sección 4) y se **vincula** (sección 5),
    presentando su licencia y una firma que prueba que tiene la llave privada del par.
+
+   **O, sin clave:** si la licencia trae la función `cloud` y la sucursal ya tiene registrado su `license_id`, la
+   instalación puede vincularse con la **conexión automática** (sección 5 bis): consulta primero qué pasaría y,
+   cuando una persona acepta el aviso en la pantalla, se vincula. Los pasos 1 y 2 se reducen al 1.
 4. Desde ese momento la instalación manda **lotes** (sección 8): su carga inicial por el flujo `history` y, al
    mismo tiempo, los cambios nuevos por el flujo `live`. Antes de cada petición pide un desafío y firma
    (sección 6).
@@ -224,16 +232,22 @@ Se obtiene de la dirección base configurada, así:
 - **Mensaje:** renglones de texto unidos con un salto de línea (`\n`, el byte `0x0A`), **sin** salto de línea al
   final. Ningún valor de los renglones puede traer un salto de línea.
 - **Firma:** los 64 bytes, en base64url.
-- Hay dos mensajes, cada uno con su primer renglón fijo:
+- Hay cuatro mensajes, cada uno con su primer renglón fijo:
 
 | Primer renglón | Para qué | Sección |
 | --- | --- | --- |
-| `ADELPOS-CLOUD-V1-LINK` | La prueba de posesión al vincular | 5 |
+| `ADELPOS-CLOUD-V1-LINK` | La prueba de posesión al vincular con clave | 5 |
+| `ADELPOS-CLOUD-V1-AUTOLINK-CHECK` | La prueba de posesión al consultar la conexión automática | 5 bis |
+| `ADELPOS-CLOUD-V1-AUTOLINK` | La prueba de posesión al vincular con la conexión automática | 5 bis |
 | `ADELPOS-CLOUD-V1-REQ` | Toda petición de una instalación vinculada | 6 |
+
+El primer renglón se compara **completo**: `ADELPOS-CLOUD-V1-AUTOLINK` y `ADELPOS-CLOUD-V1-AUTOLINK-CHECK` son
+renglones distintos.
 
 Estos prefijos son distintos de los del contrato de licencias (`ADELPOS-LIC-V1`, `ADELPOS-LICREQ-V1`). Por eso una
 firma hecha para la nube **nunca** sirve ante el servidor de licencias, y una hecha para licencias nunca sirve ante
-la nube. Tampoco sirve una prueba de vinculación como firma de una petición, ni al revés.
+la nube. Tampoco sirve una prueba de vinculación como firma de una petición, ni al revés, ni la firma de uno de los
+tres mensajes de vinculación en lugar de otro.
 
 ---
 
@@ -255,7 +269,7 @@ depende del reloj del punto de venta.
 
 | Campo | Regla |
 | --- | --- |
-| `purpose` | `link` para vincular; `request` para cualquier petición firmada |
+| `purpose` | `link` para vincular, con clave o con la conexión automática (también para consultarla); `request` para cualquier petición firmada |
 | `server_id` | UUID versión 4, en minúsculas |
 | `installation_public_key` | Llave pública Ed25519, en base64url |
 
@@ -476,6 +490,243 @@ respuesta, el punto de venta compara `data` con lo que él tiene anotado como en
 
 ---
 
+## 5 bis. Conexión automática
+
+Agregada en la versión `1.1.0`. Es otro camino para llegar a lo mismo que la sección 5: una vinculación entre un
+par y una sucursal. Todo lo que sigue después (lotes, firmas, licencias, estado) es igual.
+
+### 5 bis.1 Cuándo se usa y por qué es segura
+
+La instalación se vincula sin clave de conexión solo cuando se cumplen **dos candados**, y cada uno lo pone alguien
+distinto:
+
+1. **La licencia**, que pone el servidor de licencias. La instalación presenta su licencia vigente, firmada para
+   **su** par, con la función `cloud` activa (o en su gracia). Solo la instalación que tiene la llave privada del
+   par puede presentarla: la prueba de posesión lo demuestra, igual que en la sección 5.
+2. **La sucursal**, que pone el propietario de AD-EL POS. La sucursal ya está creada en la nube, con ese
+   `license_id` registrado.
+
+Si falta cualquiera de los dos, no hay conexión automática: el punto de venta ofrece la clave de conexión
+(sección 5). Además:
+
+- **Nunca reemplaza sola a otra computadora.** Si la sucursal ya está conectada desde otra instalación, la nube
+  guarda una solicitud y el propietario decide (sección 5 bis.8).
+- **Se puede apagar por sucursal** (sección 5 bis.9).
+- **No vincula sin que una persona lo acepte.** El punto de venta consulta primero, sin vincular; muestra a qué
+  cuenta y a qué sucursal quedaría conectado, y el aviso de privacidad; y vincula solo cuando la persona acepta.
+
+### 5 bis.2 Las dos rutas
+
+| Ruta | Qué hace | Primer renglón de su mensaje |
+| --- | --- | --- |
+| `POST /api/v1/links/auto/check` | Consulta qué pasaría, **sin vincular**. Lo único que cambia en la nube es que su desafío queda usado | `ADELPOS-CLOUD-V1-AUTOLINK-CHECK` |
+| `POST /api/v1/links/auto` | Vincula. El punto de venta la llama solo después de que una persona aceptó el aviso | `ADELPOS-CLOUD-V1-AUTOLINK` |
+
+- Las dos van **sin** encabezados de firma, como `POST /api/v1/links`: la prueba va en el cuerpo.
+- Cada llamada usa su propio desafío con `purpose: "link"` (sección 4). El desafío de la consulta queda usado: para
+  vincular se pide otro.
+
+### 5 bis.3 La petición
+
+El cuerpo es el de `POST /api/v1/links` (sección 5.2) **sin** `link_code`, con las mismas reglas en cada campo:
+
+```json
+{
+  "server_id": "22222222-2222-4222-8222-222222222222",
+  "installation_public_key": "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw",
+  "license_jws": "…",
+  "app_version": "0.19.0",
+  "pos_time": "2026-12-01T18:00:00.000000Z",
+  "challenge_id": "c28a0539-49a9-4984-a874-2d0110ac6f0e",
+  "proof": "y5b95BTL0onLZzRfklgVugB2Du0pibWps4sPIQkNdx2pjl8kiGC0cHsPFUCDONM3F029U_ebY9UaO2yfCWXzAg"
+}
+```
+
+- `proof` es la firma Ed25519 del mensaje de la sección 5 bis.4 que corresponde a la ruta.
+- Si llega un `link_code`, la nube lo ignora, como cualquier campo que no espera (sección 17.1).
+
+### 5 bis.4 Los mensajes firmados
+
+Como el de la sección 5.3 pero **sin el renglón de la clave**: nueve renglones unidos con `\n`, sin `\n` al final.
+El primero depende de la ruta:
+
+```
+<ADELPOS-CLOUD-V1-AUTOLINK-CHECK para consultar, o ADELPOS-CLOUD-V1-AUTOLINK para vincular>
+<entorno>
+<host>
+<challenge_id>
+<nonce>
+<server_id>
+<installation_public_key>
+<sha256 hex de license_jws, tal como viaja>
+<pos_time, tal como viaja>
+```
+
+**Ejemplo completo** (caso `check_installation_a` de `auto_link_proofs` en los vectores). Con el entorno `test`,
+el host `cloud.sicrat.com` y la licencia de prueba `cloud-by-plan`, el mensaje de la consulta es:
+
+```
+ADELPOS-CLOUD-V1-AUTOLINK-CHECK
+test
+cloud.sicrat.com
+c28a0539-49a9-4984-a874-2d0110ac6f0e
+ms5cGMRlnO4k5Q7pxka-soStXFwoSlWKH0oSzlVRdsc
+22222222-2222-4222-8222-222222222222
+QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw
+65a54a05284cf5e96d08091b60698867eb044ab877579e843f010e28edee1725
+2026-12-01T18:00:00.000000Z
+```
+
+y su firma con la llave de `installation-fixture-a` es
+`y5b95BTL0onLZzRfklgVugB2Du0pibWps4sPIQkNdx2pjl8kiGC0cHsPFUCDONM3F029U_ebY9UaO2yfCWXzAg`.
+
+El de la vinculación es igual, con `ADELPOS-CLOUD-V1-AUTOLINK` en el primer renglón y el desafío que se pidió para
+vincular (caso `link_installation_a`). La firma de la consulta no sirve para vincular, ni al revés, y tampoco sirve
+la de una vinculación con clave (casos `check_signature_used_to_link`, `link_signature_used_to_check` y
+`manual_link_signature_used`).
+
+### 5 bis.5 Comprobaciones
+
+Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide el error:
+
+| # | Qué comprueba | Si falla |
+| --- | --- | --- |
+| 1 | El formato de todos los campos | `400 invalid_request`, con `details.field` |
+| 2 | El desafío existe, no se usó, no venció, es `link` y es de ese par. **Se consume** | `401 challenge_invalid` |
+| 3 | La prueba de posesión es una firma válida del mensaje **de esa ruta**, hecha con la llave enviada | `401 signature_invalid` |
+| 4 | La licencia es válida para este par, con las reglas de la sección 15.2 | `422 license_invalid`, con `details.reason` |
+| 5 | La función `cloud` de esa licencia está activa: `cloud.reason` es `active` o `grace` (sección 15.3) | `403 cloud_inactive`, con los campos del objeto `cloud` en `details` (sección 7.3) |
+| 6 | Hay una sucursal con ese `license_id`, y ella y su cuenta están activas | `404 branch_not_ready` |
+| 7 | La conexión automática está permitida en esa sucursal (sección 5 bis.9) | `409 auto_link_disabled` |
+| 8 | El par no tiene una vinculación activa en **otra** sucursal | `409 installation_linked_elsewhere` |
+| 9 | La sucursal no tiene vinculada **otra** instalación, o el propietario ya aprobó el reemplazo por **este** par (sección 5 bis.8) | `409 replacement_pending_approval` |
+
+- **El mismo par, ya vinculado a esa sucursal,** pasa las comprobaciones 7 y 9: no está entrando, ya estaba. La
+  vinculación responde `200` y **conserva** la que tenía, con su época y sus secuencias, igual que en la sección
+  5.5. La consulta responde `already_linked`.
+- **La revisión de la licencia** (comprobación 4) se compara con la que la nube ya guardó de ese `license_id`, como
+  en la sección 15.2: una revisión menor, o la misma con otro contenido, da `license_invalid` con
+  `reason: "stale_revision"`. Si ninguna sucursal tiene registrado ese `license_id`, no hay revisión guardada con
+  qué compararla. Después de una transferencia, el servidor de licencias entrega una revisión mayor, y esa pasa.
+- `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval` traen `details` vacío, y solo los
+  responde la conexión automática. Con esos tres, y con cualquier otro error, el punto de venta ofrece la clave de
+  conexión (sección 5).
+- En la vinculación, cada rechazo cuenta para el límite de vinculaciones rechazadas por dirección IP, igual que en
+  `POST /api/v1/links`. La consulta no cuenta (sección 16.2).
+- Un rechazo no deja nada escrito, salvo la solicitud de reemplazo de la comprobación 9 (sección 5 bis.8).
+
+### 5 bis.6 La consulta: respuesta `200`
+
+`POST /api/v1/links/auto/check` responde con un error solo cuando fallan las comprobaciones 1 a 3 (o con `413`,
+`415` y `429`, como cualquier ruta). Desde la comprobación 4, responde **`200`** y dice qué pasaría al vincular:
+
+```json
+{
+  "result": "ready",
+  "link": {
+    "account_name": "Restaurante de Pruebas, S.A. de C.V.",
+    "branch_name": "Centro",
+    "replaces_installation": false
+  },
+  "error": null,
+  "cloud": {
+    "active": true,
+    "reason": "active",
+    "license_id": "10000000-0000-4000-8000-000000000101",
+    "license_revision": 1,
+    "until": "2026-12-16T06:30:00.000000Z",
+    "grace_ends_at": "2026-12-21T06:30:00.000000Z",
+    "evaluated_at": "2026-12-01T18:00:00.000000Z"
+  },
+  "server_time": "2026-12-01T18:00:00.000000Z"
+}
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `result` | `ready`: se puede vincular. `already_linked`: este par ya está vinculado a esa sucursal, y vincular conserva la vinculación. `rejected`: vincular respondería el error que trae `error` |
+| `link` | Con `ready` y `already_linked`: el nombre de la cuenta y el de la sucursal, para mostrarlos antes de vincular. `replaces_installation` es `true` cuando vincular cerraría la vinculación de otra computadora (solo pasa con un reemplazo aprobado para este par, sección 5 bis.8). Con `rejected`, `null` |
+| `error` | Con `rejected`: el mismo objeto `error` que respondería la vinculación (sección 7.1), con su `code`, su `message`, su `retryable` y sus `details`. Si no, `null` |
+| `cloud` | El estado de la función `cloud` con la licencia presentada (sección 15.3). `null` si la licencia no es válida para el par |
+| `server_time` | La hora de la nube |
+
+Un rechazo, por ejemplo, cuando la licencia trae `cloud` pero la sucursal todavía no existe:
+
+```json
+{
+  "result": "rejected",
+  "link": null,
+  "error": {
+    "code": "branch_not_ready",
+    "message": "Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión.",
+    "retryable": false,
+    "details": {}
+  },
+  "cloud": {
+    "active": true,
+    "reason": "active",
+    "license_id": "10000000-0000-4000-8000-000000000101",
+    "license_revision": 1,
+    "until": "2026-12-16T06:30:00.000000Z",
+    "grace_ends_at": "2026-12-21T06:30:00.000000Z",
+    "evaluated_at": "2026-12-01T18:00:00.000000Z"
+  },
+  "server_time": "2026-12-01T18:00:00.000000Z"
+}
+```
+
+- La consulta **no escribe nada**: no guarda la licencia ni crea solicitudes. Su único efecto es consumir el
+  desafío.
+- Dice lo que pasaría **en ese momento**. La vinculación hace otra vez todas las comprobaciones, porque entre una y
+  otra el propietario pudo cambiar algo.
+
+### 5 bis.7 La vinculación: si todo cuadra
+
+`POST /api/v1/links/auto` hace lo mismo que la sección 5.5, en una sola transacción y sin clave que consumir:
+
+- guarda la licencia (sección 15.1);
+- si el propietario aprobó un reemplazo para este par, cierra la vinculación de la otra computadora con el motivo
+  `replaced` (sección 5 bis.8);
+- crea la vinculación o, si el mismo par ya estaba vinculado a esa sucursal, conserva la que tenía;
+- lo registra en su bitácora y crea la alerta `link_created`. Las dos dicen que fue automática.
+
+Responde `200` igual que la sección 5.6, y el punto de venta sigue la sección 5.7.
+
+### 5 bis.8 Otra computadora: el reemplazo con aprobación
+
+Si la sucursal ya está vinculada con **otra** instalación, la conexión automática no la reemplaza sola:
+
+1. La vinculación responde `409 replacement_pending_approval` y la nube guarda una **solicitud de reemplazo** para
+   este par, con la alerta `link_replacement_requested`. Si el par ya tenía una pendiente en esa sucursal, no crea
+   otra: anota el intento.
+2. El propietario de AD-EL POS la aprueba o la rechaza en el panel de administración de la nube.
+3. **Aprobada,** vale para **ese** par durante **7 días** (la nube puede configurar otro plazo). En ese tiempo la
+   consulta responde `ready` con `replaces_installation: true`, y la vinculación hace el reemplazo como en la
+   sección 5.5: la vinculación anterior se cierra con `replaced`, y la otra computadora recibe
+   `403 installation_unlinked` en su siguiente petición.
+4. **Rechazada, o vencida sin usarse,** la solicitud se cierra. Si el par vuelve a intentar vincularse, la nube
+   guarda una solicitud nueva y responde otra vez `replacement_pending_approval`.
+
+- La aprobación es para un par en una sucursal: no le sirve a otra computadora.
+- La consulta nunca guarda una solicitud: solo responde `rejected` con `replacement_pending_approval`. La guarda la
+  vinculación, que el punto de venta llama cuando la persona acepta el aviso y pide el cambio.
+- Si el par se vincula a la sucursal por otro camino (con una clave de conexión), su solicitud se cierra.
+- Mientras el propietario decide, la otra computadora sigue vinculada y enviando como siempre.
+
+### 5 bis.9 La bandera «Conexión automática»
+
+Cada sucursal tiene una bandera, «Conexión automática», que el propietario enciende o apaga en el panel de
+administración:
+
+- está **encendida** al crear la sucursal;
+- desvincular desde la nube (motivos `by_admin` y `by_owner`) la **apaga**: así, la computadora que se desconectó a
+  propósito no vuelve a entrar sola. El propietario la puede encender otra vez;
+- que la instalación se desvincule a sí misma (`POST /api/v1/unlink`, motivo `by_installation`) **no** la apaga;
+- apagada, la conexión automática responde `409 auto_link_disabled` (comprobación 7). La vinculación con clave
+  (sección 5) funciona igual que siempre.
+
+---
+
 ## 6. Peticiones firmadas
 
 Todas las peticiones de una instalación vinculada, después de vincularse, van firmadas.
@@ -591,7 +842,8 @@ La nube verifica **en este orden**. La primera que falla decide el error:
 ```
 
 Después de desvincularse, el par recibe `403 installation_unlinked` (motivo `by_installation`) hasta que se vincule
-otra vez con una clave nueva. La nube conserva todos los datos de la sucursal.
+otra vez, con una clave nueva o con la conexión automática. La nube conserva todos los datos de la sucursal.
+Desvincularse así **no apaga** la conexión automática de la sucursal (sección 5 bis.9).
 
 **`GET /api/health`**, sin firma y sin desafío, responde `{ "status": "ok", "environment": "test" }`. Está fuera de
 `/api/v1`: con la dirección base `https://cloud.sicrat.com/api/v1`, es `https://cloud.sicrat.com/api/health`.
@@ -646,6 +898,7 @@ Toda respuesta que no es `200` tiene esta forma:
 | 403 | `cloud_inactive` | `false` | Pausa sin perder nada. Reintenta cada hora y entrega su licencia cuando cambie. | Tu licencia no incluye ADEL POS Cloud o ya venció. Los datos se guardan en el restaurante y se enviarán cuando se active. |
 | 403 | `account_suspended` | `false` | Pausa; reintenta cada hora. | Tu cuenta de ADEL POS Cloud está suspendida. Los datos se guardan en el restaurante y se enviarán cuando se reactive. |
 | 404 | `not_found` | `false` | No reintenta: la dirección o la ruta están mal. Lo registra. | La dirección de ADEL POS Cloud no es correcta. Revísala en Configuración. |
+| 404 | `branch_not_ready` | `false` | Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión. | Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión. |
 | 405 | `method_not_allowed` | `false` | No reintenta: es un error del programa. Lo registra. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
 | 409 | `sequence_gap` | `false` | Reenvía desde details.expected_sequence. | ADEL POS Cloud espera un envío anterior. Se reenviará en orden. |
 | 409 | `sequence_conflict` | `false` | Detiene ese flujo y muestra «Contacta a soporte». | ADEL POS Cloud ya recibió un envío distinto con este número. Puede haber una copia de esta computadora enviando datos. Contacta a soporte. |
@@ -653,6 +906,8 @@ Toda respuesta que no es `200` tiene esta forma:
 | 409 | `epoch_superseded` | `false` | Deja de enviar y muestra «Contacta a soporte». | ADEL POS Cloud ya recibe datos de una base más reciente de esta sucursal. Contacta a soporte. |
 | 409 | `installation_linked_elsewhere` | `false` | Muestra el motivo. | Esta computadora ya está conectada a otra sucursal de ADEL POS Cloud. Desconéctala primero. |
 | 409 | `relink_too_soon` | `false` | Muestra el motivo y cuándo puede intentarlo otra vez (details.retry_after, en segundos). | Esta sucursal cambió de computadora hace poco. Intenta más tarde o contacta a soporte. |
+| 409 | `auto_link_disabled` | `false` | Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión. | Esta sucursal no admite la conexión automática. Pide una clave de conexión. |
+| 409 | `replacement_pending_approval` | `false` | Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar. | Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión. |
 | 413 | `payload_too_large` | `false` | Divide el lote. | El envío a ADEL POS Cloud es demasiado grande. Se dividirá y se enviará de nuevo. |
 | 415 | `unsupported_media_type` | `false` | No reintenta. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
 | 422 | `invalid_batch` | `false` | No reintenta: es un error del programa. | ADEL POS Cloud no pudo leer el envío. Actualiza AD-EL POS o contacta a soporte. |
@@ -695,7 +950,7 @@ Reglas generales para el punto de venta:
 | `invalid_batch` | `field` (por ejemplo `sequence`, `history.complete` o `records[12].id`) y `problem` |
 | `license_invalid`, `license_rejected` | `reason` (sección 15.2) |
 | `relink_too_soon`, `rate_limited`, `unavailable` | `retry_after`: segundos de espera |
-| Los demás | Vacío |
+| Los demás (entre ellos `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval`) | Vacío |
 
 Con `405 method_not_allowed`, la respuesta trae además el encabezado `Allow` con los métodos de la ruta.
 
@@ -1628,7 +1883,7 @@ del entorno de la nube.
 
 El punto de venta entrega su licencia en dos momentos:
 
-- **al vincularse**, en `license_jws` (sección 5.2);
+- **al vincularse**, en `license_jws` (secciones 5.2 y 5 bis.3);
 - **cada vez que recibe una revisión nueva** del servidor de licencias, con `PUT /api/v1/license`.
 
 `PUT /api/v1/license`, firmada. Se acepta aunque `cloud` esté inactiva: es justo la forma de volver a activarla.
@@ -1781,9 +2036,13 @@ entregar cada revisión nueva en cuanto la recibe.
 | Desafíos, por instalación | 120 por minuto |
 | Vinculaciones, por dirección IP | 10 por hora |
 | Vinculaciones rechazadas, por dirección IP | 5 por hora |
+| Consultas de conexión automática, por dirección IP | 60 por hora |
 | Peticiones firmadas, por instalación | 120 por minuto |
 
 - Son los valores de la nube de `cloud.sicrat.com`. La nube puede cambiarlos.
+- `POST /api/v1/links/auto` es una vinculación: comparte los dos límites de vinculaciones con `POST /api/v1/links`.
+  La consulta, `POST /api/v1/links/auto/check`, tiene su propio límite, y un `result: "rejected"` no cuenta como
+  vinculación rechazada.
 - Cada límite deja pasar una ráfaga de su tamaño y después se repone de forma continua. Por ejemplo, con 60 por
   minuto: 60 peticiones seguidas y, después, una por segundo.
 - Al pasarse: `429 rate_limited`, con el encabezado `Retry-After` (los segundos que faltan para que pase una
@@ -1801,6 +2060,7 @@ entregar cada revisión nueva en cuanto la recibe.
 
 Una versión 1.x posterior solo **agrega** cosas opcionales:
 
+- rutas nuevas, con sus propios mensajes firmados (como la conexión automática de la versión `1.1.0`);
 - campos nuevos en las respuestas, y campos opcionales nuevos en las peticiones;
 - tipos de registro nuevos, y columnas nuevas en los tipos existentes;
 - códigos de error nuevos, y valores nuevos de `reason`.
@@ -1814,16 +2074,16 @@ Para que eso no rompa nada:
 
 ### 17.2 Lo que no cambia en la versión 1
 
-Las rutas, los dos mensajes firmados y sus prefijos, el significado de los campos existentes, las reglas de
-secuencia, de versión y de época, y los códigos de error existentes.
+Las rutas que ya existen, los mensajes firmados que ya existen y sus prefijos (sección 3.4), el significado de los
+campos existentes, las reglas de secuencia, de versión y de época, y los códigos de error existentes.
 
 Un cambio incompatible sería la versión 2: otra ruta (`/api/v2`), otros prefijos (`ADELPOS-CLOUD-V2-…`) y otra
 carpeta (`contracts/v2/`).
 
 ### 17.3 Cómo se llegó a la versión `1.0.0`
 
-Este contrato es la **versión `1.0.0`**: ya no es una candidata. Tuvo dos, y la conversación de AD-EL POS revisó
-cada una contra su código. El archivo `CAMBIOS.md` de esta carpeta lista cada cambio, uno por uno.
+La **versión `1.0.0`** fue la primera definitiva. Tuvo dos candidatas, y la conversación de AD-EL POS revisó cada
+una contra su código. El archivo `CAMBIOS.md` de esta carpeta lista cada cambio, uno por uno.
 
 **La candidata 1** (`1.0.0-rc.1`) dejó seis puntos por confirmar. Los seis quedaron resueltos con las respuestas
 de AD-EL POS, y los cambios que salieron de ahí se aplicaron en la candidata 2:
@@ -1848,7 +2108,30 @@ de AD-EL POS, y los cambios que salieron de ahí se aplicaron en la candidata 2:
 Los dos primeros corrigen el texto: lo que viaja es lo mismo. El tercero no cambia nada de lo que envía el punto
 de venta.
 
-De aquí en adelante este contrato cambia solo con las reglas de la sección 17.1.
+De ahí en adelante este contrato cambia solo con las reglas de la sección 17.1.
+
+### 17.4 La versión `1.1.0-rc.1`: la conexión automática
+
+Esta candidata agrega, sin cambiar nada de la `1.0.0`:
+
+| Qué agrega | Dónde |
+| --- | --- |
+| Las rutas `POST /api/v1/links/auto/check` y `POST /api/v1/links/auto` | Sección 5 bis |
+| Los mensajes firmados `ADELPOS-CLOUD-V1-AUTOLINK-CHECK` y `ADELPOS-CLOUD-V1-AUTOLINK` | Secciones 3.4 y 5 bis.4 |
+| Los códigos `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval` | Sección 7.2 |
+| El reemplazo con aprobación del propietario y la bandera «Conexión automática» de cada sucursal | Secciones 5 bis.8 y 5 bis.9 |
+| El límite de consultas de conexión automática | Sección 16.2 |
+| La sección `auto_link_proofs` de los vectores | Sección 18 |
+| La alerta `link_replacement_requested` | Anexo A |
+
+Compatibilidad:
+
+- **Un punto de venta hecho para la `1.0.0` sigue funcionando sin cambios.** La conexión automática es opcional: la
+  clave de conexión sigue siendo el camino de siempre, y ninguna respuesta que ya conocía cambió.
+- **Un punto de venta hecho para la `1.1.0` ante una nube `1.0.0`** recibe `404 not_found` en las rutas nuevas. Lo
+  toma como «esta nube no tiene conexión automática» y ofrece la clave de conexión.
+- La versión definitiva `1.1.0` saldrá de esta candidata cuando AD-EL POS la revise contra su código, como pasó
+  con la `1.0.0`.
 
 ---
 
@@ -1865,22 +2148,23 @@ en esas llaves solo debe existir en la computadora de un desarrollador.
 | --- | --- | --- | --- |
 | 1 | `link_code_normalization` | Claves escritas de varias formas, válidas e inválidas, con su forma normalizada y su SHA-256 | `reference/` |
 | 2 | `link_proofs` | Pruebas de vinculación: el mensaje exacto, su hash, la firma y si es válida | `reference/` |
-| 3 | `request_signatures` | Peticiones firmadas: el estado sin cuerpo, un lote sin comprimir, el mismo lote con gzip (con el cuerpo tal como viaja), la entrega de una licencia y una desvinculación | `reference/` |
-| 4 | `signature_negative` | Firmas que deben fallar: cuerpo, ruta, método, compresión, entorno, host, par, desafío u hora alterados, y firmas auténticas presentadas donde no corresponden (una prueba del contrato de licencias ante la nube, y al revés) | `reference/` |
-| 5 | `decimal_cases` | Decimales válidos e inválidos, con su forma completa. Entre los inválidos, el número JSON que escriben `to_jsonb` y `row_to_json` (sección 2.4) | `reference/` |
-| 6 | `batch_envelopes` | Sobres válidos e inválidos | `reference/` |
-| 7 | `record_cases` | Un ejemplo válido de cada tipo de registro, y registros que van a cuarentena con su motivo: entre ellos, el instante que termina en `+00:00` (sección 2.4) y una partida con su `data.version` en la `version` del sobre (sección 9.5). También, `unit_cancellation` sin sus campos nuevos y en una unión de mesas. Y seis casos de las columnas excluidas (sección 8.6): `dropped_columns` dice las que la nube descarta, y un caso sin esa clave no descarta ninguna | `reference/` |
-| 8 | `sequence_scenarios` | Lotes en orden, repetidos, en conflicto, con hueco, con `batch_id` reutilizado y los dos flujos intercalados | El servicio |
-| 9 | `version_scenarios` | Versión mayor, igual, igual con otro contenido, menor y borrado; el mismo registro por los dos flujos (primero por `live` con la versión 7 y después por `history` con la 1: queda la 7); un registro inválido que no detiene el lote; y los tipos y campos de la candidata 2 (`restaurant_item_versions`, `unit_cancellation` y `cash_shift_reports`) | El servicio |
-| 10 | `epoch_scenarios` | Primera época, época nueva, época anterior, restauración con un registro perdido, el historial anterior que no se marca, y los cuatro casos del historial reemplazado de la sección 11.5 (escenarios `legacy_…`): un lote que reemplaza a otro sin restaurar, restaurar un respaldo anterior a la importación, restaurar uno tomado entre la importación y su reemplazo, e importar el historial con la sucursal ya vinculada. Cada uno con su corte de control del historial | El servicio |
-| 11 | `checkpoint_scenarios` | Un corte que cuadra y uno que no; uno que llega antes del cierre de la carga inicial (no se compara, ni entonces ni al reenviarlo); y el corte posterior a la carga inicial, con un registro que llegó por los dos flujos y con una instantánea que ocupa dos lotes (sección 12.3) | El servicio |
-| 12 | `link_scenarios` | Vinculaciones y licencias: activa, sin `cloud`, de otra instalación, de otro `license_id`, par ya vinculado, repetida, clave usada o vencida, transferencia a otra computadora, revisión menor, revocación, vencimiento, suspensión, desvinculación y aviso de hora | El servicio |
-| 13 | `clock_cases` | Diferencias de hora con su `skew_seconds` y su `warning` | `reference/` |
+| 3 | `auto_link_proofs` | Pruebas de la conexión automática (sección 5 bis.4), con las dos instalaciones de prueba: la consulta y la vinculación de `installation-fixture-a`, la vinculación de `installation-fixture-b` con la licencia que recibió por transferencia, y firmas que deben fallar: la de la consulta presentada para vincular y al revés, la de una vinculación con clave, la de otra llave y la de otra licencia. `route` dice a qué ruta va cada una (`check` o `link`) | `reference/` |
+| 4 | `request_signatures` | Peticiones firmadas: el estado sin cuerpo, un lote sin comprimir, el mismo lote con gzip (con el cuerpo tal como viaja), la entrega de una licencia y una desvinculación | `reference/` |
+| 5 | `signature_negative` | Firmas que deben fallar: cuerpo, ruta, método, compresión, entorno, host, par, desafío u hora alterados, y firmas auténticas presentadas donde no corresponden (una prueba del contrato de licencias ante la nube, y al revés) | `reference/` |
+| 6 | `decimal_cases` | Decimales válidos e inválidos, con su forma completa. Entre los inválidos, el número JSON que escriben `to_jsonb` y `row_to_json` (sección 2.4) | `reference/` |
+| 7 | `batch_envelopes` | Sobres válidos e inválidos | `reference/` |
+| 8 | `record_cases` | Un ejemplo válido de cada tipo de registro, y registros que van a cuarentena con su motivo: entre ellos, el instante que termina en `+00:00` (sección 2.4) y una partida con su `data.version` en la `version` del sobre (sección 9.5). También, `unit_cancellation` sin sus campos nuevos y en una unión de mesas. Y seis casos de las columnas excluidas (sección 8.6): `dropped_columns` dice las que la nube descarta, y un caso sin esa clave no descarta ninguna | `reference/` |
+| 9 | `sequence_scenarios` | Lotes en orden, repetidos, en conflicto, con hueco, con `batch_id` reutilizado y los dos flujos intercalados | El servicio |
+| 10 | `version_scenarios` | Versión mayor, igual, igual con otro contenido, menor y borrado; el mismo registro por los dos flujos (primero por `live` con la versión 7 y después por `history` con la 1: queda la 7); un registro inválido que no detiene el lote; y los tipos y campos de la candidata 2 (`restaurant_item_versions`, `unit_cancellation` y `cash_shift_reports`) | El servicio |
+| 11 | `epoch_scenarios` | Primera época, época nueva, época anterior, restauración con un registro perdido, el historial anterior que no se marca, y los cuatro casos del historial reemplazado de la sección 11.5 (escenarios `legacy_…`): un lote que reemplaza a otro sin restaurar, restaurar un respaldo anterior a la importación, restaurar uno tomado entre la importación y su reemplazo, e importar el historial con la sucursal ya vinculada. Cada uno con su corte de control del historial | El servicio |
+| 12 | `checkpoint_scenarios` | Un corte que cuadra y uno que no; uno que llega antes del cierre de la carga inicial (no se compara, ni entonces ni al reenviarlo); y el corte posterior a la carga inicial, con un registro que llegó por los dos flujos y con una instantánea que ocupa dos lotes (sección 12.3) | El servicio |
+| 13 | `link_scenarios` | Vinculaciones y licencias: activa, sin `cloud`, de otra instalación, de otro `license_id`, par ya vinculado, repetida, clave usada o vencida, transferencia a otra computadora, revisión menor, revocación, vencimiento, suspensión, desvinculación y aviso de hora | El servicio |
+| 14 | `clock_cases` | Diferencias de hora con su `skew_seconds` y su `warning` | `reference/` |
 
-- Las secciones 1 a 7 y 13 no necesitan un servidor: las ejecutan las pruebas de `reference/`
+- Las secciones 1 a 8 y 14 no necesitan un servidor: las ejecutan las pruebas de `reference/`
   (`cd reference && go test ./...`). La integración de AD-EL POS debe pasar esas mismas secciones con su propio
   código.
-- Las secciones 8 a 12 son escenarios paso a paso contra una nube; `scenario_format`, dentro del archivo, explica
+- Las secciones 9 a 13 son escenarios paso a paso contra una nube; `scenario_format`, dentro del archivo, explica
   cómo se leen. Las ejecuta el servicio de la nube en sus pruebas de integración, y sirven al punto de venta como
   ejemplos de cada respuesta.
 
@@ -1893,7 +2177,8 @@ nube en cada situación. En una etapa posterior, algunas se convertirán en avis
 
 | Alerta | Cuándo se crea |
 | --- | --- |
-| `link_created` | Se creó una vinculación (sección 5.5) |
+| `link_created` | Se creó una vinculación (secciones 5.5 y 5 bis.7). Dice si fue con clave de conexión o con la conexión automática |
+| `link_replacement_requested` | La conexión automática encontró la sucursal conectada desde otra computadora y guardó una solicitud de reemplazo para que el propietario la apruebe o la rechace (sección 5 bis.8) |
 | `replaced_installation_active` | Una instalación reemplazada sigue intentando comunicarse (sección 6.3) |
 | `clock_skew` | La hora del punto de venta difiere de la de la nube más que el umbral (sección 14) |
 | `sequence_conflict` | Llegó una secuencia ya recibida con otro lote (sección 8.4) |

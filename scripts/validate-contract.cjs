@@ -293,6 +293,21 @@ function checkRequests(ajv, vectors) {
 			proof: testCase.proof,
 		}, true);
 	}
+	// La conexión automática (contrato, sección 5 bis.3): el mismo cuerpo, sin la clave.
+	for (const testCase of vectors.auto_link_proofs) {
+		if (!testCase.valid || !licenses[testCase.license]) {
+			continue;
+		}
+		expect(`conexión automática «${testCase.name}»`, "requests.schema.json#/$defs/AutoLinkRequest", {
+			server_id: testCase.server_id,
+			installation_public_key: testCase.installation_public_key,
+			license_jws: licenses[testCase.license],
+			app_version: "0.19.0",
+			pos_time: testCase.pos_time,
+			challenge_id: testCase.challenge_id,
+			proof: testCase.proof,
+		}, true);
+	}
 	return checked;
 }
 
@@ -381,8 +396,8 @@ function checkError(section, where, validateError, table, status, value) {
 // checkErrorExamples compara los ejemplos de error de openapi.yaml con la tabla del contrato.
 function checkErrorExamples(ajv) {
 	const table = contractErrorTable();
-	if (table.size !== 25) {
-		report("errores", `la tabla de la sección 7.2 del contrato debe traer 25 códigos y se leyeron ${table.size}`);
+	if (table.size !== 28) {
+		report("errores", `la tabla de la sección 7.2 del contrato debe traer 28 códigos y se leyeron ${table.size}`);
 	}
 	const openapi = loadOpenAPI();
 	const validateError = validatorFor(ajv, "error.schema.json");
@@ -423,6 +438,8 @@ const responseSchemas = {
 	"GET /api/health": "responses.schema.json#/$defs/Health",
 	"POST /api/v1/challenges": "responses.schema.json#/$defs/Challenge",
 	"POST /api/v1/links": "responses.schema.json#/$defs/LinkResponse",
+	"POST /api/v1/links/auto/check": "responses.schema.json#/$defs/AutoLinkCheckResponse",
+	"POST /api/v1/links/auto": "responses.schema.json#/$defs/LinkResponse",
 	"GET /api/v1/status": "responses.schema.json#/$defs/StatusResponse",
 	"PUT /api/v1/license": "responses.schema.json#/$defs/LicenseResponse",
 	"POST /api/v1/batches": "responses.schema.json#/$defs/BatchResponse",

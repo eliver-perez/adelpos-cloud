@@ -102,6 +102,7 @@ func build(fixtures *licenseFixtures) object {
 		{"licenses", licenses},
 		{"link_code_normalization", linkCodeCases()},
 		{"link_proofs", linkProofCases(fixtures)},
+		{"auto_link_proofs", autoLinkProofCases(fixtures)},
 		{"request_signatures", requestSignatureCases(fixtures)},
 		{"signature_negative", signatureNegativeCases(fixtures)},
 		{"decimal_cases", decimalCases()},

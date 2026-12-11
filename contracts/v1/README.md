@@ -3,19 +3,20 @@
 Esta carpeta es **todo lo que AD-EL POS necesita** para enviar sus datos a ADEL POS Cloud: qué manda, cómo lo firma
 y qué responde la nube. AD-EL POS la copia **sin cambios**.
 
-**Versión `1.0.0`.** Etiqueta del repositorio: `v1.0.0`. Es la versión definitiva: AD-EL POS revisó sus dos
-candidatas contra su código (sección 17.3 del contrato).
+**Versión `1.1.0-rc.1`.** Etiqueta del repositorio: `v1.1.0-rc.1`. Es la candidata 1 de la versión 1.1.0: a la
+versión definitiva `1.0.0` solo le agrega la conexión automática (secciones 5 bis y 17.4 del contrato). Un punto de
+venta hecho para la `1.0.0` sigue funcionando igual.
 
 ## Qué hay aquí
 
 | Archivo | Qué es | Cómo se mantiene |
 | --- | --- | --- |
 | [`CONTRATO_NUBE_ADEL_POS.md`](CONTRATO_NUBE_ADEL_POS.md) | **El contrato**, en español. Si otro archivo difiere, **manda este** | A mano |
-| [`CAMBIOS.md`](CAMBIOS.md) | Lo que cambió de una versión a la siguiente, cambio por cambio: qué secciones del contrato, qué esquemas, qué parte de la referencia y qué vectores. De la candidata 1 a la candidata 2 (secciones 1 a 6) y de la candidata 2 a la `1.0.0` (sección 7) | A mano |
+| [`CAMBIOS.md`](CAMBIOS.md) | Lo que cambió de una versión a la siguiente, cambio por cambio: qué secciones del contrato, qué esquemas, qué parte de la referencia y qué vectores. De la candidata 1 a la candidata 2 (secciones 1 a 6), de la candidata 2 a la `1.0.0` (sección 7) y de la `1.0.0` a la `1.1.0-rc.1` (sección 8) | A mano |
 | [`openapi.yaml`](openapi.yaml) | OpenAPI 3.1: las rutas, los encabezados, los cuerpos, las respuestas y los errores, con ejemplos | A mano |
 | [`schemas/batch.schema.json`](schemas/batch.schema.json) | El sobre de un lote y la envoltura de cada registro | A mano |
 | [`schemas/record.schema.json`](schemas/record.schema.json) | La envoltura de un registro suelto. Apunta a la definición que está en el esquema del lote | A mano |
-| [`schemas/requests.schema.json`](schemas/requests.schema.json) | Los cuerpos de pedir un desafío, vincular, entregar una licencia y desvincularse, y los formatos de texto (UUID, llave, firma, instante, clave de conexión) | A mano |
+| [`schemas/requests.schema.json`](schemas/requests.schema.json) | Los cuerpos de pedir un desafío, vincular (con clave o con la conexión automática), entregar una licencia y desvincularse, y los formatos de texto (UUID, llave, firma, instante, clave de conexión) | A mano |
 | [`schemas/responses.schema.json`](schemas/responses.schema.json) | Las respuestas `200` de cada ruta | A mano |
 | [`schemas/error.schema.json`](schemas/error.schema.json) | La forma de un error y lo que trae `details` con cada código | A mano |
 | [`schemas/records/`](schemas/records/) | **Un esquema por tipo de registro** (55): las columnas de `data` | Generado |
@@ -31,7 +32,8 @@ Todos los esquemas son JSON Schema 2020-12.
 
 1. **Lee el contrato.** Empieza por la sección 1.2, «El recorrido completo».
 2. **Copia o adapta `reference/`.** Trae, ya probado contra los vectores:
-   - los dos mensajes firmados y su verificación (`messages.go`);
+   - los cuatro mensajes firmados y su verificación (`messages.go`): vincular con clave, consultar y vincular con la
+     conexión automática, y firmar una petición;
    - la normalización de la clave de conexión (`linkcode.go`);
    - los formatos: base64url canónico, UUID e instantes (`encoding.go`);
    - el texto decimal exacto (`decimal.go`);
@@ -41,10 +43,11 @@ Todos los esquemas son JSON Schema 2020-12.
    - el catálogo de errores, con lo que debe hacer el punto de venta en cada uno (`errors.go`);
    - un cliente de ejemplo, que pide el desafío, firma y envía cada petición, y obtiene de la dirección base el
      host que se firma (`client.go`). También consulta el entorno de la nube antes de vincular (`Health` y
-     `EnvironmentMatches`; contrato, sección 3.2). En AD-EL POS la firma debe pasar por su módulo de licencias:
+     `EnvironmentMatches`; contrato, sección 3.2), y hace la conexión automática (`AutoLinkCheck` y `AutoLink`;
+     contrato, sección 5 bis). En AD-EL POS la firma debe pasar por su módulo de licencias:
      la llave privada no sale de ahí.
-3. **Pasa los vectores con tu propio código.** Las secciones 1 a 7 y 13 de `fixtures/vectors.json` no necesitan un
-   servidor (contrato, sección 18). Las secciones 8 a 12 son escenarios paso a paso y sirven como ejemplos de cada
+3. **Pasa los vectores con tu propio código.** Las secciones 1 a 8 y 14 de `fixtures/vectors.json` no necesitan un
+   servidor (contrato, sección 18). Las secciones 9 a 13 son escenarios paso a paso y sirven como ejemplos de cada
    respuesta de la nube; `scenario_format`, dentro del archivo, explica cómo se leen.
 4. **Valida lo que envías mientras desarrollas.** Un lote se revisa con `schemas/batch.schema.json`, y el `data` de
    cada registro con `schemas/records/<type>.schema.json`. Dos límites de los esquemas:
@@ -81,7 +84,7 @@ Las demás comprobaciones se hacen en el repositorio de ADEL POS Cloud, desde su
 | `scripts/validate-contract.sh --with-service` | Lo anterior y, además, que **las respuestas reales del servicio** cumplen los esquemas: corre las pruebas de integración guardando cada respuesta de la API y las valida. También comprueba que cada error que el servicio devuelve en una ruta esté documentado en esa ruta de `openapi.yaml`. Necesita el clúster local de pruebas |
 | `go run ./tools/contract-schemas -check` | Que los archivos generados de `schemas/` y `reference/recordtypes_gen.go` están al día |
 | `cd contracts/v1/generate-fixtures && go run .` | Regenera `fixtures/vectors.json`. Debe dejar el archivo idéntico |
-| `ADELCLOUD_REQUIRE_DB=1 go test ./...` | Que el servicio cumple el contrato: ejecuta contra una nube real las secciones 8 a 12 de los vectores, y comprueba que los campos de sus respuestas son los de `schemas/responses.schema.json` y `schemas/error.schema.json`. Necesita el clúster local de pruebas |
+| `ADELCLOUD_REQUIRE_DB=1 go test ./...` | Que el servicio cumple el contrato: ejecuta contra una nube real las secciones 9 a 13 de los vectores, y comprueba que los campos de sus respuestas son los de `schemas/responses.schema.json` y `schemas/error.schema.json`. Necesita el clúster local de pruebas |
 
 `scripts/validate-contract.sh` usa dos validadores de npm, que trae con `npx` (necesita Node.js):
 

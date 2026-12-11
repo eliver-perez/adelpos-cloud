@@ -198,11 +198,52 @@ func (service *Service) linkInAccount(ctx context.Context, tx pgx.Tx, request Re
 	if _, err := tx.Exec(ctx, "UPDATE core.link_codes SET used_at = $2 WHERE id = $1", codeID, now); err != nil {
 		return nil, nil, fmt.Errorf("no se pudo consumir la clave de conexión: %w", err)
 	}
-
-	// Se guarda la licencia.
-	changed, err := storeLicense(ctx, tx, link.AccountID, branchID, license, request.LicenseJWS, now)
+	response, err := service.finishLink(ctx, tx, link, finishInput{
+		LicenseJWS: request.LicenseJWS,
+		AppVersion: request.AppVersion,
+		POSTime:    request.POSTime,
+		Method:     MethodLinkCode,
+	}, license, now)
 	if err != nil {
 		return nil, nil, err
+	}
+	return response, nil, nil
+}
+
+// Formas de vincularse. Van en la bitácora y en el detalle de la alerta «link_created».
+const (
+	// MethodLinkCode: con una clave de conexión (POST /api/v1/links).
+	MethodLinkCode = "link_code"
+	// MethodAuto: con la conexión automática (POST /api/v1/links/auto).
+	MethodAuto = "auto"
+)
+
+// finishInput son los datos de la petición que necesita finishLink.
+type finishInput struct {
+	LicenseJWS string
+	AppVersion string
+	POSTime    time.Time
+	// Method es MethodLinkCode o MethodAuto.
+	Method string
+	// ReplacementID es la solicitud de reemplazo aprobada con la que se reemplaza a la
+	// instalación anterior en una conexión automática, o vacío.
+	ReplacementID string
+}
+
+// finishLink hace lo que dice la sección 5.5 del contrato cuando todas las comprobaciones
+// pasaron, dentro de la transacción de la cuenta y con la sucursal ya bloqueada: guarda la
+// licencia, cierra la vinculación de la instalación anterior de la sucursal (si era otra),
+// crea la vinculación (o conserva la que ya tenía este mismo par), lo anota en la bitácora,
+// deja la alerta «link_created» y arma la respuesta. link trae la sucursal, su cuenta y el
+// par que se vincula.
+func (service *Service) finishLink(ctx context.Context, tx pgx.Tx, link *state.Link, input finishInput,
+	license *licensing.License, now time.Time) (*wire.LinkResponse, error) {
+	branchID := link.BranchID
+
+	// Se guarda la licencia.
+	changed, err := storeLicense(ctx, tx, link.AccountID, branchID, license, input.LicenseJWS, now)
+	if err != nil {
+		return nil, err
 	}
 
 	// La vinculación activa de la sucursal, si tiene.
@@ -218,45 +259,54 @@ func (service *Service) linkInAccount(ctx context.Context, tx pgx.Tx, request Re
 		&currentID, &currentServerID, &currentPublicKey, &currentLinkedAt, &currentEpochID)
 	hasCurrent := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, fmt.Errorf("no se pudo consultar la vinculación de la sucursal: %w", err)
+		return nil, fmt.Errorf("no se pudo consultar la vinculación de la sucursal: %w", err)
 	}
 
-	actor := audit.InstallationActor(request.ServerID)
-	samePair := hasCurrent && currentServerID == request.ServerID && currentPublicKey == request.PublicKey
+	actor := audit.InstallationActor(link.ServerID)
+	samePair := hasCurrent && currentServerID == link.ServerID && currentPublicKey == link.PublicKey
 	if samePair {
 		// El mismo par en la misma sucursal: se conserva la vinculación, con su época y sus
 		// secuencias. No es un error ni una vinculación nueva.
 		link.ID = currentID
 		link.LinkedAt = currentLinkedAt
 		link.CurrentEpochID = currentEpochID
-		if _, err := tx.Exec(ctx, "UPDATE core.links SET app_version = $2 WHERE id = $1", link.ID, request.AppVersion); err != nil {
-			return nil, nil, fmt.Errorf("no se pudo actualizar la vinculación: %w", err)
+		if _, err := tx.Exec(ctx, "UPDATE core.links SET app_version = $2 WHERE id = $1", link.ID, input.AppVersion); err != nil {
+			return nil, fmt.Errorf("no se pudo actualizar la vinculación: %w", err)
 		}
 		err := audit.Record(ctx, tx, audit.Entry{
 			AccountID: link.AccountID,
 			BranchID:  branchID,
 			Actor:     actor,
 			Action:    "link.keep",
-			Detail:    map[string]any{"link_id": link.ID, "license_id": license.LicenseID, "license_revision": license.LicenseRevision},
+			Detail: map[string]any{
+				"link_id":          link.ID,
+				"license_id":       license.LicenseID,
+				"license_revision": license.LicenseRevision,
+				"method":           input.Method,
+			},
 		}, now)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	} else {
 		if hasCurrent {
 			// La sucursal tenía otra instalación: su vinculación se cierra como reemplazada.
 			if err := Close(ctx, tx, currentID, cloudcontract.UnlinkReplaced, now); err != nil {
-				return nil, nil, err
+				return nil, err
+			}
+			detail := map[string]any{"link_id": currentID, "replaced_server_id": currentServerID, "method": input.Method}
+			if input.ReplacementID != "" {
+				detail["replacement_id"] = input.ReplacementID
 			}
 			err := audit.Record(ctx, tx, audit.Entry{
 				AccountID: link.AccountID,
 				BranchID:  branchID,
 				Actor:     actor,
 				Action:    "link.replace",
-				Detail:    map[string]any{"link_id": currentID, "replaced_server_id": currentServerID},
+				Detail:    detail,
 			}, now)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 		link.ID = ids.New()
@@ -264,9 +314,9 @@ func (service *Service) linkInAccount(ctx context.Context, tx pgx.Tx, request Re
 		const insert = `
 			INSERT INTO core.links (id, account_id, branch_id, server_id, installation_public_key, linked_at, app_version)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`
-		_, err := tx.Exec(ctx, insert, link.ID, link.AccountID, branchID, request.ServerID, request.PublicKey, now, request.AppVersion)
+		_, err := tx.Exec(ctx, insert, link.ID, link.AccountID, branchID, link.ServerID, link.PublicKey, now, input.AppVersion)
 		if err != nil {
-			return nil, nil, fmt.Errorf("no se pudo crear la vinculación: %w", err)
+			return nil, fmt.Errorf("no se pudo crear la vinculación: %w", err)
 		}
 		err = audit.Record(ctx, tx, audit.Entry{
 			AccountID: link.AccountID,
@@ -275,14 +325,15 @@ func (service *Service) linkInAccount(ctx context.Context, tx pgx.Tx, request Re
 			Action:    "link.create",
 			Detail: map[string]any{
 				"link_id":          link.ID,
-				"server_id":        request.ServerID,
+				"server_id":        link.ServerID,
 				"license_id":       license.LicenseID,
 				"license_revision": license.LicenseRevision,
-				"app_version":      request.AppVersion,
+				"app_version":      input.AppVersion,
+				"method":           input.Method,
 			},
 		}, now)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		err = alerts.Raise(ctx, tx, alerts.Alert{
 			AccountID: link.AccountID,
@@ -291,33 +342,40 @@ func (service *Service) linkInAccount(ctx context.Context, tx pgx.Tx, request Re
 			Type:      alerts.TypeLinkCreated,
 			DedupeKey: fmt.Sprintf("%s:%s", alerts.TypeLinkCreated, link.ID),
 			Detail: map[string]any{
-				"server_id":   request.ServerID,
-				"app_version": request.AppVersion,
+				"server_id":   link.ServerID,
+				"app_version": input.AppVersion,
 				"replaced":    hasCurrent,
+				"method":      input.Method,
 			},
 		}, now)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	if changed {
 		if err := auditLicense(ctx, tx, link, license, actor, now); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
+	// Las solicitudes de reemplazo de este par en la sucursal ya no esperan nada: quedó
+	// vinculado (con la aprobación, con una clave o porque ya lo estaba).
+	if err := closeReplacements(ctx, tx, link, now); err != nil {
+		return nil, err
+	}
+
 	// La respuesta: la vinculación, el estado de «cloud», lo recibido y la hora.
-	clock, err := state.NoteContact(ctx, tx, link, request.POSTime, now, service.ClockWarningSeconds)
+	clock, err := state.NoteContact(ctx, tx, link, input.POSTime, now, service.ClockWarningSeconds)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	cloud, err := state.CloudOf(ctx, tx, service.Trust, link, now)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	data, err := state.DataOf(ctx, tx, link)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	return &wire.LinkResponse{
 		Link:       state.LinkInfo(link),
@@ -325,7 +383,7 @@ func (service *Service) linkInAccount(ctx context.Context, tx pgx.Tx, request Re
 		Data:       data,
 		Clock:      clock,
 		ServerTime: cloudcontract.FormatInstant(now),
-	}, nil, nil
+	}, nil
 }
 
 // Close cierra una vinculación con su motivo: «by_owner», «by_admin», «by_installation» o

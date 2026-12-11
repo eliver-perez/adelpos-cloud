@@ -61,6 +61,15 @@ func twoTenants(t *testing.T) (cloud *testCloud, first tenant, second tenant) {
 	for _, client := range []*installationClient{clientA, clientB} {
 		sendFullHistory(t, client)
 	}
+
+	// Una solicitud de reemplazo pendiente en cada cuenta (contrato, conexión automática).
+	for index, current := range []tenant{first, second} {
+		cloud.exec(`INSERT INTO core.link_replacements
+			(id, account_id, branch_id, server_id, installation_public_key, app_version, status, requested_at, last_requested_at)
+			VALUES ($1, $2, $3, $4, 'QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw', '0.19.0', 'pending', now(), now())`,
+			fmt.Sprintf("dddddddd-0000-4000-8000-00000000000%d", index+1), current.AccountID, current.BranchID,
+			fmt.Sprintf("44444444-4444-4444-8444-44444444444%d", index+1))
+	}
 	return cloud, first, second
 }
 
@@ -146,15 +155,25 @@ func TestEveryTenantTableHasRowSecurity(t *testing.T) {
 	tables := tenantTables(t, cloud)
 
 	// Las únicas tablas sin datos de una cuenta: los desafíos (se piden antes de saber de qué
-	// cuenta es la instalación) y el registro de migraciones.
-	withoutAccount := map[string]bool{"core.challenges": true, "ops.schema_migrations": true}
+	// cuenta es la instalación), el registro de migraciones y las del panel de administración,
+	// que son del administrador y no de un cliente (D-119).
+	withoutAccount := map[string]bool{
+		"core.challenges":       true,
+		"ops.schema_migrations": true,
+		"panel.users":           true,
+		"panel.backup_codes":    true,
+		"panel.sessions":        true,
+		"panel.devices":         true,
+		"panel.audit":           true,
+		"panel.alerts":          true,
+	}
 
 	rows, err := cloud.database.Owner.Query(ctx, `
 		SELECT n.nspname || '.' || c.relname, c.relrowsecurity, c.relforcerowsecurity,
 		       EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'tenant')
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops') AND c.relkind IN ('r', 'p')
+		WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops', 'panel') AND c.relkind IN ('r', 'p')
 		ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +220,7 @@ func TestEveryTenantTableHasRowSecurity(t *testing.T) {
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_roles r ON r.oid = c.relowner
-		WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops') AND r.rolname = $1`, cloud.database.AppRole)
+		WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops', 'panel') AND r.rolname = $1`, cloud.database.AppRole)
 	if owned != 0 {
 		t.Errorf("el usuario de la aplicación es dueño de %d objetos", owned)
 	}
@@ -210,7 +229,7 @@ func TestEveryTenantTableHasRowSecurity(t *testing.T) {
 		SELECT count(*)
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops') AND c.relkind IN ('r', 'p')
+		WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops', 'panel') AND c.relkind IN ('r', 'p')
 		  AND (has_table_privilege($1, c.oid, 'DELETE') OR has_table_privilege($1, c.oid, 'TRUNCATE'))`, cloud.database.AppRole)
 	if deletable != 0 {
 		t.Errorf("el usuario de la aplicación puede borrar en %d tablas", deletable)
@@ -284,6 +303,8 @@ func TestAccountsAreIsolated(t *testing.T) {
 		{"renombrar una sucursal", "UPDATE core.branches SET name = 'Robada' WHERE id = $1", second.BranchID},
 		{"cerrar una vinculación", "UPDATE core.links SET unlinked_at = now(), unlink_reason = 'by_admin' WHERE branch_id = $1", second.BranchID},
 		{"atender una alerta", "UPDATE ops.alerts SET attended_at = now() WHERE account_id = $1", second.AccountID},
+		{"suspender otra cuenta", "UPDATE core.accounts SET status = 'suspended' WHERE id = $1", second.AccountID},
+		{"aprobar un reemplazo de otra cuenta", "UPDATE core.link_replacements SET status = 'approved', approval_expires_at = now() WHERE account_id = $1", second.AccountID},
 		{"resolver una cuarentena", "UPDATE facts.quarantine SET resolved_at = now() WHERE account_id = $1", second.AccountID},
 		{"cambiar una licencia guardada", "UPDATE core.licenses SET revision = 999 WHERE account_id = $1", second.AccountID},
 		{"mover un flujo", "UPDATE ingest.streams SET last_sequence = 999 WHERE account_id = $1", second.AccountID},
@@ -340,8 +361,11 @@ func TestAccountsAreIsolated(t *testing.T) {
 		{"borrar la bitácora", "DELETE FROM ops.audit", nil},
 		{"vaciar una tabla", "TRUNCATE facts.records", nil},
 		{"leer la bitácora", "SELECT count(*) FROM ops.audit", nil},
-		{"crear una cuenta", "INSERT INTO core.accounts (id, name, email, status, created_at) VALUES ('cccccccc-0000-4000-8000-000000000003', 'x', 'x@example.com', 'active', now())", nil},
-		{"suspender su propia cuenta o reactivarla", "UPDATE core.accounts SET status = 'active'", nil},
+		// Desde la 1.1.0 el usuario de la aplicación puede crear y suspender cuentas (lo usa el
+		// panel, D-118), pero solo la cuenta de su sesión: una ajena la impide la política.
+		{"crear una cuenta con otro identificador", "INSERT INTO core.accounts (id, name, email, status, created_at) VALUES ('cccccccc-0000-4000-8000-000000000003', 'x', 'x@example.com', 'active', now())", nil},
+		{"pasar su cuenta a otro identificador", "UPDATE core.accounts SET id = 'cccccccc-0000-4000-8000-000000000004'", nil},
+		{"crear una sucursal en otra cuenta", "INSERT INTO core.branches (id, account_id, name, license_id) VALUES ('cccccccc-0000-4000-8000-000000000005', $1, 'x', 'cccccccc-0000-4000-8000-000000000006')", []any{second.AccountID}},
 	}
 	for _, attempt := range forbidden {
 		err := db.InAccount(ctx, app, first.AccountID, func(tx pgx.Tx) error {

@@ -175,6 +175,13 @@ func clientIP(request *http.Request, trusted []netip.Prefix) string {
 	return remote.String()
 }
 
+// ClientIP es la dirección del cliente de una petición, con las mismas reglas que la API:
+// X-Forwarded-For solo se cree si la conexión viene de un proxy de confianza. La usa también
+// el panel de administración.
+func ClientIP(request *http.Request, trusted []netip.Prefix) string {
+	return clientIP(request, trusted)
+}
+
 // remoteAddress lee la dirección de una conexión («127.0.0.1:53211»).
 func remoteAddress(hostPort string) netip.Addr {
 	host, _, err := net.SplitHostPort(hostPort)

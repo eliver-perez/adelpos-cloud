@@ -21,7 +21,7 @@ import (
 
 // Version es la versión del servicio. La versión del contrato con AD-EL POS va aparte:
 // está en contracts/v1.
-const Version = "1.0.0"
+const Version = "1.1.0-rc.1"
 
 // Códigos de salida del programa.
 const (
@@ -38,6 +38,9 @@ const (
 type Environment struct {
 	// Args son los argumentos, sin el nombre del programa.
 	Args []string
+	// Stdin es la entrada. De ahí leen la contraseña los comandos del usuario del panel: si
+	// es una terminal, sin mostrarla.
+	Stdin io.Reader
 	// Stdout y Stderr son las salidas.
 	Stdout io.Writer
 	Stderr io.Writer
@@ -48,8 +51,8 @@ type Environment struct {
 	// Username es el usuario del sistema que ejecuta el comando. Queda en la bitácora de
 	// cada acción de administración.
 	Username string
-	// Ready, si no es nil, recibe la dirección en la que quedó escuchando la API. Lo usan
-	// las pruebas para saber cuándo pueden llamarla.
+	// Ready, si no es nil, recibe la dirección en la que quedó escuchando la API (o el
+	// panel). Lo usan las pruebas para saber cuándo pueden llamarlo.
 	Ready func(address string)
 }
 
@@ -61,6 +64,7 @@ Uso:
 
 Comandos:
   api           Arranca el servidor de la API (escucha solo en la propia máquina).
+  panel         Arranca el panel de administración (otra dirección, también solo en la propia máquina).
   migrate       Aplica las migraciones de la base de datos (usuario dueño).
   maintenance   Limpieza diaria: desafíos vencidos, lotes originales viejos y claves vencidas.
   admin         Comandos de administración. Para verlos: adelcloud admin ayuda
@@ -130,7 +134,7 @@ func Run(ctx context.Context, environment Environment) int {
 	case "version":
 		fmt.Fprintf(environment.Stdout, "adelcloud %s\n", Version)
 		return ExitOK
-	case "api", "migrate", "maintenance":
+	case "api", "panel", "migrate", "maintenance":
 		if len(rest) > 0 {
 			fmt.Fprintf(environment.Stderr, "El comando «%s» no lleva opciones.\n", command)
 			return ExitUsage
@@ -160,6 +164,8 @@ func Run(ctx context.Context, environment Environment) int {
 	switch command {
 	case "api":
 		err = runAPI(ctx, environment, settings)
+	case "panel":
+		err = runPanel(ctx, environment, settings)
 	case "migrate":
 		err = runMigrate(ctx, environment, settings)
 	case "maintenance":

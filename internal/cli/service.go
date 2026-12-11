@@ -145,7 +145,7 @@ func checkAppConnection(ctx context.Context, pool *pgxpool.Pool) error {
 		           FROM pg_class c
 		           JOIN pg_namespace n ON n.oid = c.relnamespace
 		           JOIN pg_roles r ON r.oid = c.relowner
-		           WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops') AND r.rolname = current_user
+		           WHERE n.nspname IN ('core', 'ingest', 'facts', 'ops', 'panel') AND r.rolname = current_user
 		       )`
 	if err := pool.QueryRow(checkContext, query).Scan(&migrated, &isOwner); err != nil {
 		return fmt.Errorf("no se pudo revisar la base: %w", err)
@@ -212,5 +212,8 @@ func runMaintenance(ctx context.Context, environment Environment, settings *conf
 	fmt.Fprintf(environment.Stdout, "  Lotes originales depurados (más de %d días): %d\n",
 		int(settings.RawBatchRetention/(24*time.Hour)), result.RawBatchesPurged)
 	fmt.Fprintf(environment.Stdout, "  Claves de conexión vencidas cerradas: %d\n", result.LinkCodesClosed)
+	fmt.Fprintf(environment.Stdout, "  Sesiones del panel vencidas cerradas: %d\n", result.PanelSessionsClosed)
+	fmt.Fprintf(environment.Stdout, "  Sesiones y dispositivos del panel borrados (más de %d días): %d\n",
+		int(maintenance.PanelHistoryRetention/(24*time.Hour)), result.PanelHistoryDeleted)
 	return nil
 }

@@ -19,6 +19,9 @@ type Limits struct {
 	LinkFailuresPerHourPerIP int
 	// SignedPerMinutePerPair: peticiones firmadas por minuto de una misma instalación.
 	SignedPerMinutePerPair int
+	// AutoChecksPerHourPerIP: consultas de conexión automática por hora desde una misma
+	// dirección (contrato 1.1.0). La vinculación automática usa los dos límites de vincular.
+	AutoChecksPerHourPerIP int
 }
 
 // DefaultLimits son los límites del contrato.
@@ -29,6 +32,7 @@ func DefaultLimits() Limits {
 		LinksPerHourPerIP:          10,
 		LinkFailuresPerHourPerIP:   5,
 		SignedPerMinutePerPair:     120,
+		AutoChecksPerHourPerIP:     60,
 	}
 }
 

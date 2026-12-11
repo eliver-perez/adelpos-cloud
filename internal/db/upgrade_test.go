@@ -14,6 +14,7 @@ import (
 const (
 	initialMigration = "0001_esquema_inicial.sql"
 	legacyMigration  = "0002_historial_reemplazado.sql"
+	panelMigration   = "0003_panel_y_conexion_automatica.sql"
 )
 
 // TestLegacyMigrationOverCandidateOneData aplica la migración 0002 sobre una base que tiene
@@ -38,7 +39,7 @@ func TestLegacyMigrationOverCandidateOneData(t *testing.T) {
 	}
 
 	// La base de pruebas llega con todas las migraciones: se regresa a la primera.
-	exec("DROP SCHEMA IF EXISTS core, ingest, facts, ops CASCADE")
+	exec("DROP SCHEMA IF EXISTS core, ingest, facts, ops, panel CASCADE")
 	applied, err := db.MigrateUpTo(ctx, database.OwnerURL, database.AppRole, initialMigration)
 	if err != nil {
 		t.Fatalf("no se pudo aplicar la migración inicial: %v", err)
@@ -97,7 +98,7 @@ func TestLegacyMigrationOverCandidateOneData(t *testing.T) {
 	record("no-es-un-uuid", "completed", true, seenAt, seenAt)
 
 	// La migración nueva.
-	applied, err = db.Migrate(ctx, database.OwnerURL, database.AppRole)
+	applied, err = db.MigrateUpTo(ctx, database.OwnerURL, database.AppRole, legacyMigration)
 	if err != nil {
 		t.Fatalf("la migración del historial reemplazado falló sobre datos de la 1.0.0-rc.1: %v", err)
 	}
@@ -166,5 +167,28 @@ func TestLegacyMigrationOverCandidateOneData(t *testing.T) {
 	}
 	if !canUpdate {
 		t.Errorf("el usuario de la aplicación (%s) debía poder actualizar ingest.legacy_batches", database.AppRole)
+	}
+
+	// La migración 0003 (etapa 3) sobre estos mismos datos, como al actualizar el servidor de
+	// prueba de la 1.0.0: la sucursal que ya existía queda con la conexión automática
+	// encendida, y quedan el esquema del panel y las solicitudes de reemplazo.
+	applied, err = db.Migrate(ctx, database.OwnerURL, database.AppRole)
+	if err != nil {
+		t.Fatalf("la migración del panel falló sobre datos de la 1.0.0: %v", err)
+	}
+	if !reflect.DeepEqual(applied, []string{panelMigration}) {
+		t.Fatalf("se aplicaron %v, se esperaba solo %s", applied, panelMigration)
+	}
+	var autoLink, panelReady, replacementsReady bool
+	err = database.Owner.QueryRow(ctx, `
+		SELECT (SELECT auto_link FROM core.branches WHERE id = $1),
+		       to_regclass('panel.users') IS NOT NULL,
+		       to_regclass('core.link_replacements') IS NOT NULL`, branch).Scan(&autoLink, &panelReady, &replacementsReady)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !autoLink || !panelReady || !replacementsReady {
+		t.Errorf("después de la 0003: conexión automática=%t, panel=%t, solicitudes de reemplazo=%t; se esperaban las tres",
+			autoLink, panelReady, replacementsReady)
 	}
 }

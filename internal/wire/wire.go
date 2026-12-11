@@ -94,6 +94,30 @@ type LinkResponse struct {
 	ServerTime string `json:"server_time"`
 }
 
+// AutoLinkTarget es la sucursal a la que quedaría (o ya está) vinculada la instalación, en la
+// consulta de conexión automática (contrato 1.1.0).
+type AutoLinkTarget struct {
+	AccountName string `json:"account_name"`
+	BranchName  string `json:"branch_name"`
+	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora: solo
+	// pasa con una aprobación vigente del propietario para este par.
+	ReplacesInstallation bool `json:"replaces_installation"`
+}
+
+// AutoLinkCheckResponse es la respuesta de POST /api/v1/links/auto/check.
+type AutoLinkCheckResponse struct {
+	// Result es «ready», «already_linked» o «rejected».
+	Result string `json:"result"`
+	// Link viene con «ready» y «already_linked»; null con «rejected».
+	Link *AutoLinkTarget `json:"link"`
+	// Error es el error que respondería POST /api/v1/links/auto; null si no es «rejected».
+	Error *ErrorDetail `json:"error"`
+	// Cloud es el estado de «cloud» con la licencia presentada; null si la licencia no es
+	// válida para el par.
+	Cloud      *Cloud `json:"cloud"`
+	ServerTime string `json:"server_time"`
+}
+
 // StatusResponse es la respuesta de GET /api/v1/status.
 type StatusResponse struct {
 	Link  Link  `json:"link"`

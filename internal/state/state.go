@@ -14,6 +14,7 @@ import (
 	cloudcontract "adelpos.example/cloud-contract"
 
 	"github.com/eliver-perez/adelpos-cloud/internal/alerts"
+	"github.com/eliver-perez/adelpos-cloud/internal/apierr"
 	"github.com/eliver-perez/adelpos-cloud/internal/db"
 	"github.com/eliver-perez/adelpos-cloud/internal/licensing"
 	"github.com/eliver-perez/adelpos-cloud/internal/wire"
@@ -173,27 +174,49 @@ func CloudOf(ctx context.Context, tx pgx.Tx, trust Trust, link *Link, now time.T
 		return cloud, nil
 	}
 
+	cloud = CloudFromLicense(license, now)
+	if cloud.Active != storedActive || cloud.Reason != storedReason {
+		_, err := tx.Exec(ctx,
+			"UPDATE core.licenses SET cloud_active = $1, cloud_reason = $2, evaluated_at = $3 WHERE license_id = $4",
+			cloud.Active, cloud.Reason, now, link.LicenseID)
+		if err != nil {
+			return cloud, fmt.Errorf("no se pudo anotar el estado de cloud: %w", err)
+		}
+	}
+	return cloud, nil
+}
+
+// CloudFromLicense arma el objeto «cloud» a partir de una licencia ya verificada, con la hora
+// de la nube. No lee ni escribe nada: la conexión automática lo usa con la licencia que
+// presenta la instalación, antes de guardarla.
+func CloudFromLicense(license *licensing.License, now time.Time) wire.Cloud {
 	result := licensing.CloudStatus(license, now)
 	revision := license.LicenseRevision
-	cloud.Active = result.Active
-	cloud.Reason = result.Reason
-	cloud.LicenseRevision = &revision
+	cloud := wire.Cloud{
+		Active:          result.Active,
+		Reason:          result.Reason,
+		LicenseID:       license.LicenseID,
+		LicenseRevision: &revision,
+		EvaluatedAt:     cloudcontract.FormatInstant(now),
+	}
 	if until, graceEndsAt, ok := licensing.CloudTerms(license); ok {
 		untilText := cloudcontract.FormatInstant(until)
 		graceText := cloudcontract.FormatInstant(graceEndsAt)
 		cloud.Until = &untilText
 		cloud.GraceEndsAt = &graceText
 	}
+	return cloud
+}
 
-	if result.Active != storedActive || result.Reason != storedReason {
-		_, err := tx.Exec(ctx,
-			"UPDATE core.licenses SET cloud_active = $1, cloud_reason = $2, evaluated_at = $3 WHERE license_id = $4",
-			result.Active, result.Reason, now, link.LicenseID)
-		if err != nil {
-			return cloud, fmt.Errorf("no se pudo anotar el estado de cloud: %w", err)
-		}
-	}
-	return cloud, nil
+// CloudInactive arma el rechazo «cloud_inactive», con los datos del objeto «cloud» en sus
+// detalles (contrato, sección 7.3).
+func CloudInactive(cloud wire.Cloud) *apierr.Error {
+	return apierr.New(cloudcontract.CodeCloudInactive).
+		With("reason", cloud.Reason).
+		With("license_id", cloud.LicenseID).
+		With("license_revision", cloud.LicenseRevision).
+		With("until", cloud.Until).
+		With("grace_ends_at", cloud.GraceEndsAt)
 }
 
 // DataOf arma el objeto «data»: la época vigente, las secuencias de sus dos flujos, el avance

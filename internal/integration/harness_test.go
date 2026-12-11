@@ -341,6 +341,8 @@ func buildCloud(t testing.TB, start time.Time, limits httpapi.Limits, ownHost bo
 			Actor:       "admin:pruebas",
 			Trust:       trust,
 			LinkCodeTTL: 24 * time.Hour,
+			// El plazo de una aprobación de reemplazo, el de la nube por omisión.
+			ReplacementApprovalTTL: 7 * 24 * time.Hour,
 		},
 		trust:   trust,
 		clients: map[string]*installationClient{},

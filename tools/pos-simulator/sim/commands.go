@@ -92,7 +92,14 @@ func link(ctx context.Context, environment *Environment, arguments []string) err
 	if err != nil {
 		return explainLink(err)
 	}
+	return session.linked(response)
+}
 
+// linked guarda y muestra una vinculación recién hecha, con clave o automática: la anota en el
+// estado, adopta lo que la nube ya tiene de ella (contrato, sección 5.7) y dice el paso que
+// sigue.
+func (session *Session) linked(response *cloudcontract.LinkResponse) error {
+	state := session.state
 	state.Linked = true
 	state.Link = &response.Link
 	session.printf("Instalación vinculada con la sucursal «%s» de la cuenta «%s».", response.Link.BranchName, response.Link.AccountName)
@@ -109,6 +116,166 @@ func link(ctx context.Context, environment *Environment, arguments []string) err
 		session.printf("Siguiente paso: pos-simulator historial --carpeta %s", session.folder.path)
 	}
 	return nil
+}
+
+// privacyNotice es el aviso que AD-EL POS muestra antes de vincular en automático. El
+// simulador lo imprime y lo da por aceptado por quien ejecutó el comando.
+const privacyNotice = `Aviso: al conectar, AD-EL POS enviará a ADEL POS Cloud los datos de operación de esta
+sucursal (ventas, cobros, cancelaciones, catálogos, inventario y cortes) para los reportes en
+línea. Los datos siguen guardados en el restaurante.`
+
+// autoLink vincula la instalación sin clave de conexión (contrato, sección 5 bis). Hace lo que
+// hará AD-EL POS: consulta el entorno, consulta qué pasaría (POST /links/auto/check), muestra la
+// cuenta y la sucursal y el aviso, y vincula (POST /links/auto). Con --solo-consultar se
+// detiene después de la consulta.
+func autoLink(ctx context.Context, environment *Environment, arguments []string) error {
+	flags := newOptions("vincular-auto")
+	address := flags.set.String("url", "", "dirección de la nube")
+	environmentName := flags.set.String("entorno", "", "test o production")
+	checkOnly := flags.set.Bool("solo-consultar", false, "consulta y no vincula")
+	if err := flags.parse(arguments); err != nil {
+		return err
+	}
+	if err := flags.require("url", *address); err != nil {
+		return err
+	}
+	normalized, err := normalizeURL(*address)
+	if err != nil {
+		return err
+	}
+	session, err := openSession(environment, *flags.folder)
+	if err != nil {
+		return err
+	}
+	license, err := session.folder.loadLicense()
+	if err != nil {
+		return err
+	}
+	state := session.state
+	state.URL = normalized
+	switch *environmentName {
+	case "":
+	case "test", "production":
+		state.Environment = *environmentName
+	default:
+		return usageError("--entorno debe ser test o production.")
+	}
+
+	client, err := session.client()
+	if err != nil {
+		return err
+	}
+	if err := session.checkEnvironment(ctx, client); err != nil {
+		return err
+	}
+
+	// 1. La consulta: no vincula ni escribe nada en la nube.
+	var check *cloudcontract.AutoLinkCheckResponse
+	err = session.call(ctx, func() error {
+		var checkErr error
+		check, checkErr = client.AutoLinkCheck(ctx, license, appVersion)
+		return checkErr
+	})
+	if err != nil {
+		return explainAutoLink(err)
+	}
+	if check.Cloud != nil {
+		session.printCloud(*check.Cloud)
+	}
+	switch check.Result {
+	case cloudcontract.AutoLinkReady:
+		session.printf("La nube encontró la sucursal «%s» de la cuenta «%s».", check.Link.BranchName, check.Link.AccountName)
+		if check.Link.ReplacesInstallation {
+			session.printf("Al vincular, esta computadora reemplazará a la que está conectada ahora: el propietario lo aprobó.")
+		}
+	case cloudcontract.AutoLinkAlreadyLinked:
+		session.printf("Esta instalación ya está vinculada con la sucursal «%s» de la cuenta «%s»: vincular conserva la vinculación.",
+			check.Link.BranchName, check.Link.AccountName)
+	case cloudcontract.AutoLinkRejected:
+		rejection := check.Error
+		if rejection == nil {
+			return fmt.Errorf("la consulta respondió «rejected» sin el objeto «error»")
+		}
+		session.printf("La nube no puede vincular en automático (%s): %s", rejection.Code, rejection.Message)
+		// Con un reemplazo pendiente, AD-EL POS deja pedir la aprobación: es la vinculación
+		// la que guarda la solicitud. Con cualquier otro motivo, ofrece la clave.
+		if rejection.Code != cloudcontract.CodeReplacementPendingApproval || *checkOnly {
+			return explainAutoRejection(rejection.Code, *checkOnly)
+		}
+	default:
+		return fmt.Errorf("la consulta respondió un resultado desconocido: «%s». Usa una clave de conexión", check.Result)
+	}
+	if *checkOnly {
+		session.printf("Solo se consultó: no se vinculó. Para vincular: pos-simulator vincular-auto --carpeta %s --url %s",
+			session.folder.path, state.URL)
+		return nil
+	}
+
+	// 2. El aviso, que en AD-EL POS acepta una persona.
+	session.printf("%s", privacyNotice)
+	session.printf("(El simulador da el aviso por aceptado).")
+
+	// 3. La vinculación, con su propio desafío.
+	var response *cloudcontract.LinkResponse
+	err = session.call(ctx, func() error {
+		var linkErr error
+		response, linkErr = client.AutoLink(ctx, license, appVersion)
+		return linkErr
+	})
+	if err != nil {
+		return explainAutoLink(err)
+	}
+	return session.linked(response)
+}
+
+// explainAutoLink agrega a un error de la conexión automática lo que hay que hacer.
+func explainAutoLink(err error) error {
+	rejected := apiErrorOf(err)
+	if rejected == nil {
+		return err
+	}
+	switch rejected.Code {
+	case cloudcontract.CodeNotFound:
+		return fmt.Errorf("%w\nEsta nube no tiene conexión automática (es anterior a la versión 1.1.0 del contrato): usa «vincular --clave»", err)
+	case cloudcontract.CodeLicenseInvalid:
+		return fmt.Errorf("%w\nLa nube no aceptó la licencia (motivo: %s). Una licencia de «licencia-dev» solo sirve en una nube local", err, reasonOf(rejected))
+	case cloudcontract.CodeRateLimited:
+		return fmt.Errorf("%w\nLa nube pide esperar %d segundos antes de otro intento", err, rejected.RetryAfter)
+	}
+	if hint := autoRejectionHint(rejected.Code, false); hint != "" {
+		return fmt.Errorf("%w\n%s", err, hint)
+	}
+	return err
+}
+
+// explainAutoRejection es el error de una consulta que respondió «rejected»: dice qué hacer.
+func explainAutoRejection(code string, checkOnly bool) error {
+	hint := autoRejectionHint(code, checkOnly)
+	if hint == "" {
+		hint = "Usa una clave de conexión: pos-simulator vincular --clave CLD-…"
+	}
+	return fmt.Errorf("no se vinculó en automático (%s).\n%s", code, hint)
+}
+
+// autoRejectionHint dice qué hacer con cada rechazo propio de la conexión automática. En
+// todos, AD-EL POS ofrece la clave de conexión (contrato, sección 5 bis.5).
+func autoRejectionHint(code string, checkOnly bool) string {
+	switch code {
+	case cloudcontract.CodeBranchNotReady:
+		return "Ninguna sucursal activa tiene registrado el license_id de esta licencia: créala con «adelcloud admin sucursal-crear» (o en el panel), o usa «vincular --clave»"
+	case cloudcontract.CodeAutoLinkDisabled:
+		return "La sucursal tiene apagada la conexión automática: enciéndela con «adelcloud admin sucursal-auto --estado encendida» (o en el panel), o usa «vincular --clave»"
+	case cloudcontract.CodeReplacementPendingApproval:
+		if checkOnly {
+			return "La sucursal ya está conectada desde otra computadora. Ejecuta «vincular-auto» sin --solo-consultar para pedir la aprobación del propietario, o usa «vincular --clave»"
+		}
+		return "La nube guardó la solicitud de reemplazo: el propietario la aprueba o la rechaza en el panel. Aprobada, vuelve a ejecutar «vincular-auto»; o usa «vincular --clave»"
+	case cloudcontract.CodeCloudInactive:
+		return "La licencia no trae la función «cloud» activa: la conexión automática la exige. Con una clave de conexión sí se puede vincular sin ella"
+	case cloudcontract.CodeInstallationLinkedElsewhere:
+		return "Esta computadora ya está vinculada con otra sucursal: desvincúlala primero"
+	}
+	return ""
 }
 
 // checkEnvironment consulta el entorno de la nube antes de vincular (contrato, sección 3.2).

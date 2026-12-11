@@ -11,6 +11,7 @@ func TestDescribe(t *testing.T) {
 		TypeLinkCreated, TypeReplacedInstallationActive, TypeClockSkew, TypeSequenceConflict, TypeBatchIDConflict,
 		TypeEpochSuperseded, TypeDataRestored, TypeRecordsMissingAfterRestore, TypeLegacyBatchReplaced,
 		TypeControlMismatch, TypeRecordChangedSameVersion, TypeRecordQuarantined, TypeExcludedColumnsDropped,
+		TypeLinkReplacementRequested, TypePanelAccessFailed, TypePanelAccessLocked,
 	}
 	seen := map[string]bool{}
 	for _, alertType := range types {

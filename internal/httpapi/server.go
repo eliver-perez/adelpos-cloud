@@ -70,6 +70,7 @@ type Server struct {
 	linksByIP        *Limiter
 	linkFailuresByIP *Limiter
 	signedByPair     *Limiter
+	autoChecksByIP   *Limiter
 }
 
 // handlerFunc atiende una ruta. Recibe la hora de la nube tomada al llegar la petición, para
@@ -96,15 +97,19 @@ func New(options Options) *Server {
 		linksByIP:        NewLimiter(options.Limits.LinksPerHourPerIP, time.Hour),
 		linkFailuresByIP: NewLimiter(options.Limits.LinkFailuresPerHourPerIP, time.Hour),
 		signedByPair:     NewLimiter(options.Limits.SignedPerMinutePerPair, time.Minute),
+		autoChecksByIP:   NewLimiter(options.Limits.AutoChecksPerHourPerIP, time.Hour),
 	}
 	server.routes = map[string]map[string]handlerFunc{
 		"/api/health":        {http.MethodGet: server.handleHealth},
 		"/api/v1/challenges": {http.MethodPost: server.handleChallenge},
 		"/api/v1/links":      {http.MethodPost: server.handleLink},
-		"/api/v1/status":     {http.MethodGet: server.signed(endpointStatus)},
-		"/api/v1/license":    {http.MethodPut: server.signed(endpointLicense)},
-		"/api/v1/batches":    {http.MethodPost: server.signed(endpointBatches)},
-		"/api/v1/unlink":     {http.MethodPost: server.signed(endpointUnlink)},
+		// La conexión automática (contrato 1.1.0).
+		"/api/v1/links/auto/check": {http.MethodPost: server.handleAutoLinkCheck},
+		"/api/v1/links/auto":       {http.MethodPost: server.handleAutoLink},
+		"/api/v1/status":           {http.MethodGet: server.signed(endpointStatus)},
+		"/api/v1/license":          {http.MethodPut: server.signed(endpointLicense)},
+		"/api/v1/batches":          {http.MethodPost: server.signed(endpointBatches)},
+		"/api/v1/unlink":           {http.MethodPost: server.signed(endpointUnlink)},
 	}
 	return server
 }
@@ -195,6 +200,21 @@ func (server *Server) writeJSON(writer *responseRecorder, status int, value any)
 // reject escribe un rechazo del contrato: el estado HTTP, el texto para el usuario y si se
 // reintenta salen del catálogo de errores del contrato.
 func (server *Server) reject(writer *responseRecorder, now time.Time, rejection *apierr.Error) {
+	if rejection.RetryAfter > 0 {
+		writer.Header().Set("Retry-After", strconv.Itoa(rejection.RetryAfter))
+	}
+	detail, status := server.errorObject(rejection)
+	writer.code = detail.Code
+	server.writeJSON(writer, status, wire.ErrorResponse{
+		Error:      detail,
+		ServerTime: cloudcontract.FormatInstant(now),
+	})
+}
+
+// errorObject arma el objeto «error» de un rechazo con el catálogo del contrato, y devuelve
+// también su estado HTTP. Lo usan las respuestas de error y la consulta de conexión
+// automática, que trae el error que respondería la vinculación dentro de una respuesta 200.
+func (server *Server) errorObject(rejection *apierr.Error) (wire.ErrorDetail, int) {
 	entry, found := cloudcontract.LookupErrorCode(rejection.Code)
 	if !found {
 		server.options.Logger.Error("código de error fuera del contrato", "code", rejection.Code)
@@ -206,19 +226,14 @@ func (server *Server) reject(writer *responseRecorder, now time.Time, rejection 
 		details = map[string]any{}
 	}
 	if rejection.RetryAfter > 0 {
-		writer.Header().Set("Retry-After", strconv.Itoa(rejection.RetryAfter))
 		details["retry_after"] = rejection.RetryAfter
 	}
-	writer.code = entry.Code
-	server.writeJSON(writer, entry.Status, wire.ErrorResponse{
-		Error: wire.ErrorDetail{
-			Code:      entry.Code,
-			Message:   entry.Message,
-			Retryable: entry.Retryable,
-			Details:   details,
-		},
-		ServerTime: cloudcontract.FormatInstant(now),
-	})
+	return wire.ErrorDetail{
+		Code:      entry.Code,
+		Message:   entry.Message,
+		Retryable: entry.Retryable,
+		Details:   details,
+	}, entry.Status
 }
 
 // rateLimited escribe «rate_limited» con el tiempo de espera.

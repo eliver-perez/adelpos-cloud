@@ -1,0 +1,93 @@
+# ADEL POS Cloud, entorno «test»: el panel de administración (cloud-admin.sicrat.com).
+#
+# Se instala en /etc/systemd/system/adelcloud-test-panel.service (paso 16 de
+# docs/DEPLOY_TEST_UBUNTU_24_04.md).
+#
+# Es el mismo programa que la API, con el comando «panel» y su propia dirección:
+# 127.0.0.1:8711 (ADELCLOUD_PANEL_LISTEN). Quien lo publica en internet, con HTTPS, es Nginx, con
+# el sitio cloud-admin.sicrat.com. Sus pantallas van dentro del programa: el VPS no necesita Node.
+
+[Unit]
+Description=ADEL POS Cloud (test): panel de administración
+After=network.target postgresql.service
+Wants=postgresql.service
+# Si el panel no puede arrancar (por ejemplo, PostgreSQL todavía no responde), systemd lo vuelve
+# a intentar sin darse nunca por vencido.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=adelcloud-test
+Group=adelcloud-test
+WorkingDirectory=/
+
+# systemd lee este archivo como root y le pasa al panel solo las variables: el usuario del
+# servicio no puede leer el archivo. A propósito NO se carga owner.env: el panel trabaja con el
+# usuario de la aplicación, como la API, y nunca recibe la contraseña del usuario dueño.
+EnvironmentFile=/srv/adelpos-cloud/test/shared/config.env
+
+ExecStart=/srv/adelpos-cloud/test/bin/adelcloud panel
+
+Restart=on-failure
+RestartSec=5s
+# Al detenerse (SIGTERM), el panel termina las peticiones en curso: espera hasta 30 segundos.
+KillSignal=SIGTERM
+TimeoutStopSec=45s
+
+# --- Protecciones ---------------------------------------------------------------------------
+# El panel no escribe en disco (su registro va al diario de systemd), no necesita ningún permiso
+# especial y solo habla con la propia máquina: con PostgreSQL y con Nginx.
+
+# Sin privilegios, ni forma de ganarlos.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+
+# Todo el sistema de archivos es de solo lectura para el servicio; /home, /root y los
+# dispositivos no existen para él, y su /tmp es propio.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+# No ve los procesos de otros usuarios ni puede tocar el núcleo, el reloj o el nombre del equipo.
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# Red: solo la propia máquina. Aunque alguien controlara el panel, no podría conectarse a
+# internet ni a otros equipos.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+# Solo las llamadas al sistema que usa un servicio normal. Una llamada no permitida devuelve un
+# error en lugar de matar al programa.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+
+# Archivos abiertos: cada conexión ocupa uno. El panel tiene un solo usuario.
+LimitNOFILE=4096
+
+# Memoria. Lo que más ocupa es revisar una contraseña (argon2id, 64 MiB), y el panel hace como
+# máximo dos a la vez (D-122). El tope deja holgura para eso y para las consultas.
+# GOMEMLIMIT le dice a Go que libere memoria antes de acercarse al tope. Si algún día el diario
+# dice que systemd mató al panel por memoria, se suben los tres valores.
+Environment=GOMEMLIMIT=300MiB
+MemoryHigh=384M
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

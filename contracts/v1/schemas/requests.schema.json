@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/requests.schema.json",
   "title": "Peticiones",
-  "description": "Los cuerpos de las peticiones que no son lotes, y los formatos de texto que comparten con los encabezados de firma (contrato, secciones 2.2, 4, 5.2, 6.1 y 15.2). Cada esquema está en $defs. Si un cuerpo no cumple el suyo, la nube responde 400 invalid_request con el campo en details.field. Los campos desconocidos se ignoran.",
+  "description": "Los cuerpos de las peticiones que no son lotes, y los formatos de texto que comparten con los encabezados de firma (contrato, secciones 2.2, 4, 5.2, 5 bis.3, 6.1 y 15.2). Cada esquema está en $defs. Si un cuerpo no cumple el suyo, la nube responde 400 invalid_request con el campo en details.field. Los campos desconocidos se ignoran.",
   "$defs": {
     "ChallengeRequest": {
       "title": "Pedir un desafío",
@@ -64,6 +64,47 @@
         },
         "proof": {
           "description": "La prueba de posesión: la firma Ed25519 del mensaje ADELPOS-CLOUD-V1-LINK (contrato, sección 5.3).",
+          "$ref": "#/$defs/signature"
+        }
+      },
+      "additionalProperties": true
+    },
+    "AutoLinkRequest": {
+      "title": "Conexión automática",
+      "description": "El cuerpo de POST /api/v1/links/auto/check y de POST /api/v1/links/auto (contrato, sección 5 bis.3): el de POST /api/v1/links sin «link_code». No lleva encabezados de firma: la prueba de posesión va en «proof». Si llega un «link_code», se ignora.",
+      "type": "object",
+      "required": [
+        "server_id",
+        "installation_public_key",
+        "license_jws",
+        "app_version",
+        "pos_time",
+        "challenge_id",
+        "proof"
+      ],
+      "properties": {
+        "server_id": {
+          "$ref": "#/$defs/serverId"
+        },
+        "installation_public_key": {
+          "$ref": "#/$defs/publicKey"
+        },
+        "license_jws": {
+          "$ref": "#/$defs/licenseJws"
+        },
+        "app_version": {
+          "$ref": "#/$defs/appVersion"
+        },
+        "pos_time": {
+          "description": "La hora del punto de venta al firmar. Entra en el mensaje firmado tal como viaja aquí.",
+          "$ref": "#/$defs/instant"
+        },
+        "challenge_id": {
+          "description": "El challenge_id de un desafío con purpose «link», pedido para este par. Cada llamada usa el suyo.",
+          "$ref": "#/$defs/uuid"
+        },
+        "proof": {
+          "description": "La prueba de posesión: la firma Ed25519 del mensaje ADELPOS-CLOUD-V1-AUTOLINK-CHECK (para consultar) o ADELPOS-CLOUD-V1-AUTOLINK (para vincular), según la ruta (contrato, sección 5 bis.4).",
           "$ref": "#/$defs/signature"
         }
       },

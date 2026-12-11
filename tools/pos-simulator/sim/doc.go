@@ -4,6 +4,8 @@
 // # Qué simula
 //
 //   - La identidad de una instalación (server_id y llave Ed25519) y su licencia.
+//   - La vinculación con una sucursal: con clave de conexión o con la conexión automática
+//     (contrato 1.1.0, sección 5 bis), que consulta primero y vincula sin clave.
 //   - Una base de datos inventada pero coherente con las reglas de AD-EL POS: catálogos,
 //     turnos de caja, cuentas de salón y para llevar, cobros, descuentos, cortesías,
 //     cancelaciones, inventario y el historial del sistema anterior.

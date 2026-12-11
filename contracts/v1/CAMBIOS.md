@@ -1,9 +1,8 @@
 # Cambios del contrato v1
 
-> **La versión vigente es la `1.0.0`** (etiqueta `v1.0.0`). AD-EL POS confirmó la candidata 2 con dos correcciones
-> de texto. Lo que cambió de la candidata 2 a la `1.0.0` está al final, en la
-> [sección 7](#7-de-la-candidata-2-a-la-100): es lo único que hay que leer si ya se revisó la candidata 2. Las
-> secciones 1 a 6 son el registro del cambio anterior, y se quedan como se publicaron con la candidata 2.
+> **La versión vigente es la `1.1.0-rc.1`** (etiqueta `v1.1.0-rc.1`): la `1.0.0` más la conexión automática. Lo que
+> agrega está al final, en la [sección 8](#8-de-la-100-a-la-110-rc1): es lo único que hay que leer si ya se conoce
+> la `1.0.0`. Las secciones 1 a 7 son el registro de los cambios anteriores, y se quedan como se publicaron.
 
 **Secciones 1 a 6:** de `1.0.0-rc.1` (etiqueta `v1.0.0-rc.1`) a `1.0.0-rc.2` (etiqueta `v1.0.0-rc.2`).
 
@@ -218,3 +217,57 @@ registro solo con las columnas de `columns`, esa alerta nunca debería aparecer.
 - **Nada más.** Lo que se envía es lo mismo. La respuesta de un lote trae un campo más, que un cliente de la
   candidata 2 ignora (sección 17.1). Conviene registrar cuando `records.excluded_columns_dropped` no sea `0`: es un
   error del programa, igual que un registro en cuarentena.
+
+---
+
+## 8. De la `1.0.0` a la `1.1.0-rc.1`
+
+De `1.0.0` (etiqueta `v1.0.0`) a **`1.1.0-rc.1`** (etiqueta `v1.1.0-rc.1`): la candidata 1 de la versión 1.1.0.
+
+Agrega la **conexión automática**: una instalación cuya licencia trae la función `cloud`, y cuya sucursal ya está
+creada en la nube con su `license_id`, se vincula sin clave de conexión, después de que una persona acepta el
+aviso en el punto de venta. Solo agrega, con las reglas de la sección 17.1: nada de la `1.0.0` cambia.
+
+### 8.1 En corto
+
+- **Un punto de venta hecho para la `1.0.0` sigue funcionando sin tocar nada.** La clave de conexión sigue siendo
+  el camino de siempre, y ninguna respuesta que ya existía cambió.
+- **Dos rutas nuevas, sin encabezados de firma:** `POST /api/v1/links/auto/check` (consulta qué pasaría, sin
+  vincular) y `POST /api/v1/links/auto` (vincula). El cuerpo es el de `POST /api/v1/links` sin `link_code`.
+- **Dos mensajes firmados nuevos,** con su propio primer renglón: `ADELPOS-CLOUD-V1-AUTOLINK-CHECK` y
+  `ADELPOS-CLOUD-V1-AUTOLINK`. Son el de la sección 5.3 sin el renglón de la clave.
+- **Tres códigos de error nuevos,** que solo responde la conexión automática: `404 branch_not_ready`,
+  `409 auto_link_disabled` y `409 replacement_pending_approval`. Con ellos, y con cualquier otro error, el punto de
+  venta ofrece la clave de conexión.
+- **Dos candados:** la licencia firmada para el par (con `cloud` activa) y la sucursal que el propietario creó con
+  ese `license_id`. La conexión automática **nunca reemplaza sola** a otra computadora: el propietario aprueba el
+  cambio. Y cada sucursal tiene una bandera para apagarla.
+
+### 8.2 Los cambios, uno por uno
+
+«—» quiere decir que esa pieza no cambió con ese cambio.
+
+| Cambio | Contrato | Esquemas y OpenAPI | Referencia (`reference/`) | Vectores |
+| --- | --- | --- | --- | --- |
+| **Las dos rutas** | Sección nueva **5 bis**: cuándo se usa y por qué es segura (5 bis.1), las rutas (5 bis.2), la petición (5 bis.3), las comprobaciones en orden (5 bis.5), la respuesta de la consulta (5 bis.6) y lo que hace la vinculación (5 bis.7). 1.1 (dos palabras nuevas), 1.2 (el camino sin clave), 4 (`purpose: "link"` también sirve aquí), 15.2 | `requests.schema.json`: `AutoLinkRequest`. `responses.schema.json`: `AutoLinkCheckResponse` y `AutoLinkTarget`; `LinkResponse` también es la respuesta de `POST /api/v1/links/auto`. `openapi.yaml`: las dos rutas, con sus ejemplos de petición, de respuesta y de error | `client.go`: `AutoLinkCheck`, `AutoLink`, `AutoLinkCheckResponse`, `AutoLinkTarget` y `ErrorObject`. `errors.go`: `AutoLinkReady`, `AutoLinkAlreadyLinked` y `AutoLinkRejected` | — |
+| **Los mensajes firmados** | 3.4 (la tabla trae cuatro mensajes; el primer renglón se compara completo) y 5 bis.4, con un ejemplo completo y su firma | La descripción de `proof` en `AutoLinkRequest` | `messages.go`: `AutoLinkCheckMessagePrefix`, `AutoLinkMessagePrefix`, `AutoLinkProof`, `AutoLinkCheckMessage` y `AutoLinkMessage`. `vectors_test.go`: `TestAutoLinkProofs`. `contract_doc_test.go`: el ejemplo de 5 bis.4 y los prefijos nuevos | Sección nueva `auto_link_proofs` (después de `link_proofs`), con las instalaciones `a` y `b`: `check_installation_a`, `link_installation_a`, `link_installation_b` (con la licencia que recibió por transferencia) y cinco firmas que deben fallar: `check_signature_used_to_link`, `link_signature_used_to_check`, `manual_link_signature_used`, `signed_by_another_key` y `signed_for_another_license` |
+| **Los tres códigos nuevos** | 7.2: sus tres renglones. 7.3: `details` viene vacío | `error.schema.json`: los tres en la lista de códigos, en el orden de la tabla. `openapi.yaml`: `errorBranchNotReady`, `errorAutoLinkDisabled` y `errorReplacementPendingApproval` | `errors.go`: `CodeBranchNotReady`, `CodeAutoLinkDisabled` y `CodeReplacementPendingApproval`, con su texto y su acción | — |
+| **El reemplazo con aprobación** | 5 bis.8: la solicitud, su aprobación por 7 días para ese par, el rechazo y el vencimiento. Anexo A: la alerta nueva `link_replacement_requested` | El ejemplo `autoLinkCheckReadyReplacing` (`replaces_installation: true`) | — | — |
+| **La bandera «Conexión automática»** | 5 bis.9: encendida al crear la sucursal; desvincular desde la nube la apaga; `by_installation` no. 6.4: la frase sobre `POST /api/v1/unlink` | — | — | — |
+| **El límite de las consultas** | 16.2: «Consultas de conexión automática, por dirección IP: 60 por hora». `POST /api/v1/links/auto` comparte los límites de vinculaciones | — | — | — |
+| **La versión `1.1.0-rc.1`** | El encabezado, 17.1 (las rutas nuevas como algo que se puede agregar), 17.2, la sección nueva 17.4 y 18 (la tabla trae 14 secciones). Anexo A: `link_created` dice si fue con clave o automática | `schemas/record-types.json` (`contract_version`) y `openapi.yaml` (`info.version` y su descripción). Los 55 esquemas por tipo no cambian | `doc.go` (`ContractVersion`) | `fixture_version` y `contract`. Las demás secciones siguen idénticas y en su lugar |
+
+### 8.3 Qué tiene que hacer AD-EL POS
+
+- **Copiar la carpeta `contracts/v1/` otra vez**, sin cambios, en la etiqueta `v1.1.0-rc.1`. El cambio exacto se
+  ve, en el repositorio de ADEL POS Cloud, con `git diff v1.0.0 v1.1.0-rc.1 -- contracts/v1/`.
+- **Correr las pruebas de la carpeta:** `cd reference && go test ./...`. Su código debe pasar también la sección
+  `auto_link_proofs` de los vectores.
+- **Para usar la conexión automática** (es opcional): la sección **guía 1 bis** explica cuándo consultar
+  (1 bis.1), los pasos (1 bis.2), qué mostrar con cada respuesta de la consulta, con los textos sugeridos (1 bis.3),
+  el botón y el aviso (1 bis.4), qué hacer con la respuesta de vincular y el cambio de computadora completo
+  (1 bis.5), y qué pasa al desconectar (1 bis.6). Con `branch_not_ready`, `auto_link_disabled`,
+  `replacement_pending_approval` y cualquier otro error, ofrece la clave de conexión. Además: guía 0, 1.1, 1.3, 1.4,
+  9, 15.2 y 15.3, y las cuatro preguntas de la guía 16.4.
+- **Revisar esta candidata contra su código,** como con la `1.0.0`. De esa revisión saldrá la versión definitiva
+  `1.1.0`.

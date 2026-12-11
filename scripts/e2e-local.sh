@@ -16,7 +16,11 @@
 #      marcados), la desvinculación y la transferencia a otra computadora;
 #   7. con otra instalación, sin operación propia: importa otra vez el historial del sistema
 #      anterior (el lote nuevo reemplaza al anterior) y empieza una época nueva a propósito;
-#   8. imprime un resumen.
+#   8. levanta también el panel de administración en su propio escucha: crea su usuario desde
+#      la terminal, entra con el segundo factor, crea una cuenta y una sucursal desde la API
+#      del panel, y una instalación simulada se conecta sola (conexión automática); después
+#      otra computadora pide reemplazarla y el propietario lo aprueba en el panel;
+#   9. imprime un resumen.
 #
 # Termina con código 0 solo si todo salió como debe. No necesita sudo ni internet.
 #
@@ -36,6 +40,7 @@
 #
 # Variables opcionales:
 #   ADELCLOUD_E2E_PORT=8719            puerto de la API
+#   ADELCLOUD_E2E_PANEL_PORT=8720      puerto del panel de administración
 #   ADELCLOUD_E2E_CUENTAS=300          cuentas cerradas de la carga inicial
 #   ADELCLOUD_E2E_LEGACY_VENTAS=1500   ventas del sistema anterior
 #   ADELCLOUD_E2E_POR_LOTE=2000        registros por lote de la carga inicial
@@ -52,14 +57,26 @@ SIMULATOR="$BIN_DIR/pos-simulator"
 CONFIG_FILE="$WORK_DIR/nube.env"
 KEYS_FILE="$WORK_DIR/llaves-dev.json"
 API_LOG="$WORK_DIR/api.log"
+PANEL_LOG="$WORK_DIR/panel.log"
+PANEL_CLIENT="$BIN_DIR/panel-client"
+PANEL_SESSION="$WORK_DIR/panel-sesion.json"
 OUTPUT_FILE="$WORK_DIR/salida.txt"
 SIM_A="$WORK_DIR/sim-a"
 SIM_B="$WORK_DIR/sim-b"
 SIM_C="$WORK_DIR/sim-c"
+SIM_D="$WORK_DIR/sim-d"
+SIM_E="$WORK_DIR/sim-e"
 
 API_PORT="${ADELCLOUD_E2E_PORT:-8719}"
 API_HOST="127.0.0.1:$API_PORT"
 API_URL="http://$API_HOST"
+
+PANEL_PORT="${ADELCLOUD_E2E_PANEL_PORT:-8720}"
+PANEL_HOST="127.0.0.1:$PANEL_PORT"
+PANEL_URL="http://$PANEL_HOST"
+# El usuario del panel de la prueba. La contraseña solo sirve en esta nube local.
+PANEL_EMAIL="admin@example.com"
+PANEL_PASSWORD="contraseña de la prueba de punta a punta"
 
 ACCOUNTS="${ADELCLOUD_E2E_CUENTAS:-300}"
 LEGACY_SALES="${ADELCLOUD_E2E_LEGACY_VENTAS:-1500}"
@@ -67,6 +84,7 @@ BATCH_SIZE="${ADELCLOUD_E2E_POR_LOTE:-2000}"
 
 # Lo que la prueba va llenando.
 API_PID=""
+PANEL_PID=""
 STEP=0
 LAST_OUTPUT=""
 STARTED_AT="$(date +%s)"
@@ -83,14 +101,24 @@ fail() {
         echo "Últimos renglones del registro de la API ($API_LOG):" >&2
         tail -n 25 "$API_LOG" | sed 's/^/    /' >&2
     fi
+    if [[ -s "$PANEL_LOG" ]]; then
+        echo >&2
+        echo "Últimos renglones del registro del panel ($PANEL_LOG):" >&2
+        tail -n 10 "$PANEL_LOG" | sed 's/^/    /' >&2
+    fi
     echo >&2
     echo "LA PRUEBA DE PUNTA A PUNTA FALLÓ en el paso $STEP." >&2
     exit 1
 }
 
-# Detiene la API al salir, termine la prueba bien o mal. La API termina sus peticiones en
-# curso y cierra sola al recibir la señal.
+# Detiene la API y el panel al salir, termine la prueba bien o mal. Los dos terminan sus
+# peticiones en curso y cierran solos al recibir la señal.
 stop_api() {
+    if [[ -n "$PANEL_PID" ]] && kill -0 "$PANEL_PID" 2>/dev/null; then
+        kill "$PANEL_PID" 2>/dev/null || true
+        wait "$PANEL_PID" 2>/dev/null || true
+    fi
+    PANEL_PID=""
     if [[ -n "$API_PID" ]] && kill -0 "$API_PID" 2>/dev/null; then
         kill "$API_PID" 2>/dev/null || true
         wait "$API_PID" 2>/dev/null || true
@@ -142,6 +170,16 @@ cloud() {
 # Corre un comando del simulador de punto de venta y guarda su salida.
 sim() {
     run "$SIMULATOR" "$@"
+}
+
+# Llama a la API del panel con la sesión de la prueba (tools/panel-client).
+panel() {
+    run "$PANEL_CLIENT" llamar --sesion "$PANEL_SESSION" "$@"
+}
+
+# Escribe el código HTTP con que responde una dirección a un GET.
+http_status() {
+    curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}' "$1" || true
 }
 
 # Comprueba que la salida del último comando contenga un texto.
@@ -219,11 +257,11 @@ missing_records() {
     printf '%s\n' "$value"
 }
 
-# Dice si algo está escuchando en el puerto de la API. curl termina con 7 cuando nadie
-# acepta la conexión; cualquier otro resultado es que hay alguien.
+# Dice si algo está escuchando en una dirección (la de la API si no se indica otra). curl
+# termina con 7 cuando nadie acepta la conexión; cualquier otro resultado es que hay alguien.
 port_in_use() {
     local status=0
-    curl --silent --output /dev/null --max-time 2 "$API_URL/" || status=$?
+    curl --silent --output /dev/null --max-time 2 "${1:-$API_URL}/" || status=$?
     [[ "$status" -ne 7 ]]
 }
 
@@ -255,6 +293,7 @@ trap 'exit 130' INT TERM
 echo "Prueba de punta a punta de ADEL POS Cloud"
 echo "  Carpeta de trabajo: $WORK_DIR"
 echo "  Nube local:         $API_URL (base adelcloud_e2e)"
+echo "  Panel local:        $PANEL_URL"
 
 # La carpeta de trabajo empieza vacía. Solo se borra esa carpeta de este repositorio.
 [[ "$WORK_DIR" == "$REPO_DIR/.local/e2e" ]] || { echo "ERROR: ruta inesperada: $WORK_DIR" >&2; exit 1; }
@@ -265,6 +304,7 @@ chmod 700 "$REPO_DIR/.local" "$WORK_DIR"
 step "compilar la nube y el simulador"
 (cd "$REPO_DIR" && go build -o "$ADELCLOUD" ./cmd/adelcloud) || fail "No se pudo compilar «adelcloud»."
 (cd "$REPO_DIR" && go build -o "$SIMULATOR" ./tools/pos-simulator) || fail "No se pudo compilar «pos-simulator»."
+(cd "$REPO_DIR" && go build -o "$PANEL_CLIENT" ./tools/panel-client) || fail "No se pudo compilar «panel-client»."
 run "$ADELCLOUD" version
 
 step "preparar la base de datos local"
@@ -283,6 +323,7 @@ sim llaves-dev --salida "$KEYS_FILE"
 ADELCLOUD_ENVIRONMENT=test
 ADELCLOUD_PUBLIC_HOST=$API_HOST
 ADELCLOUD_LISTEN=$API_HOST
+ADELCLOUD_PANEL_LISTEN=$PANEL_HOST
 ADELCLOUD_DATABASE_URL=$APP_URL
 ADELCLOUD_DATABASE_OWNER_URL=$OWNER_URL
 ADELCLOUD_LICENSE_KEYS_FILE=$KEYS_FILE
@@ -309,6 +350,22 @@ for _ in $(seq 1 100); do
 done
 [[ "$HEALTH" == '{"status":"ok","environment":"test"}' ]] || fail "La API no respondió bien en /api/health: «${HEALTH}»"
 note "La API responde: $HEALTH"
+
+step "levantar el panel de administración, en su propio escucha"
+if port_in_use "$PANEL_URL"; then
+    fail "El puerto $PANEL_PORT ya está en uso. Si quedó un panel de una corrida anterior, deténlo; o elige otro con ADELCLOUD_E2E_PANEL_PORT."
+fi
+"$ADELCLOUD" --config "$CONFIG_FILE" panel >"$PANEL_LOG" 2>&1 &
+PANEL_PID=$!
+PANEL_HEALTH=""
+for _ in $(seq 1 100); do
+    kill -0 "$PANEL_PID" 2>/dev/null || fail "El panel se detuvo al arrancar."
+    PANEL_HEALTH="$(curl --silent --max-time 2 "$PANEL_URL/api/health" || true)"
+    [[ -n "$PANEL_HEALTH" ]] && break
+    sleep 0.2
+done
+[[ "$PANEL_HEALTH" == '{"service":"panel","status":"ok"}' ]] || fail "El panel no respondió bien en /api/health: «${PANEL_HEALTH}»"
+note "El panel responde: $PANEL_HEALTH"
 
 # --- 1 a 3: cuenta, sucursal, clave y vinculación --------------------------------------------
 
@@ -515,7 +572,101 @@ sim operar --carpeta "$SIM_C" --cuentas 6 --cerrar-turno
 sim corte-control --carpeta "$SIM_C"
 expect "El corte de control cuadra"
 
-# --- 8: resumen ------------------------------------------------------------------------------
+# --- 8: el panel de administración y la conexión automática ----------------------------------
+
+step "cada escucha con sus rutas: la API no tiene las del panel, ni el panel las de la API"
+for route in /api/admin/session /api/admin/overview /robots.txt /index.html; do
+    [[ "$(http_status "$API_URL$route")" == "404" ]] || fail "La API pública responde $route, que es del panel."
+done
+for route in /api/v1/status /api/v1/links/auto/check; do
+    [[ "$(http_status "$PANEL_URL$route")" == "404" ]] || fail "El panel responde $route, que es de la API pública."
+done
+[[ "$(http_status "$PANEL_URL/api/admin/overview")" == "401" ]] || fail "Sin sesión, el panel no debía responder datos."
+curl --silent --max-time 5 "$PANEL_URL/robots.txt" | grep -qF "Disallow: /" || fail "El panel debía pedir a los buscadores que no indexen nada."
+note "La API pública responde 404 a las rutas del panel; el panel, 404 a las de la API y 401 sin sesión."
+
+step "panel: crear su usuario desde la terminal (la contraseña llega por la entrada)"
+cloud admin panel-usuario-crear --correo "$PANEL_EMAIL" <<<"$PANEL_PASSWORD"
+expect "Usuario del panel creado."
+expect_not "$PANEL_PASSWORD"
+
+step "panel: primera entrada, con la activación del segundo factor"
+run "$PANEL_CLIENT" entrar --url "$PANEL_URL" --correo "$PANEL_EMAIL" --sesion "$PANEL_SESSION" <<<"$PANEL_PASSWORD"
+expect "Segundo factor activado. Códigos de respaldo recibidos: 10"
+expect "Adentro del panel"
+
+step "panel: crear una cuenta y una sucursal desde la API del panel"
+sim identidad crear --carpeta "$SIM_D"
+SERVER_D="$(field "server_id")" || fail "No se pudo leer el server_id de la instalación de la sucursal Sur."
+sim licencia-dev --carpeta "$SIM_D" --cloud-dias 30
+LICENSE_D="$(field "license_id")" || fail "No se pudo leer el license_id de la sucursal Sur."
+panel --campo id POST /api/admin/accounts '{"name": "Restaurante del panel", "email": "panel@example.com"}'
+PANEL_ACCOUNT="$LAST_OUTPUT"
+panel --campo id POST /api/admin/branches "{\"account_id\": \"$PANEL_ACCOUNT\", \"name\": \"Sur\", \"license_id\": \"$LICENSE_D\"}"
+PANEL_BRANCH="$LAST_OUTPUT"
+panel --campo status GET "/api/admin/branches/$PANEL_BRANCH"
+expect "waiting"
+panel --campo auto_link GET "/api/admin/branches/$PANEL_BRANCH"
+expect "true"
+note "La sucursal «Sur» está esperando conexión, con la conexión automática encendida."
+
+step "conexión automática: la instalación se conecta sola, sin clave"
+sim vincular-auto --carpeta "$SIM_D" --url "$API_URL" --solo-consultar
+expect "La nube encontró la sucursal «Sur» de la cuenta «Restaurante del panel»"
+expect "Solo se consultó"
+sim vincular-auto --carpeta "$SIM_D" --url "$API_URL"
+expect "Instalación vinculada con la sucursal «Sur»"
+sim historial --carpeta "$SIM_D" --cuentas 40 --por-lote "$BATCH_SIZE"
+expect "Carga inicial completa"
+sim operar --carpeta "$SIM_D" --cuentas 5
+sim corte-control --carpeta "$SIM_D"
+expect "El corte de control cuadra"
+panel --campo link.server_id GET "/api/admin/branches/$PANEL_BRANCH"
+expect "$SERVER_D"
+panel --campo status GET "/api/admin/branches/$PANEL_BRANCH"
+expect "up_to_date"
+note "El panel muestra la sucursal «Sur» al día, con la instalación que se conectó sola."
+
+step "reemplazo de computadora: otra pide conectarse y el propietario lo aprueba en el panel"
+sim identidad crear --carpeta "$SIM_E"
+SERVER_E="$(field "server_id")" || fail "No se pudo leer el server_id de la computadora nueva de Sur."
+sim licencia-dev --carpeta "$SIM_E" --licencia "$LICENSE_D" --revision 2 --cloud-dias 30
+run_must_fail "$SIMULATOR" vincular-auto --carpeta "$SIM_E" --url "$API_URL"
+expect "replacement_pending_approval"
+expect "La nube guardó la solicitud de reemplazo"
+panel --campo status GET "/api/admin/branches/$PANEL_BRANCH"
+expect "trouble"
+panel --campo replacements.0.id GET "/api/admin/branches/$PANEL_BRANCH"
+REPLACEMENT_ID="$LAST_OUTPUT"
+note "Aprobar es una acción peligrosa: sin el nombre exacto de la sucursal no se aprueba."
+run_must_fail "$PANEL_CLIENT" llamar --sesion "$PANEL_SESSION" POST "/api/admin/branches/$PANEL_BRANCH/replacements/$REPLACEMENT_ID/approve" '{"confirm_name": "sur"}'
+expect "confirm_mismatch"
+panel --campo replacements.0.status POST "/api/admin/branches/$PANEL_BRANCH/replacements/$REPLACEMENT_ID/approve" '{"confirm_name": "Sur"}'
+expect "approved"
+sim vincular-auto --carpeta "$SIM_E" --url "$API_URL"
+expect "reemplazará a la que está conectada ahora"
+expect "Instalación vinculada con la sucursal «Sur»"
+sim historial --carpeta "$SIM_E" --cuentas 10 --por-lote "$BATCH_SIZE"
+expect "Carga inicial completa"
+run_must_fail "$SIMULATOR" operar --carpeta "$SIM_D" --cuentas 1
+expect "installation_unlinked, motivo: replaced"
+panel --campo link.server_id GET "/api/admin/branches/$PANEL_BRANCH"
+expect "$SERVER_E"
+note "La computadora nueva quedó vinculada; la anterior, reemplazada."
+
+step "panel: las alertas y la bitácora"
+panel --campo alerts.0.type GET "/api/admin/alerts?all=1&type=link_replacement_requested"
+expect "link_replacement_requested"
+panel GET "/api/admin/audit?views=0&limit=500"
+expect "link_replacement.approve"
+expect "branch.create"
+expect "account.create"
+expect "2fa.enable"
+run "$PANEL_CLIENT" salir --sesion "$PANEL_SESSION"
+expect "Sesión cerrada."
+[[ "$(http_status "$PANEL_URL/api/admin/overview")" == "401" ]] || fail "Después de salir, el panel no debía responder datos."
+
+# --- 9: resumen ------------------------------------------------------------------------------
 
 step "resumen"
 cloud admin listar
@@ -544,3 +695,4 @@ echo "PRUEBA DE PUNTA A PUNTA: TODO BIEN ($STEP pasos, $ELAPSED segundos)."
 echo "Para revisar lo que quedó:"
 echo "  scripts/dev-db.sh psql e2e"
 echo "  .local/e2e/bin/adelcloud --config .local/e2e/nube.env admin listar"
+echo "  .local/e2e/bin/adelcloud --config .local/e2e/nube.env panel   (y abre $PANEL_URL)"

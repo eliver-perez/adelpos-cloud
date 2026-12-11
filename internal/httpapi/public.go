@@ -130,6 +130,89 @@ func (server *Server) handleLink(writer *responseRecorder, request *http.Request
 	server.writeJSON(writer, http.StatusOK, response)
 }
 
+// handleAutoLinkCheck atiende POST /api/v1/links/auto/check (contrato 1.1.0): dice, sin
+// vincular, qué pasaría con la conexión automática. Un formato, un desafío o una firma
+// inválidos son errores normales; a partir de ahí responde 200 con el resultado. No cuenta
+// como intento fallido: el punto de venta la llama cada vez que abre su pantalla (D-126).
+func (server *Server) handleAutoLinkCheck(writer *responseRecorder, request *http.Request, now time.Time) {
+	ip := clientIP(request, server.options.TrustedProxies)
+	if allowed, wait := server.autoChecksByIP.Allow(ip); !allowed {
+		server.rateLimited(writer, now, wait)
+		return
+	}
+	fields, rejection := server.readSmallJSON(writer, request)
+	if rejection != nil {
+		server.reject(writer, now, rejection)
+		return
+	}
+	autoRequest, rejection := parseAutoLinkRequest(fields)
+	if rejection != nil {
+		server.reject(writer, now, rejection)
+		return
+	}
+	writer.serverID = autoRequest.ServerID
+
+	result, rejection, err := server.linking.AutoCheck(request.Context(), *autoRequest, now)
+	if err != nil {
+		server.fail(writer, request, now, err)
+		return
+	}
+	if rejection != nil {
+		server.reject(writer, now, rejection)
+		return
+	}
+	response := wire.AutoLinkCheckResponse{
+		Result:     result.Result,
+		Link:       result.Target,
+		Cloud:      result.Cloud,
+		ServerTime: cloudcontract.FormatInstant(now),
+	}
+	if result.Rejection != nil {
+		detail, _ := server.errorObject(result.Rejection)
+		response.Error = &detail
+		writer.code = detail.Code
+	}
+	server.writeJSON(writer, http.StatusOK, response)
+}
+
+// handleAutoLink atiende POST /api/v1/links/auto (contrato 1.1.0): vincula sin clave de
+// conexión, con la sucursal que tiene registrado el license_id de la licencia. Comparte los
+// límites de POST /api/v1/links, y cada rechazo cuenta como intento fallido.
+func (server *Server) handleAutoLink(writer *responseRecorder, request *http.Request, now time.Time) {
+	ip := clientIP(request, server.options.TrustedProxies)
+	if allowed, wait := server.linksByIP.Allow(ip); !allowed {
+		server.rateLimited(writer, now, wait)
+		return
+	}
+	if blocked, wait := server.linkFailuresByIP.Blocked(ip); blocked {
+		server.rateLimited(writer, now, wait)
+		return
+	}
+	fields, rejection := server.readSmallJSON(writer, request)
+	if rejection != nil {
+		server.reject(writer, now, rejection)
+		return
+	}
+	autoRequest, rejection := parseAutoLinkRequest(fields)
+	if rejection != nil {
+		server.reject(writer, now, rejection)
+		return
+	}
+	writer.serverID = autoRequest.ServerID
+
+	response, rejection, err := server.linking.AutoLink(request.Context(), *autoRequest, now)
+	if err != nil {
+		server.fail(writer, request, now, err)
+		return
+	}
+	if rejection != nil {
+		server.linkFailuresByIP.Penalize(ip)
+		server.reject(writer, now, rejection)
+		return
+	}
+	server.writeJSON(writer, http.StatusOK, response)
+}
+
 // readSmallJSON lee el cuerpo de una petición pequeña (todo menos los lotes): exige
 // application/json, no admite compresión y limita el tamaño a 64 KiB.
 func (server *Server) readSmallJSON(writer *responseRecorder, request *http.Request) (map[string]json.RawMessage, *apierr.Error) {
@@ -176,6 +259,27 @@ func parseLinkRequest(fields map[string]json.RawMessage) (*linking.Request, *api
 	if !ok {
 		return nil, apierr.InvalidRequest("link_code", "debe tener la forma CLD-XXXX-XXXX-XXXX")
 	}
+	auto, rejection := parseAutoLinkRequest(fields)
+	if rejection != nil {
+		return nil, rejection
+	}
+	return &linking.Request{
+		LinkCode:    normalized,
+		ServerID:    auto.ServerID,
+		PublicKey:   auto.PublicKey,
+		LicenseJWS:  auto.LicenseJWS,
+		AppVersion:  auto.AppVersion,
+		POSTimeText: auto.POSTimeText,
+		POSTime:     auto.POSTime,
+		ChallengeID: auto.ChallengeID,
+		Proof:       auto.Proof,
+	}, nil
+}
+
+// parseAutoLinkRequest valida el formato de los campos de una petición de conexión
+// automática: los de vincular sin «link_code» (comprobación 1). Vincular con clave la usa
+// para todos sus demás campos.
+func parseAutoLinkRequest(fields map[string]json.RawMessage) (*linking.AutoRequest, *apierr.Error) {
 	serverID, publicKey, rejection := pairFields(fields)
 	if rejection != nil {
 		return nil, rejection
@@ -216,8 +320,7 @@ func parseLinkRequest(fields map[string]json.RawMessage) (*linking.Request, *api
 	if _, ok := cloudcontract.DecodeSignature(proof); !ok {
 		return nil, apierr.InvalidRequest("proof", "debe ser una firma Ed25519 en base64url sin relleno")
 	}
-	return &linking.Request{
-		LinkCode:    normalized,
+	return &linking.AutoRequest{
 		ServerID:    serverID,
 		PublicKey:   publicKey,
 		LicenseJWS:  licenseJWS,

@@ -58,6 +58,23 @@ type vectorsFile struct {
 		Proof                 string `json:"proof"`
 		Valid                 bool   `json:"valid"`
 	} `json:"link_proofs"`
+	AutoLinkProofs []struct {
+		Name                  string `json:"name"`
+		Route                 string `json:"route"`
+		Environment           string `json:"environment"`
+		Host                  string `json:"host"`
+		ChallengeID           string `json:"challenge_id"`
+		Nonce                 string `json:"nonce"`
+		ServerID              string `json:"server_id"`
+		InstallationPublicKey string `json:"installation_public_key"`
+		License               string `json:"license"`
+		LicenseJWSSHA256      string `json:"license_jws_sha256"`
+		POSTime               string `json:"pos_time"`
+		Message               string `json:"message"`
+		MessageSHA256         string `json:"message_sha256"`
+		Proof                 string `json:"proof"`
+		Valid                 bool   `json:"valid"`
+	} `json:"auto_link_proofs"`
 	RequestSignatures []struct {
 		Name               string `json:"name"`
 		DecompressedSHA256 string `json:"decompressed_sha256"`
@@ -258,6 +275,66 @@ func TestLinkProofs(t *testing.T) {
 	}
 	if valid == 0 || valid == len(vectors.LinkProofs) {
 		t.Errorf("link_proofs debe traer pruebas válidas e inválidas (válidas: %d de %d)", valid, len(vectors.LinkProofs))
+	}
+}
+
+// TestAutoLinkProofs ejecuta la sección «auto_link_proofs» (versión 1.1.0): las pruebas de
+// posesión de la consulta y de la vinculación automáticas, y que la firma de una nunca sirva
+// para la otra.
+func TestAutoLinkProofs(t *testing.T) {
+	vectors := loadVectors(t)
+	licenses := map[string]string{}
+	for _, license := range vectors.Licenses {
+		licenses[license.Name] = license.JWS
+	}
+	valid := 0
+	routes := map[string]int{}
+	for _, current := range vectors.AutoLinkProofs {
+		jws, found := licenses[current.License]
+		if !found {
+			t.Errorf("%s: falta la licencia %s", current.Name, current.License)
+			continue
+		}
+		if SHA256Hex([]byte(jws)) != current.LicenseJWSSHA256 {
+			t.Errorf("%s: el SHA-256 de la licencia no coincide", current.Name)
+		}
+		proof := AutoLinkProof{
+			Environment: current.Environment, Host: current.Host, ChallengeID: current.ChallengeID,
+			Nonce: current.Nonce, ServerID: current.ServerID, InstallationPublicKey: current.InstallationPublicKey,
+			LicenseJWS: jws, POSTime: current.POSTime,
+		}
+		var message []byte
+		switch current.Route {
+		case "check":
+			message = AutoLinkCheckMessage(proof)
+		case "link":
+			message = AutoLinkMessage(proof)
+		default:
+			t.Errorf("%s: ruta desconocida %q", current.Name, current.Route)
+			continue
+		}
+		routes[current.Route]++
+		if string(message) != current.Message {
+			t.Errorf("%s: el mensaje no coincide:\n%s\nesperado:\n%s", current.Name, message, current.Message)
+		}
+		if SHA256Hex(message) != current.MessageSHA256 {
+			t.Errorf("%s: el SHA-256 del mensaje no coincide", current.Name)
+		}
+		if lines := strings.Count(string(message), "\n") + 1; lines != 9 {
+			t.Errorf("%s: el mensaje tiene %d renglones y debe tener 9", current.Name, lines)
+		}
+		if VerifySignature(current.InstallationPublicKey, current.Proof, message) != current.Valid {
+			t.Errorf("%s: la verificación debía dar %t", current.Name, current.Valid)
+		}
+		if current.Valid {
+			valid++
+		}
+	}
+	if valid == 0 || valid == len(vectors.AutoLinkProofs) {
+		t.Errorf("auto_link_proofs debe traer pruebas válidas e inválidas (válidas: %d de %d)", valid, len(vectors.AutoLinkProofs))
+	}
+	if routes["check"] == 0 || routes["link"] == 0 {
+		t.Errorf("auto_link_proofs debe traer casos de las dos rutas: %v", routes)
 	}
 }
 

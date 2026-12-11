@@ -91,9 +91,11 @@ func (database *Database) Reset(t testing.TB) {
 	t.Helper()
 	const statement = `
 		TRUNCATE core.accounts, core.branches, core.link_codes, core.challenges, core.links, core.licenses,
+		         core.link_replacements,
 		         ingest.epochs, ingest.streams, ingest.batches, ingest.legacy_batches,
 		         facts.records, facts.quarantine, facts.checkpoints,
-		         ops.alerts, ops.audit`
+		         ops.alerts, ops.audit,
+		         panel.users, panel.backup_codes, panel.sessions, panel.devices, panel.audit, panel.alerts`
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := database.Owner.Exec(ctx, statement); err != nil {
@@ -123,7 +125,7 @@ func prepare() {
 		sharedErr = fmt.Errorf("no se pudo tomar el candado de pruebas: %w", err)
 		return
 	}
-	if _, err := lock.Exec(ctx, "DROP SCHEMA IF EXISTS core, ingest, facts, ops CASCADE"); err != nil {
+	if _, err := lock.Exec(ctx, "DROP SCHEMA IF EXISTS core, ingest, facts, ops, panel CASCADE"); err != nil {
 		sharedErr = fmt.Errorf("no se pudieron borrar los esquemas: %w", err)
 		return
 	}

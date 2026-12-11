@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	// La base de zonas horarias va dentro del programa: así la zona del panel funciona aunque
+	// el sistema no tenga la suya instalada.
+	_ "time/tzdata"
 
 	cloudcontract "adelpos.example/cloud-contract"
 
@@ -51,6 +54,17 @@ type Config struct {
 	RelinkMinInterval time.Duration
 	// RawBatchRetention es cuánto se conserva el cuerpo original de cada lote.
 	RawBatchRetention time.Duration
+	// PanelListen es la dirección local donde escucha el panel de administración (D-116).
+	// Siempre en la propia máquina y distinta de Listen.
+	PanelListen string
+	// PanelTimezone es la zona horaria en la que el panel muestra sus horas.
+	PanelTimezone *time.Location
+	// PanelStaleAfter es el tiempo sin comunicación a partir del cual una sucursal queda
+	// «Sin contacto» en el panel.
+	PanelStaleAfter time.Duration
+	// ReplacementApprovalTTL es cuánto vale la aprobación de un reemplazo de computadora en
+	// la conexión automática (D-128).
+	ReplacementApprovalTTL time.Duration
 }
 
 // Valores por omisión de las variables opcionales.
@@ -60,6 +74,10 @@ const (
 	defaultClockWarningHours    = 24
 	defaultRelinkIntervalHours  = 0
 	defaultRawBatchRetentionDay = 30
+	defaultPanelListen          = "127.0.0.1:8711"
+	defaultPanelTimezone        = "America/Monterrey"
+	defaultPanelStaleHours      = 24
+	defaultReplacementDays      = 7
 )
 
 // publicHostPattern es la forma admitida de ADELCLOUD_PUBLIC_HOST: un nombre o una IPv4, en
@@ -89,9 +107,28 @@ func Load(getenv func(string) string) (*Config, error) {
 	if config.Listen == "" {
 		config.Listen = defaultListen
 	}
-	if err := checkListen(config.Listen); err != nil {
+	if err := checkListen("ADELCLOUD_LISTEN", config.Listen); err != nil {
 		return nil, err
 	}
+	config.PanelListen = strings.TrimSpace(getenv("ADELCLOUD_PANEL_LISTEN"))
+	if config.PanelListen == "" {
+		config.PanelListen = defaultPanelListen
+	}
+	if err := checkListen("ADELCLOUD_PANEL_LISTEN", config.PanelListen); err != nil {
+		return nil, err
+	}
+	if config.PanelListen == config.Listen {
+		return nil, fmt.Errorf("ADELCLOUD_PANEL_LISTEN debe ser distinta de ADELCLOUD_LISTEN: el panel y la API escuchan cada uno en la suya (%s)", config.Listen)
+	}
+	timezone := strings.TrimSpace(getenv("ADELCLOUD_PANEL_TIMEZONE"))
+	if timezone == "" {
+		timezone = defaultPanelTimezone
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil || timezone == "Local" {
+		return nil, fmt.Errorf("ADELCLOUD_PANEL_TIMEZONE debe ser una zona horaria como America/Monterrey, y vale %q", timezone)
+	}
+	config.PanelTimezone = location
 
 	proxies, err := parseProxies(getenv("ADELCLOUD_TRUSTED_PROXIES"))
 	if err != nil {
@@ -115,6 +152,16 @@ func Load(getenv func(string) string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	staleHours, err := positiveNumber(getenv, "ADELCLOUD_PANEL_STALE_HOURS", defaultPanelStaleHours, 1, 24*30)
+	if err != nil {
+		return nil, err
+	}
+	replacementDays, err := positiveNumber(getenv, "ADELCLOUD_REPLACEMENT_APPROVAL_DAYS", defaultReplacementDays, 1, 90)
+	if err != nil {
+		return nil, err
+	}
+	config.PanelStaleAfter = time.Duration(staleHours) * time.Hour
+	config.ReplacementApprovalTTL = time.Duration(replacementDays) * 24 * time.Hour
 	config.LinkCodeTTL = time.Duration(linkCodeHours) * time.Hour
 	config.ClockWarning = time.Duration(clockHours) * time.Hour
 	config.RelinkMinInterval = time.Duration(relinkHours) * time.Hour
@@ -132,6 +179,12 @@ func (config *Config) RequireAPI() error {
 		return errors.New("falta ADELCLOUD_LICENSE_KEYS_FILE (las llaves públicas del servidor de licencias)")
 	}
 	return nil
+}
+
+// RequirePanel comprueba lo que necesita «adelcloud panel»: lo mismo que la API, porque el
+// panel trabaja con el usuario de la aplicación (D-118) y muestra el estado de «cloud».
+func (config *Config) RequirePanel() error {
+	return config.RequireAPI()
 }
 
 // RequireOwner comprueba lo que necesitan las migraciones, la administración y el
@@ -200,19 +253,20 @@ func (config *Config) CheckKeys(export *licensing.KeyExport) error {
 	return nil
 }
 
-// checkListen exige que la API escuche en la propia máquina. El servicio no cifra el
-// tráfico: quien lo expone a internet es Nginx, con HTTPS.
-func checkListen(listen string) error {
+// checkListen exige que la API (o el panel) escuche en la propia máquina. El servicio no
+// cifra el tráfico: quien lo expone a internet es Nginx, con HTTPS. name es la variable, para
+// el mensaje.
+func checkListen(name string, listen string) error {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
-		return fmt.Errorf("ADELCLOUD_LISTEN debe tener la forma 127.0.0.1:8710, y vale %q", listen)
+		return fmt.Errorf("%s debe tener la forma 127.0.0.1:8710, y vale %q", name, listen)
 	}
 	if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
-		return fmt.Errorf("ADELCLOUD_LISTEN tiene un puerto inválido: %q", port)
+		return fmt.Errorf("%s tiene un puerto inválido: %q", name, port)
 	}
 	address, err := netip.ParseAddr(host)
 	if err != nil || !address.IsLoopback() {
-		return fmt.Errorf("ADELCLOUD_LISTEN debe ser una dirección de la propia máquina (127.0.0.1), y vale %q", host)
+		return fmt.Errorf("%s debe ser una dirección de la propia máquina (127.0.0.1), y vale %q", name, host)
 	}
 	return nil
 }

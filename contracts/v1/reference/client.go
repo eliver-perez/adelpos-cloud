@@ -190,6 +190,38 @@ type UnlinkResponse struct {
 	ServerTime string `json:"server_time"`
 }
 
+// AutoLinkTarget es la sucursal a la que quedaría (o ya está) vinculada la instalación, en la
+// respuesta de la consulta de conexión automática.
+type AutoLinkTarget struct {
+	AccountName string `json:"account_name"`
+	BranchName  string `json:"branch_name"`
+	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora (solo con
+	// una aprobación vigente del propietario para este par).
+	ReplacesInstallation bool `json:"replaces_installation"`
+}
+
+// ErrorObject es el objeto «error» de una respuesta de error. La consulta de conexión
+// automática lo trae dentro de una respuesta 200 cuando vincular fallaría.
+type ErrorObject struct {
+	Code      string         `json:"code"`
+	Message   string         `json:"message"`
+	Retryable bool           `json:"retryable"`
+	Details   map[string]any `json:"details"`
+}
+
+// AutoLinkCheckResponse es la respuesta 200 de POST /links/auto/check (versión 1.1.0).
+type AutoLinkCheckResponse struct {
+	// Result es «ready», «already_linked» o «rejected».
+	Result string `json:"result"`
+	// Link viene con «ready» y «already_linked»; nil con «rejected».
+	Link *AutoLinkTarget `json:"link"`
+	// Error viene con «rejected»: es el error que respondería POST /links/auto.
+	Error *ErrorObject `json:"error"`
+	// Cloud es el estado de «cloud» con la licencia presentada, si la licencia es válida.
+	Cloud      *CloudState `json:"cloud"`
+	ServerTime string      `json:"server_time"`
+}
+
 // APIError es una respuesta de error de la nube.
 type APIError struct {
 	// Status es el estado HTTP.
@@ -344,6 +376,70 @@ func (client *Client) Link(ctx context.Context, linkCode string, licenseJWS stri
 		return nil, err
 	}
 	return &response, nil
+}
+
+// AutoLinkCheck consulta, sin vincular, qué pasaría con la conexión automática (versión
+// 1.1.0). Firma el mensaje «ADELPOS-CLOUD-V1-AUTOLINK-CHECK» con un desafío «link».
+func (client *Client) AutoLinkCheck(ctx context.Context, licenseJWS string, appVersion string) (*AutoLinkCheckResponse, error) {
+	var response AutoLinkCheckResponse
+	if err := client.autoLink(ctx, "/links/auto/check", AutoLinkCheckMessage, licenseJWS, appVersion, &response); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+// AutoLink vincula la instalación sin clave de conexión, con la sucursal que el propietario
+// creó con el license_id de su licencia (versión 1.1.0). Solo se llama después de que una
+// persona aceptó el aviso de privacidad en el punto de venta. Firma el mensaje
+// «ADELPOS-CLOUD-V1-AUTOLINK» con un desafío «link». La respuesta es la misma que la de Link.
+func (client *Client) AutoLink(ctx context.Context, licenseJWS string, appVersion string) (*LinkResponse, error) {
+	var response LinkResponse
+	if err := client.autoLink(ctx, "/links/auto", AutoLinkMessage, licenseJWS, appVersion, &response); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+// autoLink hace una de las dos llamadas de la conexión automática: pide un desafío «link»,
+// firma el mensaje de esa ruta y envía la prueba en el cuerpo (los campos de POST /links sin
+// «link_code»).
+func (client *Client) autoLink(ctx context.Context, route string, message func(AutoLinkProof) []byte,
+	licenseJWS string, appVersion string, target any) error {
+	host, err := client.signingHost()
+	if err != nil {
+		return err
+	}
+	challenge, err := client.RequestChallenge(ctx, PurposeLink)
+	if err != nil {
+		return err
+	}
+	posTime := FormatInstant(client.now())
+	signature, err := client.Sign(message(AutoLinkProof{
+		Environment:           client.Environment,
+		Host:                  host,
+		ChallengeID:           challenge.ChallengeID,
+		Nonce:                 challenge.Nonce,
+		ServerID:              client.ServerID,
+		InstallationPublicKey: client.PublicKey,
+		LicenseJWS:            licenseJWS,
+		POSTime:               posTime,
+	}))
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(map[string]string{
+		"server_id":               client.ServerID,
+		"installation_public_key": client.PublicKey,
+		"license_jws":             licenseJWS,
+		"app_version":             appVersion,
+		"pos_time":                posTime,
+		"challenge_id":            challenge.ChallengeID,
+		"proof":                   EncodeBase64URL(signature),
+	})
+	if err != nil {
+		return err
+	}
+	return client.send(ctx, http.MethodPost, route, nil, body, target)
 }
 
 // Status consulta el estado de la vinculación.

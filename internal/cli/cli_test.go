@@ -40,20 +40,31 @@ func TestHelpAndVersion(t *testing.T) {
 	if code != ExitOK {
 		t.Errorf("admin ayuda: código %d", code)
 	}
-	// La ayuda de administración lista los once comandos del prompt.
-	for _, command := range []string{
+	// La ayuda de administración lista los once comandos de la etapa 1 y los de la etapa 3.
+	commands := []string{
 		"cuenta-crear", "cuenta-suspender", "cuenta-reactivar", "sucursal-crear", "sucursal-licencia",
 		"clave-generar", "desvincular", "listar", "alertas", "cuarentena", "registros",
-	} {
+		"sucursal-auto",
+	}
+	panelCommands := []string{"panel-usuario-crear", "panel-contrasena", "panel-2fa-restablecer"}
+	for _, command := range append(append([]string{}, commands...), panelCommands...) {
 		if !strings.Contains(stdout, "adelcloud admin "+command) {
 			t.Errorf("la ayuda de administración no menciona %s", command)
 		}
-		if _, found := adminCommands[command]; !found {
+		_, isAdmin := adminCommands[command]
+		_, isPanel := panelUserCommands[command]
+		if !isAdmin && !isPanel {
 			t.Errorf("el comando %s está en la ayuda y no existe", command)
 		}
 	}
-	if len(adminCommands) != 11 {
-		t.Errorf("hay %d comandos de administración y la ayuda documenta 11", len(adminCommands))
+	if len(adminCommands) != len(commands) || len(panelUserCommands) != len(panelCommands) {
+		t.Errorf("hay %d+%d comandos de administración y la ayuda documenta %d+%d",
+			len(adminCommands), len(panelUserCommands), len(commands), len(panelCommands))
+	}
+	// La ayuda general menciona el panel.
+	stdout, _, _ = run(nil, "ayuda")
+	if !strings.Contains(stdout, "  panel ") {
+		t.Errorf("la ayuda general no menciona el comando panel")
 	}
 }
 

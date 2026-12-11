@@ -7,6 +7,7 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/eliver-perez/adelpos-cloud/internal/db"
@@ -49,6 +50,16 @@ const (
 	// TypeExcludedColumnsDropped: uno o más registros de un lote trajeron columnas que el
 	// contrato excluye de su tipo. La nube las descartó sin guardarlas.
 	TypeExcludedColumnsDropped = "excluded_columns_dropped"
+	// TypeLinkReplacementRequested: una instalación con la licencia de la sucursal pidió
+	// conectarse en automático y la sucursal ya tiene otra computadora vinculada. Espera la
+	// aprobación del propietario en el panel (contrato 1.1.0).
+	TypeLinkReplacementRequested = "link_replacement_requested"
+	// TypePanelAccessFailed: alguien escribió mal la contraseña o el código del panel. Es una
+	// alerta del panel (panel.alerts), no de una cuenta.
+	TypePanelAccessFailed = "panel_access_failed"
+	// TypePanelAccessLocked: el panel bloqueó 15 minutos una IP o un correo por demasiados
+	// fallos. Es una alerta del panel (panel.alerts).
+	TypePanelAccessLocked = "panel_access_locked"
 )
 
 // Motivos por los que un lote del historial anterior queda reemplazado (contrato, sección
@@ -77,6 +88,9 @@ var descriptions = map[string]string{
 	TypeRecordChangedSameVersion:   "Llegó un registro con la misma versión y otro contenido",
 	TypeRecordQuarantined:          "Hay registros en cuarentena",
 	TypeExcludedColumnsDropped:     "Llegaron columnas que el contrato excluye: se descartaron sin guardarse",
+	TypeLinkReplacementRequested:   "Otra computadora con la licencia de la sucursal pide conectarse: espera tu aprobación",
+	TypePanelAccessFailed:          "Intento fallido de entrar al panel",
+	TypePanelAccessLocked:          "El panel bloqueó 15 minutos por demasiados intentos fallidos",
 }
 
 // Describe devuelve el texto en español de un tipo de alerta. Un tipo desconocido se
@@ -86,6 +100,17 @@ func Describe(alertType string) string {
 		return text
 	}
 	return alertType
+}
+
+// Types devuelve los tipos de alerta conocidos, en orden alfabético. El panel los ofrece
+// como filtro.
+func Types() []string {
+	list := make([]string, 0, len(descriptions))
+	for alertType := range descriptions {
+		list = append(list, alertType)
+	}
+	sort.Strings(list)
+	return list
 }
 
 // Alert es un aviso por crear.

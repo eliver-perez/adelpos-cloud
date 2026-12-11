@@ -143,12 +143,7 @@ func Handle(ctx context.Context, tx pgx.Tx, request Request) (*Result, *apierr.E
 
 // cloudInactive arma el rechazo «cloud_inactive» con el motivo y las fechas de la licencia.
 func cloudInactive(cloud wire.Cloud) *apierr.Error {
-	return apierr.New(cloudcontract.CodeCloudInactive).
-		With("reason", cloud.Reason).
-		With("license_id", cloud.LicenseID).
-		With("license_revision", cloud.LicenseRevision).
-		With("until", cloud.Until).
-		With("grace_ends_at", cloud.GraceEndsAt)
+	return state.CloudInactive(cloud)
 }
 
 // findEpoch busca una época de la vinculación por su texto. Devuelve nil si no se ha visto.

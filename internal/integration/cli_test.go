@@ -30,6 +30,8 @@ type commandLine struct {
 	cloud *testCloud
 	// variables son las variables de entorno del programa.
 	variables map[string]string
+	// stdin es lo que el programa lee de su entrada (la contraseña del usuario del panel).
+	stdin string
 }
 
 // newCommandLine prepara la configuración de «adelcloud» para la nube de una prueba.
@@ -61,6 +63,7 @@ func (current *commandLine) run(arguments ...string) (stdout string, stderr stri
 	var out, errs bytes.Buffer
 	code = cli.Run(testContext(current.t), cli.Environment{
 		Args:     arguments,
+		Stdin:    strings.NewReader(current.stdin),
 		Stdout:   &out,
 		Stderr:   &errs,
 		Getenv:   func(name string) string { return current.variables[name] },
@@ -241,12 +244,21 @@ func TestAdminCommandLine(t *testing.T) {
 	}
 
 	// Desvincular.
-	expectText(t, "desvincular", command.ok("admin", "desvincular", "--sucursal", branchID), "Sucursal desvinculada", client.ServerID)
+	expectText(t, "listar con la conexión automática", command.ok("admin", "listar"), "Conexión automática:    encendida")
+	expectText(t, "desvincular", command.ok("admin", "desvincular", "--sucursal", branchID), "Sucursal desvinculada", client.ServerID,
+		"La conexión automática de la sucursal quedó apagada")
 	_, err = client.Status(ctx)
 	if rejected := apiError(err); rejected == nil || rejected.Code != cloudcontract.CodeInstallationUnlinked || rejected.Details["reason"] != cloudcontract.UnlinkByAdmin {
 		t.Errorf("después de desvincular, el estado debía responder installation_unlinked con motivo by_admin: %v", err)
 	}
-	expectText(t, "listar sin vinculación", command.ok("admin", "listar"), "Vinculación:            ninguna")
+	expectText(t, "listar sin vinculación", command.ok("admin", "listar"), "Vinculación:            ninguna",
+		"Conexión automática:    apagada")
+
+	// Encender otra vez la conexión automática desde la terminal.
+	expectText(t, "sucursal-auto", command.ok("admin", "sucursal-auto", "--sucursal", branchID, "--estado", "encendida"),
+		"Conexión automática encendida")
+	expectText(t, "sucursal-auto otra vez", command.ok("admin", "sucursal-auto", "--sucursal", branchID, "--estado", "encendida"),
+		"ya estaba encendida")
 
 	// Cada comando quedó en la bitácora, a nombre de quien lo ejecutó.
 	rows, err := cloud.database.Owner.Query(ctx, "SELECT DISTINCT action FROM ops.audit WHERE actor = 'admin:pruebas'")
@@ -265,7 +277,8 @@ func TestAdminCommandLine(t *testing.T) {
 	sort.Strings(actions)
 	want := []string{
 		"account.create", "account.reactivate", "account.suspend", "admin.alerts", "admin.list", "admin.quarantine",
-		"admin.records", "alert.attend", "branch.create", "branch.set_license", "link.unlink", "link_code.create",
+		"admin.records", "alert.attend", "branch.create", "branch.set_auto_link", "branch.set_license", "link.unlink",
+		"link_code.create",
 	}
 	if strings.Join(actions, ",") != strings.Join(want, ",") {
 		t.Errorf("acciones en la bitácora:\n  %v\nse esperaban:\n  %v", actions, want)

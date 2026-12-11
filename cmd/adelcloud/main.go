@@ -1,7 +1,7 @@
 // Command adelcloud es el servicio de ADEL POS Cloud: recibe los datos de los restaurantes
 // que usan AD-EL POS.
 //
-// Subcomandos: api, migrate, maintenance y admin. La lógica está en internal/cli; aquí solo
+// Subcomandos: api, panel, migrate, maintenance y admin. La lógica está en internal/cli; aquí solo
 // se conecta con el sistema operativo.
 package main
 
@@ -22,6 +22,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	code := cli.Run(ctx, cli.Environment{
 		Args:     os.Args[1:],
+		Stdin:    os.Stdin,
 		Stdout:   os.Stdout,
 		Stderr:   os.Stderr,
 		Getenv:   os.Getenv,

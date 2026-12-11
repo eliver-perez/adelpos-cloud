@@ -34,7 +34,9 @@ Cuentas y sucursales:
 
 Vinculación:
   adelcloud admin clave-generar     --sucursal <id>      Genera una clave de conexión. Se muestra una sola vez.
-  adelcloud admin desvincular       --sucursal <id>      Cierra la vinculación de la sucursal.
+  adelcloud admin desvincular       --sucursal <id>      Cierra la vinculación y apaga la conexión automática.
+  adelcloud admin sucursal-auto     --sucursal <id> --estado encendida|apagada
+                                                         Enciende o apaga la conexión automática de la sucursal.
 
 Consultas:
   adelcloud admin listar                                 Cuentas, sucursales, vinculaciones y su estado.
@@ -42,6 +44,13 @@ Consultas:
   adelcloud admin cuarentena        --sucursal <id> [--limite 50]
   adelcloud admin registros         --sucursal <id> [--tipo <tipo>]
                                                          Registros por tipo y lotes del historial anterior, con su estado.
+
+Usuario del panel de administración (cloud-admin):
+  adelcloud admin panel-usuario-crear --correo admin@ejemplo.com
+                                                         Crea el único usuario del panel. Pide la contraseña sin mostrarla.
+  adelcloud admin panel-contrasena                       Cambia su contraseña sin la anterior. Cierra sus sesiones.
+  adelcloud admin panel-2fa-restablecer                  Borra su segundo factor, códigos de respaldo, sesiones y
+                                                         dispositivos recordados. Al entrar lo activa otra vez.
 
 Las horas se muestran en la zona horaria de cada sucursal (la de su último «establishment»).
 Si la sucursal todavía no la envía, se muestran en UTC y se indica.
@@ -62,6 +71,7 @@ var adminCommands = map[string]adminCommand{
 	"sucursal-licencia": branchLicense,
 	"clave-generar":     linkCodeGenerate,
 	"desvincular":       unlink,
+	"sucursal-auto":     branchAutoLink,
 	"listar":            list,
 	"alertas":           alertsCommand,
 	"cuarentena":        quarantine,
@@ -71,6 +81,9 @@ var adminCommands = map[string]adminCommand{
 // runAdmin ejecuta un comando de administración con el usuario dueño de la base.
 func runAdmin(ctx context.Context, environment Environment, settings *config.Config, arguments []string) error {
 	name, rest := arguments[0], arguments[1:]
+	if panelCommand, found := panelUserCommands[name]; found {
+		return runPanelUserCommand(ctx, environment, settings, panelCommand, rest)
+	}
 	command, found := adminCommands[name]
 	if !found {
 		return &usageError{message: fmt.Sprintf("El comando de administración «%s» no existe.\n\n%s", name, adminUsage)}
@@ -308,6 +321,51 @@ func unlink(ctx context.Context, service *admin.Admin, out io.Writer, arguments 
 	}
 	fmt.Fprintf(out, "Sucursal desvinculada. La instalación %s ya no puede enviar datos.\n", serverID)
 	fmt.Fprintln(out, "Lo que ya envió se conserva. Para vincular de nuevo se necesita una clave nueva.")
+	fmt.Fprintln(out, "La conexión automática de la sucursal quedó apagada: esa computadora no puede volver a entrar sola.")
+	fmt.Fprintf(out, "Para encenderla otra vez: adelcloud admin sucursal-auto --sucursal %s --estado encendida\n",
+		strings.ToLower(strings.TrimSpace(*branchID)))
+	return nil
+}
+
+// branchAutoLink enciende o apaga la conexión automática de una sucursal.
+func branchAutoLink(ctx context.Context, service *admin.Admin, out io.Writer, arguments []string) error {
+	flags := newOptions("sucursal-auto")
+	branchID := flags.set.String("sucursal", "", "identificador de la sucursal")
+	wanted := flags.set.String("estado", "", "encendida o apagada")
+	if err := flags.parse(arguments); err != nil {
+		return err
+	}
+	if err := errors.Join(flags.require("sucursal", *branchID), flags.require("estado", *wanted)); err != nil {
+		return firstUsage(err)
+	}
+	var enabled bool
+	switch strings.ToLower(strings.TrimSpace(*wanted)) {
+	case "encendida":
+		enabled = true
+	case "apagada":
+		enabled = false
+	default:
+		return &usageError{message: "La opción --estado de «sucursal-auto» debe ser «encendida» o «apagada».\nPara ver cómo se usa: adelcloud admin ayuda"}
+	}
+	changed, err := service.SetAutoLink(ctx, *branchID, enabled)
+	if err != nil {
+		return err
+	}
+	state := "apagada"
+	if enabled {
+		state = "encendida"
+	}
+	if !changed {
+		fmt.Fprintf(out, "La conexión automática ya estaba %s. No se cambió nada.\n", state)
+		return nil
+	}
+	fmt.Fprintf(out, "Conexión automática %s.\n", state)
+	if enabled {
+		fmt.Fprintln(out, "Una computadora con la licencia de la sucursal puede conectarse sin clave (si la sucursal")
+		fmt.Fprintln(out, "ya tiene otra vinculada, se pide tu aprobación en el panel).")
+	} else {
+		fmt.Fprintln(out, "Para conectar una computadora a esta sucursal se necesita una clave de conexión.")
+	}
 	return nil
 }
 
@@ -350,6 +408,10 @@ func writeBranch(out io.Writer, service *admin.Admin, branch admin.BranchSummary
 	fmt.Fprintf(out, "    Identificador:          %s\n", branch.ID)
 	fmt.Fprintf(out, "    Licencia (license_id):  %s\n", branch.LicenseID)
 	fmt.Fprintf(out, "    Horas mostradas en:     %s\n", local.describe())
+	fmt.Fprintf(out, "    Conexión automática:    %s\n", onOff(branch.AutoLink))
+	if branch.PendingReplacements > 0 {
+		fmt.Fprintf(out, "    Reemplazo pendiente:    %d solicitud(es); se aprueban o rechazan en el panel\n", branch.PendingReplacements)
+	}
 	if branch.AppVersion != "" {
 		schema := "sin dato"
 		if branch.POSSchemaVersion != nil {
@@ -627,4 +689,12 @@ func describeLegacyLot(lot admin.LegacyLot) (status string, since time.Time) {
 	default:
 		return "en carga", lot.FirstSeenAt
 	}
+}
+
+// onOff escribe una bandera como «encendida» o «apagada».
+func onOff(enabled bool) string {
+	if enabled {
+		return "encendida"
+	}
+	return "apagada"
 }

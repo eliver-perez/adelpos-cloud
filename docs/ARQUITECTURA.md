@@ -15,24 +15,30 @@ Lo que este documento **no** repite:
 
 ## 1. El conjunto
 
-En esta etapa la nube **solo recibe**: cada punto de venta le manda sus datos, firmados, y la nube los verifica y
-los guarda separados por cuenta. Todavía no hay portal ni reportes.
+La nube **recibe**: cada punto de venta le manda sus datos, firmados, y la nube los verifica y los guarda
+separados por cuenta. El propietario de AD-EL POS la administra con la terminal del VPS o con el **panel de
+administración** (sección 2.1). Todavía no hay portal ni reportes.
 
 ```
  Restaurante                                  VPS (Ubuntu 24.04)
 ┌──────────────────┐                ┌──────────────────────────────────────────────────┐
 │ AD-EL POS        │     HTTPS      │  Nginx ──► adelcloud api ──► PostgreSQL 18       │
 │ (firma con su    │ ─────────────► │  (443)     127.0.0.1:8710     localhost:5432     │
-│  llave Ed25519)  │                │                                                  │
-└──────────────────┘                │  adelcloud maintenance   (cada día, con systemd) │
-                                    │  adelcloud admin …       (personal de AD-EL POS) │
- Servidor de licencias              │  respaldo                (cada día, con systemd) │
- (firma las licencias) ─ ─ ─ ─ ─ ─► │  solo sus llaves públicas, en un archivo         │
+│  llave Ed25519)  │ cloud.sicrat…  │    │                              ▲              │
+└──────────────────┘                │    └─────► adelcloud panel ───────┘              │
+ Navegador del propietario  HTTPS   │            127.0.0.1:8711                        │
+ (contraseña y 2FA) ──────────────► │  (cloud-admin.sicrat.com)                        │
+                                    │  adelcloud maintenance   (cada día, con systemd) │
+ Servidor de licencias              │  adelcloud admin …       (personal de AD-EL POS) │
+ (firma las licencias) ─ ─ ─ ─ ─ ─► │  respaldo                (cada día, con systemd) │
+                                    │  solo sus llaves públicas, en un archivo         │
                                     └──────────────────────────────────────────────────┘
 ```
 
 - **Nginx** recibe HTTPS y pasa la petición tal cual: ni la ruta ni el cuerpo se tocan, porque van firmados.
 - **La API** es un solo proceso de Go que escucha únicamente en la propia máquina (D-058).
+- **El panel** es otro proceso del mismo programa, con su propia dirección local y su propio sitio de Nginx:
+  ninguna ruta de uno existe en el otro (D-116).
 - **PostgreSQL** guarda todo. No hay colas, cachés ni otros servicios.
 - **El servidor de licencias no se consulta nunca.** La nube verifica cada licencia con sus llaves públicas y
   decide sola (D-007).
@@ -44,17 +50,41 @@ Todo es el programa `adelcloud` ([`cmd/adelcloud`](../cmd/adelcloud)), con coman
 | Comando | Qué hace | Usuario de la base |
 | --- | --- | --- |
 | `adelcloud api` | El servidor de la API | El de la aplicación: sin `DELETE`, y solo ve la cuenta fijada |
+| `adelcloud panel` | El panel de administración (sección 2.1) | El de la aplicación, como la API (D-118) |
 | `adelcloud migrate` | Aplica las migraciones y da los permisos al usuario de la aplicación | El dueño |
-| `adelcloud maintenance` | La limpieza diaria: desafíos vencidos, lotes originales viejos, claves vencidas | El dueño |
-| `adelcloud admin …` | Cuentas, sucursales, claves de conexión, desvincular, alertas, cuarentena, y los registros de una sucursal con el estado de sus lotes del historial anterior | El dueño |
+| `adelcloud maintenance` | La limpieza diaria: desafíos vencidos, lotes originales viejos, claves vencidas, y las sesiones y dispositivos viejos del panel | El dueño |
+| `adelcloud admin …` | Cuentas, sucursales, claves de conexión, desvincular, la conexión automática de cada sucursal y sus solicitudes de reemplazo, alertas, cuarentena, los registros de una sucursal con el estado de sus lotes del historial anterior, y el usuario del panel (`panel-usuario-crear`, `panel-contrasena`, `panel-2fa-restablecer`) | El dueño |
 | `adelcloud version` | La versión | — |
 
 La configuración llega por variables de entorno `ADELCLOUD_…` o por archivos (`--config`, que se puede repetir).
 Están documentadas en [`deploy/config/test.env.example`](../deploy/config/test.env.example). El servicio se niega
 a arrancar con una configuración insegura (D-058, D-060, D-069).
 
-**Motivo de un solo programa:** se instala copiando un archivo, y la API, las migraciones y la administración
-nunca quedan en versiones distintas.
+**Motivo de un solo programa:** se instala copiando un archivo, y la API, el panel, las migraciones y la
+administración nunca quedan en versiones distintas.
+
+### 2.1 El panel de administración
+
+`adelcloud panel` ([`internal/panel`](../internal/panel)) sirve dos cosas en `127.0.0.1:8711`:
+
+- **Las pantallas:** una aplicación de React con TypeScript ([`web/admin/`](../web/admin)), compilada con Vite
+  sin minimizar. Lo compilado (`web/admin/dist/`) entra al repositorio y va **dentro del programa** con
+  `go:embed`: el VPS no necesita Node (D-117). Se regenera con `scripts/build-panel.sh`.
+- **Su API JSON**, bajo `/api/admin/` (D-130): el ingreso por pasos (contraseña, segundo factor, activarlo), y las
+  consultas y acciones de cuentas, sucursales, alertas, seguridad y bitácora.
+
+Por dentro:
+
+- **El acceso** ([`internal/panelauth`](../internal/panelauth) y `internal/panel/auth.go`): argon2id, TOTP,
+  códigos de respaldo, sesiones, dispositivos recordados, CSRF y el límite de intentos (D-122 a D-124). Las tablas
+  van en el esquema `panel`, sin RLS: son del administrador, no de un cliente (D-119).
+- **Las acciones** pasan por el mismo código que la terminal (`internal/admin`), con el autor `panel:<correo>`
+  (D-125, D-130).
+- **La seguridad por renglón no se salta:** el panel usa el usuario de la aplicación y abre una transacción por
+  cuenta, como la API. Para saber de qué cuenta es algo antes de abrirla usa funciones que solo devuelven
+  identificadores (D-118).
+- **Todo queda en `panel.audit`,** con la IP y el navegador, y lo que cambia una cuenta, además en `ops.audit`
+  (D-120).
 
 ## 3. El repositorio
 
@@ -72,9 +102,11 @@ adelpos-cloud/
     fixtures/vectors.json       vectores de prueba
     generate-fixtures/          el programa que genera los vectores
   third_party/              copia sin cambios del contrato de licencias v1.1.1
+  web/admin/                las pantallas del panel (React, TypeScript y Vite); dist/ es lo compilado (D-117)
   tools/
     contract-schemas/       genera los esquemas y el registro de tipos a partir del anexo A del modelo de datos
     pos-simulator/          un punto de venta de mentira, para probar una nube de punta a punta
+    panel-client/           entra al panel desde la terminal (calcula el código), para la prueba de punta a punta
   scripts/                  la base local de pruebas, la prueba de punta a punta y la validación del contrato
   deploy/                   lo que se instala en el VPS: systemd, Nginx, PostgreSQL, guiones y ejemplos
   docs/                     estos documentos, los requisitos, el modelo de datos de AD-EL POS, sus respuestas
@@ -97,6 +129,8 @@ Cada paquete empieza con un comentario que dice qué hace. Agrupados por su pape
 | Papel | Paquete | Qué hace |
 | --- | --- | --- |
 | **Entrada** | `cli` | La línea de comandos completa. Está aparte de `cmd/` para poder probarla |
+| | `panel` | El panel de administración: su API JSON, el acceso, la bitácora, y las pantallas compiladas que le da `web/admin` |
+| | `panelauth` | Contraseñas (argon2id), TOTP y códigos de respaldo |
 | | `config` | Lee la configuración y aplica las comprobaciones de arranque |
 | | `httpapi` | Las rutas, los límites de tamaño y de peticiones, la dirección real del cliente y el recorrido de una petición firmada |
 | | `cloudsig` | Lee y verifica los encabezados de firma |
@@ -108,7 +142,7 @@ Cada paquete empieza con un comentario que dice qué hace. Agrupados por su pape
 | | `records` | Guarda los registros por versión y manda a cuarentena los inválidos |
 | | `checkpoints` | Compara los cortes de control con lo guardado |
 | | `alerts`, `audit` | Las alertas y la bitácora |
-| | `admin` | Las acciones de administración. En esta etapa sustituyen al panel |
+| | `admin` | Las acciones de administración, que usan la terminal y el panel |
 | | `maintenance` | La limpieza diaria |
 | **Base** | `db` | Las conexiones, las migraciones y la transacción «de una cuenta» |
 | **Apoyo** | `apierr`, `wire` | Los rechazos del contrato y las formas JSON de las respuestas |
@@ -151,7 +185,11 @@ Tres consecuencias de este diseño:
   que el rechazo haya dejado (por ejemplo, la de una secuencia en conflicto).
 
 Vincular (`POST /links`) y pedir un desafío no llevan encabezados de firma: su recorrido está en
-[`internal/httpapi/public.go`](../internal/httpapi/public.go) y en `internal/linking`.
+[`internal/httpapi/public.go`](../internal/httpapi/public.go) y en `internal/linking`. La **conexión automática**
+(`POST /links/auto/check` y `POST /links/auto`, contrato sección 5 bis) tampoco los lleva: está en
+[`internal/linking/auto.go`](../internal/linking/auto.go). Hace las nueve comprobaciones del contrato en orden
+(D-127); la consulta no escribe nada; la vinculación hace lo mismo que la vinculación con clave, o guarda una
+solicitud de reemplazo que el propietario aprueba en el panel (D-128).
 
 ### 5.1 Un lote
 
@@ -186,13 +224,16 @@ esa forma de enviar, y por eso su comparación no cambió (D-100).
 
 ## 6. La base de datos
 
-Dos migraciones: [`0001_esquema_inicial.sql`](../migrations/0001_esquema_inicial.sql), con los cuatro esquemas, y
-[`0002_historial_reemplazado.sql`](../migrations/0002_historial_reemplazado.sql), que cambia `ingest.legacy_batches`
-(sección 6.3):
+Tres migraciones: [`0001_esquema_inicial.sql`](../migrations/0001_esquema_inicial.sql), con los cuatro esquemas;
+[`0002_historial_reemplazado.sql`](../migrations/0002_historial_reemplazado.sql), que cambia
+`ingest.legacy_batches` (sección 6.3); y
+[`0003_panel_y_conexion_automatica.sql`](../migrations/0003_panel_y_conexion_automatica.sql), con la bandera
+«Conexión automática», las solicitudes de reemplazo y el esquema `panel`:
 
 | Esquema | Tabla | Qué guarda |
 | --- | --- | --- |
-| `core` | `accounts`, `branches` | Las cuentas (un cliente) y sus sucursales, con el `license_id` de cada una |
+| `core` | `accounts`, `branches` | Las cuentas (un cliente) y sus sucursales, con el `license_id` de cada una y su bandera «Conexión automática» (`auto_link`) |
+| | `link_replacements` | Las solicitudes de reemplazo de computadora de la conexión automática (D-128) |
 | | `link_codes` | Las claves de conexión: solo su SHA-256 |
 | | `challenges` | Los desafíos de un solo uso |
 | | `links` | Las vinculaciones: qué par está en qué sucursal, su última comunicación y su época vigente |
@@ -204,6 +245,8 @@ Dos migraciones: [`0001_esquema_inicial.sql`](../migrations/0001_esquema_inicial
 | | `quarantine` | Los registros que no cumplieron su esquema |
 | | `checkpoints` | El resultado de cada corte de control |
 | `ops` | `alerts`, `audit` | Las alertas y la bitácora |
+| `panel` | `users`, `backup_codes`, `sessions`, `devices` | El usuario del panel y su acceso: solo hashes, salvo el secreto del segundo factor (D-119, D-122, D-123) |
+| | `audit`, `alerts` | La bitácora del panel, con la IP, y las alertas de acceso (D-120, D-121) |
 
 ### 6.1 Cómo se guardan los registros
 
@@ -225,8 +268,8 @@ los reportes, son de una etapa posterior y se llenarán a partir de esta.
 
 - Toda tabla con datos de una cuenta tiene seguridad por renglón, activada y forzada. La API fija la cuenta al
   abrir cada transacción (`db.InAccount`); sin fijarla no ve nada (D-038).
-- La API usa un usuario que no puede borrar. Las migraciones, la limpieza y la administración usan el dueño
-  (D-059).
+- La API y el panel usan un usuario que no puede borrar. Las migraciones, la limpieza y la administración por
+  terminal usan el dueño (D-059, D-118).
 
 El detalle y sus motivos están en [`docs/SECURITY.md`](SECURITY.md), secciones 2.7 y 3.1.
 
@@ -282,9 +325,9 @@ Los esquemas de los 55 tipos de registro y su descripción en Go (`recordtypes_g
 del modelo de datos de AD-EL POS, con `tools/contract-schemas`. Para cambiar el contrato hay que seguir
 [`contracts/v1/README.md`](../contracts/v1/README.md), «Cómo se cambia».
 
-El contrato es la versión `1.0.0`. Lo que cambió de una candidata a otra, y de la candidata 2 a la `1.0.0`,
-pieza por pieza, está en [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md). La `1.0.0` salió con dos
-correcciones de texto y con la regla de las columnas excluidas, sin candidata 3 (D-109).
+El contrato es la versión `1.1.0-rc.1`: la `1.0.0` más la conexión automática, que solo agrega. Lo que cambió de
+una versión a otra, pieza por pieza, está en [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md). La `1.0.0`
+salió con dos correcciones de texto y con la regla de las columnas excluidas, sin candidata 3 (D-109).
 
 ## 8. Las pruebas
 
@@ -292,10 +335,11 @@ correcciones de texto y con la regla de las columnas excluidas, sin candidata 3 
 | --- | --- | --- |
 | De cada paquete | `internal/*/…_test.go` | Las reglas sueltas, sin base de datos |
 | De las migraciones | `internal/db` | Que la migración `0002` se aplica bien sobre datos con la forma de la candidata 1, como los del VPS |
+| Del panel compilado | `web/admin` | Que `dist/` trae su página y sus archivos, sin scripts ni estilos en línea y sin minimizar |
 | De la referencia | `contracts/v1/reference` | Firmas, claves, decimales, sobres y registros contra los vectores |
-| De integración | `internal/integration` | La API completa contra PostgreSQL, hablándole por HTTP con el cliente de referencia: los 38 escenarios, los 100 casos de registros y los 42 sobres de los vectores; el aislamiento entre cuentas; la concurrencia; los límites; la administración |
+| De integración | `internal/integration` | La API completa contra PostgreSQL, hablándole por HTTP con el cliente de referencia: los 38 escenarios, los 100 casos de registros y los 42 sobres de los vectores; el aislamiento entre cuentas; la concurrencia; los límites; la administración; la conexión automática (sus nueve comprobaciones, la consulta, los reemplazos y la bandera); y el panel (acceso, segundo factor, códigos, dispositivos, sesiones, límite de intentos, CSRF, acciones, bitácoras y que cada escucha tenga solo sus rutas) |
 | Del simulador | `tools/pos-simulator/sim` | Un punto de venta de mentira contra una nube real. Se comporta como el AD-EL POS del contrato: versiones por flujo, época con semilla y un corte de control después de cada carga inicial (D-101 a D-103) |
-| De punta a punta | `scripts/e2e-local.sh` | El programa ya compilado, por la línea de comandos: 23 pasos, entre ellos una época nueva a propósito y el historial importado otra vez |
+| De punta a punta | `scripts/e2e-local.sh` | El programa ya compilado, por la línea de comandos: 31 pasos, entre ellos una época nueva a propósito, el historial importado otra vez, y el panel (con `tools/panel-client`) creando una sucursal a la que el simulador se conecta en automático, con un cambio de computadora aprobado |
 | De volumen | `TestVolume` | 2 millones de registros (resultado en `AVANCE.md`) |
 
 Las pruebas de integración usan el usuario de la aplicación, que no es dueño de las tablas: así la seguridad por
@@ -308,10 +352,11 @@ Los comandos para correr cada una están en el [`README.md`](../README.md) de la
 | Pieza | Cómo corre |
 | --- | --- |
 | La API | Un servicio de systemd, con un usuario sin privilegios, encerrado y con tope de memoria (D-084) |
+| El panel | Otro servicio de systemd (`adelcloud-test-panel.service`), igual de encerrado (D-116) |
 | La limpieza | Un temporizador diario: 10:40 UTC |
 | El respaldo | Un temporizador diario: 10:10 UTC; 14 días. Corre completo como `postgres`, sin cambiar de usuario y sin ninguna capacidad, en una carpeta solo suya (D-104, que sustituye a D-080) |
 | La administración | `sudo adelcloud-test admin …`, un guion que le pasa al programa los dos archivos de configuración (D-079) |
-| Nginx | HTTPS con Certbot; pasa `/api/` a `127.0.0.1:8710` (D-083) |
+| Nginx | HTTPS con Certbot. `cloud.sicrat.com` pasa `/api/` a `127.0.0.1:8710` (D-083); `cloud-admin.sicrat.com` pasa todo a `127.0.0.1:8711` y agrega HSTS |
 
 Los archivos están en [`deploy/`](../deploy/README.md), que dice además qué se pudo probar fuera del VPS y qué
 no.
@@ -322,8 +367,8 @@ Es de etapas posteriores, y el diseño lo deja preparado:
 
 | Qué falta | Qué hay ya para eso |
 | --- | --- |
-| El portal y las cuentas con contraseña | La separación por cuenta en la base, y los motivos `by_owner` y `by_admin` al desvincular |
-| El panel de administración | Irá en `cloud-admin.sicrat.com` (D-092). Hoy lo sustituye `adelcloud admin …`, y los puntos de venta nunca llaman a esa dirección |
+| El portal y las cuentas con contraseña | La separación por cuenta en la base, los motivos `by_owner` y `by_admin` al desvincular, y el acceso del panel (`internal/panelauth`), que se puede reutilizar |
+| Varios usuarios del panel, con roles | Hoy hay uno solo (D-125) |
 | Los reportes y el día comercial | Los datos completos en `facts.records`, la zona horaria y la configuración de cada sucursal, y el estado de cada lote del historial anterior, para no contar los reemplazados (sección 6.3) |
 | Avisar al dueño por correo | Las alertas, con una llave que evita repetirlas (D-061) |
 | El entorno `production` | El entorno va en cada firma y en cada licencia; cambia la configuración, no el código |

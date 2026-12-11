@@ -18,6 +18,10 @@
 # del dueño de la base.
 #
 #   sudo systemctl start|stop|restart|status adelcloud-test-api.service
+#
+# El panel de administración tampoco: también lo maneja systemd.
+#
+#   sudo systemctl start|stop|restart|status adelcloud-test-panel.service
 
 set -euo pipefail
 
@@ -35,6 +39,11 @@ case "${1:-}" in
 	api)
 		echo "La API no se arranca a mano: la maneja systemd." >&2
 		echo "  sudo systemctl restart adelcloud-test-api.service" >&2
+		exit 2
+		;;
+	panel)
+		echo "El panel de administración no se arranca a mano: lo maneja systemd." >&2
+		echo "  sudo systemctl restart adelcloud-test-panel.service" >&2
 		exit 2
 		;;
 esac

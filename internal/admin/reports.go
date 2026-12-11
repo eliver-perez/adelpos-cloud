@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +38,13 @@ type BranchSummary struct {
 	Timezone         string
 	AppVersion       string
 	POSSchemaVersion *int32
+	CreatedAt        time.Time
+	// AutoLink es la bandera «Conexión automática» (contrato 1.1.0).
+	AutoLink bool
+	// PendingReplacements son las solicitudes de reemplazo de computadora pendientes.
+	PendingReplacements int64
+	// OpenControlMismatches son las alertas «control_mismatch» sin atender.
+	OpenControlMismatches int64
 	// Link es la vinculación activa, o nil si la sucursal no tiene instalación vinculada.
 	Link *LinkSummary
 }
@@ -45,6 +53,7 @@ type BranchSummary struct {
 type LinkSummary struct {
 	ID            string
 	ServerID      string
+	AppVersion    string
 	LinkedAt      time.Time
 	LastContactAt *time.Time
 	// SkewSeconds es la última diferencia de hora (punto de venta menos nube).
@@ -68,10 +77,6 @@ type BranchInfo struct {
 // branchInfo carga los datos de una sucursal, o un error para quien ejecuta el comando si
 // no existe.
 func (admin *Admin) branchInfo(ctx context.Context, querier db.Querier, branchID string) (*BranchInfo, error) {
-	branchID, err := checkID(branchID, "la sucursal")
-	if err != nil {
-		return nil, err
-	}
 	info := &BranchInfo{ID: branchID}
 	var timezone *string
 	const query = `
@@ -79,7 +84,7 @@ func (admin *Admin) branchInfo(ctx context.Context, querier db.Querier, branchID
 		FROM core.branches b
 		JOIN core.accounts a ON a.id = b.account_id
 		WHERE b.id = $1`
-	err = querier.QueryRow(ctx, query, branchID).Scan(&info.AccountID, &info.Name, &info.AccountName, &timezone)
+	err := querier.QueryRow(ctx, query, branchID).Scan(&info.AccountID, &info.Name, &info.AccountName, &timezone)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, userError("No existe una sucursal con el identificador %s.", branchID)
 	}
@@ -92,72 +97,108 @@ func (admin *Admin) branchInfo(ctx context.Context, querier db.Querier, branchID
 	return info, nil
 }
 
-// List devuelve todas las cuentas con sus sucursales y el estado de cada vinculación.
+// List devuelve todas las cuentas con sus sucursales y el estado de cada vinculación. Recorre
+// las cuentas una por una, cada una en su propia transacción.
 func (admin *Admin) List(ctx context.Context) ([]AccountSummary, error) {
+	accountIDs, err := admin.AccountIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]AccountSummary, 0, len(accountIDs))
+	for _, accountID := range accountIDs {
+		account, err := admin.AccountSummary(ctx, accountID)
+		if err != nil {
+			return nil, err
+		}
+		if account != nil {
+			accounts = append(accounts, *account)
+		}
+	}
+	if err := admin.auditRead(ctx, "admin.list", "", "", map[string]any{"accounts": len(accounts)}); err != nil {
+		return nil, err
+	}
+	return accounts, nil
+}
+
+// AccountSummary devuelve una cuenta con sus sucursales y el estado de cada vinculación, o
+// nil si no existe.
+func (admin *Admin) AccountSummary(ctx context.Context, accountID string) (*AccountSummary, error) {
 	now := admin.Clock.Now()
-	var accounts []AccountSummary
-	err := db.InTransaction(ctx, admin.Pool, func(tx pgx.Tx) error {
+	var account *AccountSummary
+	err := admin.inAccount(ctx, accountID, func(tx pgx.Tx) error {
 		const query = `
 			SELECT a.id::text, a.name, a.email, a.status, a.created_at,
 			       b.id::text, b.name, b.status, b.license_id::text, b.timezone, b.app_version, b.pos_schema_version,
+			       b.created_at, b.auto_link,
+			       (SELECT count(*) FROM core.link_replacements r WHERE r.branch_id = b.id AND r.status = 'pending'),
+			       (SELECT count(*) FROM ops.alerts al
+			        WHERE al.branch_id = b.id AND al.type = 'control_mismatch' AND al.attended_at IS NULL),
 			       l.id::text, l.server_id::text, l.installation_public_key, l.linked_at, l.last_contact_at,
-			       l.last_skew_seconds, l.current_epoch_id::text
+			       l.last_skew_seconds, l.current_epoch_id::text, l.app_version
 			FROM core.accounts a
 			LEFT JOIN core.branches b ON b.account_id = a.id
 			LEFT JOIN core.links l ON l.branch_id = b.id AND l.unlinked_at IS NULL
-			ORDER BY a.created_at, a.id, b.created_at, b.id`
-		rows, err := tx.Query(ctx, query)
+			WHERE a.id = $1
+			ORDER BY b.created_at, b.id`
+		rows, err := tx.Query(ctx, query, accountID)
 		if err != nil {
-			return fmt.Errorf("no se pudieron consultar las cuentas: %w", err)
+			return fmt.Errorf("no se pudo consultar la cuenta: %w", err)
 		}
 		// Primero se leen todos los renglones: mientras la consulta está abierta la conexión
 		// no puede ejecutar las consultas del estado de cada vinculación.
 		type linkRow struct {
-			accountIndex, branchIndex int
-			link                      state.Link
+			branchIndex int
+			link        state.Link
 		}
 		var pending []linkRow
 		for rows.Next() {
-			var account AccountSummary
+			var current AccountSummary
 			var branchID, branchName, branchStatus, licenseID, timezone, appVersion *string
 			var schemaVersion *int32
-			var linkID, serverID, publicKey, epochID *string
+			var branchCreated *time.Time
+			var autoLink *bool
+			var replacements, mismatches int64
+			var linkID, serverID, publicKey, epochID, linkVersion *string
 			var linkedAt, lastContactAt *time.Time
 			var skew *int64
-			err := rows.Scan(&account.ID, &account.Name, &account.Email, &account.Status, &account.CreatedAt,
+			err := rows.Scan(&current.ID, &current.Name, &current.Email, &current.Status, &current.CreatedAt,
 				&branchID, &branchName, &branchStatus, &licenseID, &timezone, &appVersion, &schemaVersion,
-				&linkID, &serverID, &publicKey, &linkedAt, &lastContactAt, &skew, &epochID)
+				&branchCreated, &autoLink, &replacements, &mismatches,
+				&linkID, &serverID, &publicKey, &linkedAt, &lastContactAt, &skew, &epochID, &linkVersion)
 			if err != nil {
 				rows.Close()
-				return fmt.Errorf("no se pudo leer una cuenta: %w", err)
+				return fmt.Errorf("no se pudo leer la cuenta: %w", err)
 			}
-			if len(accounts) == 0 || accounts[len(accounts)-1].ID != account.ID {
-				accounts = append(accounts, account)
+			if account == nil {
+				account = &current
 			}
 			if branchID == nil {
 				continue
 			}
-			current := &accounts[len(accounts)-1]
 			branch := BranchSummary{
-				ID:               *branchID,
-				Name:             *branchName,
-				Status:           *branchStatus,
-				LicenseID:        *licenseID,
-				Timezone:         text(timezone),
-				AppVersion:       text(appVersion),
-				POSSchemaVersion: schemaVersion,
+				ID:                    *branchID,
+				Name:                  *branchName,
+				Status:                *branchStatus,
+				LicenseID:             *licenseID,
+				Timezone:              text(timezone),
+				AppVersion:            text(appVersion),
+				POSSchemaVersion:      schemaVersion,
+				CreatedAt:             *branchCreated,
+				AutoLink:              *autoLink,
+				PendingReplacements:   replacements,
+				OpenControlMismatches: mismatches,
 			}
 			if linkID != nil {
 				branch.Link = &LinkSummary{
 					ID:            *linkID,
 					ServerID:      *serverID,
+					AppVersion:    text(linkVersion),
 					LinkedAt:      *linkedAt,
 					LastContactAt: lastContactAt,
 					SkewSeconds:   skew,
 				}
 				pending = append(pending, linkRow{
-					accountIndex: len(accounts) - 1,
-					branchIndex:  len(current.Branches),
+					branchIndex: len(account.Branches),
 					link: state.Link{
 						ID:             *linkID,
 						AccountID:      account.ID,
@@ -169,15 +210,15 @@ func (admin *Admin) List(ctx context.Context) ([]AccountSummary, error) {
 					},
 				})
 			}
-			current.Branches = append(current.Branches, branch)
+			account.Branches = append(account.Branches, branch)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return fmt.Errorf("no se pudieron consultar las cuentas: %w", err)
+			return fmt.Errorf("no se pudo consultar la cuenta: %w", err)
 		}
 
 		for _, item := range pending {
-			summary := accounts[item.accountIndex].Branches[item.branchIndex].Link
+			summary := account.Branches[item.branchIndex].Link
 			cloud, err := state.CloudOf(ctx, tx, admin.Trust, &item.link, now)
 			if err != nil {
 				return err
@@ -189,16 +230,12 @@ func (admin *Admin) List(ctx context.Context) ([]AccountSummary, error) {
 			summary.Cloud = cloud
 			summary.Data = data
 		}
-		return audit.Record(ctx, tx, audit.Entry{
-			Actor:  admin.Actor,
-			Action: "admin.list",
-			Detail: map[string]any{"accounts": len(accounts)},
-		}, now)
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return accounts, nil
+	return account, nil
 }
 
 // text convierte un texto opcional en texto; nil queda vacío.
@@ -249,30 +286,92 @@ func scanAlert(row pgx.Row) (*AlertRow, error) {
 // Alerts devuelve las alertas sin atender, de la más reciente a la más antigua. Con all
 // devuelve también las atendidas. limit es el máximo de alertas.
 func (admin *Admin) Alerts(ctx context.Context, all bool, limit int) ([]AlertRow, error) {
-	query := alertColumns
-	if !all {
-		query += " WHERE al.attended_at IS NULL"
-	}
-	query += " ORDER BY al.last_seen_at DESC, al.id LIMIT $1"
-	rows, err := admin.Pool.Query(ctx, query, limit)
+	list, err := admin.FindAlerts(ctx, AlertFilter{All: all, Limit: limit})
 	if err != nil {
-		return nil, fmt.Errorf("no se pudieron consultar las alertas: %w", err)
+		return nil, err
 	}
-	defer rows.Close()
-	var list []AlertRow
-	for rows.Next() {
-		alert, err := scanAlert(rows)
-		if err != nil {
-			return nil, fmt.Errorf("no se pudo leer una alerta: %w", err)
-		}
-		list = append(list, *alert)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("no se pudieron consultar las alertas: %w", err)
-	}
-	rows.Close()
 	if err := admin.auditRead(ctx, "admin.alerts", "", "", map[string]any{"all": all, "shown": len(list)}); err != nil {
 		return nil, err
+	}
+	return list, nil
+}
+
+// AlertFilter elige qué alertas devuelve FindAlerts.
+type AlertFilter struct {
+	// All incluye las atendidas.
+	All bool
+	// Type, si no está vacío, deja solo las de ese tipo.
+	Type string
+	// BranchID, si no está vacío, deja solo las de esa sucursal.
+	BranchID string
+	// Limit es el máximo de alertas.
+	Limit int
+}
+
+// FindAlerts devuelve las alertas que pide el filtro, de la más reciente a la más antigua.
+// Recorre las cuentas una por una (o solo la de la sucursal del filtro) y junta lo que
+// encuentra.
+func (admin *Admin) FindAlerts(ctx context.Context, filter AlertFilter) ([]AlertRow, error) {
+	var accountIDs []string
+	if filter.BranchID != "" {
+		branchID, err := checkID(filter.BranchID, "la sucursal")
+		if err != nil {
+			return nil, err
+		}
+		accountID, err := admin.accountOfBranch(ctx, branchID)
+		if err != nil {
+			return nil, err
+		}
+		filter.BranchID = branchID
+		accountIDs = []string{accountID}
+	} else {
+		var err error
+		if accountIDs, err = admin.AccountIDs(ctx); err != nil {
+			return nil, err
+		}
+	}
+	// La condición de la cuenta va explícita: con el usuario dueño (la terminal) la seguridad por
+	// renglón deja ver todas las cuentas, y sin ella cada vuelta traería las alertas de todas.
+	query := alertColumns + `
+		WHERE al.account_id = $5::uuid
+		  AND ($1 OR al.attended_at IS NULL)
+		  AND ($2 = '' OR al.type = $2)
+		  AND ($3 = '' OR al.branch_id::text = $3)
+		ORDER BY al.last_seen_at DESC, al.id
+		LIMIT $4`
+	var list []AlertRow
+	for _, accountID := range accountIDs {
+		err := admin.inAccount(ctx, accountID, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, query, filter.All, filter.Type, filter.BranchID, filter.Limit, accountID)
+			if err != nil {
+				return fmt.Errorf("no se pudieron consultar las alertas: %w", err)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				alert, err := scanAlert(rows)
+				if err != nil {
+					return fmt.Errorf("no se pudo leer una alerta: %w", err)
+				}
+				list = append(list, *alert)
+			}
+			if err := rows.Err(); err != nil {
+				return fmt.Errorf("no se pudieron consultar las alertas: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Las de todas las cuentas juntas, de la más reciente a la más antigua.
+	sort.SliceStable(list, func(left, right int) bool {
+		if !list[left].LastSeenAt.Equal(list[right].LastSeenAt) {
+			return list[left].LastSeenAt.After(list[right].LastSeenAt)
+		}
+		return list[left].ID < list[right].ID
+	})
+	if len(list) > filter.Limit {
+		list = list[:filter.Limit]
 	}
 	return list, nil
 }
@@ -284,8 +383,16 @@ func (admin *Admin) AttendAlert(ctx context.Context, alertID string) (alert *Ale
 	if err != nil {
 		return nil, false, err
 	}
+	var accountID string
+	err = admin.Pool.QueryRow(ctx, "SELECT account_id::text FROM ops.find_alert($1)", alertID).Scan(&accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, userError("No existe una alerta con el identificador %s.", alertID)
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("no se pudo consultar la alerta: %w", err)
+	}
 	now := admin.Clock.Now()
-	err = db.InTransaction(ctx, admin.Pool, func(tx pgx.Tx) error {
+	err = admin.inAccount(ctx, accountID, func(tx pgx.Tx) error {
 		alert, err = scanAlert(tx.QueryRow(ctx, alertColumns+" WHERE al.id = $1 FOR UPDATE OF al", alertID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return userError("No existe una alerta con el identificador %s.", alertID)
@@ -301,7 +408,7 @@ func (admin *Admin) AttendAlert(ctx context.Context, alertID string) (alert *Ale
 		}
 		alert.AttendedAt = &now
 		changed = true
-		return audit.Record(ctx, tx, audit.Entry{
+		return admin.record(ctx, tx, audit.Entry{
 			AccountID: alert.AccountID,
 			BranchID:  alert.BranchID,
 			Actor:     admin.Actor,
@@ -334,42 +441,48 @@ type QuarantineRow struct {
 // Quarantine devuelve los registros en cuarentena sin resolver de una sucursal, del más
 // reciente al más antiguo, y cuántos hay en total. limit es el máximo que se devuelve.
 func (admin *Admin) Quarantine(ctx context.Context, branchID string, limit int) (*BranchInfo, []QuarantineRow, int64, error) {
-	info, err := admin.branchInfo(ctx, admin.Pool, branchID)
+	var info *BranchInfo
+	var list []QuarantineRow
+	var total int64
+	err := admin.inBranch(ctx, branchID, func(tx pgx.Tx, branchID string, _ string) error {
+		var err error
+		if info, err = admin.branchInfo(ctx, tx, branchID); err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx,
+			"SELECT count(*) FROM facts.quarantine WHERE branch_id = $1 AND resolved_at IS NULL", info.ID).Scan(&total)
+		if err != nil {
+			return fmt.Errorf("no se pudo contar la cuarentena: %w", err)
+		}
+		const query = `
+			SELECT id::text, type, record_id, version, problem, coalesce(column_name, ''), message, batch_id::text,
+			       received_at, raw IS NOT NULL
+			FROM facts.quarantine
+			WHERE branch_id = $1 AND resolved_at IS NULL
+			ORDER BY received_at DESC, id
+			LIMIT $2`
+		rows, err := tx.Query(ctx, query, info.ID, limit)
+		if err != nil {
+			return fmt.Errorf("no se pudo consultar la cuarentena: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item QuarantineRow
+			err := rows.Scan(&item.ID, &item.Type, &item.RecordID, &item.Version, &item.Problem, &item.Column,
+				&item.Message, &item.BatchID, &item.ReceivedAt, &item.HasRaw)
+			if err != nil {
+				return fmt.Errorf("no se pudo leer la cuarentena: %w", err)
+			}
+			list = append(list, item)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("no se pudo consultar la cuarentena: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	var total int64
-	err = admin.Pool.QueryRow(ctx,
-		"SELECT count(*) FROM facts.quarantine WHERE branch_id = $1 AND resolved_at IS NULL", info.ID).Scan(&total)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("no se pudo contar la cuarentena: %w", err)
-	}
-	const query = `
-		SELECT id::text, type, record_id, version, problem, coalesce(column_name, ''), message, batch_id::text,
-		       received_at, raw IS NOT NULL
-		FROM facts.quarantine
-		WHERE branch_id = $1 AND resolved_at IS NULL
-		ORDER BY received_at DESC, id
-		LIMIT $2`
-	rows, err := admin.Pool.Query(ctx, query, info.ID, limit)
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("no se pudo consultar la cuarentena: %w", err)
-	}
-	defer rows.Close()
-	var list []QuarantineRow
-	for rows.Next() {
-		var item QuarantineRow
-		err := rows.Scan(&item.ID, &item.Type, &item.RecordID, &item.Version, &item.Problem, &item.Column,
-			&item.Message, &item.BatchID, &item.ReceivedAt, &item.HasRaw)
-		if err != nil {
-			return nil, nil, 0, fmt.Errorf("no se pudo leer la cuarentena: %w", err)
-		}
-		list = append(list, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, 0, fmt.Errorf("no se pudo consultar la cuarentena: %w", err)
-	}
-	rows.Close()
 	err = admin.auditRead(ctx, "admin.quarantine", info.AccountID, info.ID, map[string]any{"open": total})
 	if err != nil {
 		return nil, nil, 0, err
@@ -440,43 +553,48 @@ func legacyRowTypes() []string {
 // del sistema anterior con su estado. Con recordType devuelve solo ese tipo, y los lotes solo
 // si el tipo es del historial anterior.
 func (admin *Admin) Records(ctx context.Context, branchID string, recordType string) (*BranchInfo, []RecordCount, []LegacyLot, error) {
-	info, err := admin.branchInfo(ctx, admin.Pool, branchID)
+	var info *BranchInfo
+	var list []RecordCount
+	var lots []LegacyLot
+	err := admin.inBranch(ctx, branchID, func(tx pgx.Tx, branchID string, _ string) error {
+		var err error
+		if info, err = admin.branchInfo(ctx, tx, branchID); err != nil {
+			return err
+		}
+		const query = `
+			SELECT type, bool_and(known_type), count(*),
+			       count(*) FILTER (WHERE deleted),
+			       count(*) FILTER (WHERE missing_in_pos),
+			       max(updated_at)
+			FROM facts.records
+			WHERE branch_id = $1 AND ($2 = '' OR type = $2)
+			GROUP BY type
+			ORDER BY type`
+		rows, err := tx.Query(ctx, query, info.ID, recordType)
+		if err != nil {
+			return fmt.Errorf("no se pudieron contar los registros: %w", err)
+		}
+		for rows.Next() {
+			var item RecordCount
+			if err := rows.Scan(&item.Type, &item.Known, &item.Total, &item.Deleted, &item.Missing, &item.LastUpdated); err != nil {
+				rows.Close()
+				return fmt.Errorf("no se pudo leer el conteo de registros: %w", err)
+			}
+			list = append(list, item)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("no se pudieron contar los registros: %w", err)
+		}
+		if recordType == "" || IsLegacyType(recordType) {
+			if lots, err = legacyLots(ctx, tx, info.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, nil, nil, err
-	}
-	const query = `
-		SELECT type, bool_and(known_type), count(*),
-		       count(*) FILTER (WHERE deleted),
-		       count(*) FILTER (WHERE missing_in_pos),
-		       max(updated_at)
-		FROM facts.records
-		WHERE branch_id = $1 AND ($2 = '' OR type = $2)
-		GROUP BY type
-		ORDER BY type`
-	rows, err := admin.Pool.Query(ctx, query, info.ID, recordType)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("no se pudieron contar los registros: %w", err)
-	}
-	defer rows.Close()
-	var list []RecordCount
-	for rows.Next() {
-		var item RecordCount
-		if err := rows.Scan(&item.Type, &item.Known, &item.Total, &item.Deleted, &item.Missing, &item.LastUpdated); err != nil {
-			return nil, nil, nil, fmt.Errorf("no se pudo leer el conteo de registros: %w", err)
-		}
-		list = append(list, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, nil, fmt.Errorf("no se pudieron contar los registros: %w", err)
-	}
-	rows.Close()
-
-	var lots []LegacyLot
-	if recordType == "" || IsLegacyType(recordType) {
-		lots, err = admin.legacyLots(ctx, info.ID)
-		if err != nil {
-			return nil, nil, nil, err
-		}
 	}
 	err = admin.auditRead(ctx, "admin.records", info.AccountID, info.ID,
 		map[string]any{"type": recordType, "types": len(list), "legacy_batches": len(lots)})
@@ -488,7 +606,7 @@ func (admin *Admin) Records(ctx context.Context, branchID string, recordType str
 
 // legacyLots devuelve los lotes del historial anterior que la nube conoce de una sucursal,
 // del primero que conoció al último, cada uno con su estado y con cuántas filas guarda.
-func (admin *Admin) legacyLots(ctx context.Context, branchID string) ([]LegacyLot, error) {
+func legacyLots(ctx context.Context, querier db.Querier, branchID string) ([]LegacyLot, error) {
 	const query = `
 		SELECT lb.legacy_batch_id::text, lb.first_seen_at, lb.completed_at, lb.replaced_at,
 		       coalesce(lb.replaced_reason, ''), coalesce(counts.total, 0)
@@ -501,7 +619,7 @@ func (admin *Admin) legacyLots(ctx context.Context, branchID string) ([]LegacyLo
 		) counts ON counts.lot = lb.legacy_batch_id::text
 		WHERE lb.branch_id = $1
 		ORDER BY lb.first_seen_at, lb.legacy_batch_id`
-	rows, err := admin.Pool.Query(ctx, query, branchID, legacyRowTypes())
+	rows, err := querier.Query(ctx, query, branchID, legacyRowTypes())
 	if err != nil {
 		return nil, fmt.Errorf("no se pudieron consultar los lotes del historial anterior: %w", err)
 	}
@@ -519,4 +637,80 @@ func (admin *Admin) legacyLots(ctx context.Context, branchID string) ([]LegacyLo
 		return nil, fmt.Errorf("no se pudieron consultar los lotes del historial anterior: %w", err)
 	}
 	return lots, nil
+}
+
+// BranchWithAccount devuelve una sucursal con el resumen de su cuenta (el mismo de «listar»),
+// o un error para quien ejecuta el comando si no existe.
+func (admin *Admin) BranchWithAccount(ctx context.Context, branchID string) (*AccountSummary, *BranchSummary, error) {
+	branchID, err := checkID(branchID, "la sucursal")
+	if err != nil {
+		return nil, nil, err
+	}
+	accountID, err := admin.accountOfBranch(ctx, branchID)
+	if err != nil {
+		return nil, nil, err
+	}
+	account, err := admin.AccountSummary(ctx, accountID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if account != nil {
+		for index := range account.Branches {
+			if account.Branches[index].ID == branchID {
+				return account, &account.Branches[index], nil
+			}
+		}
+	}
+	return nil, nil, userError("No existe una sucursal con el identificador %s.", branchID)
+}
+
+// Replacement es una solicitud de reemplazo de computadora de la conexión automática
+// (D-128).
+type Replacement struct {
+	ID string
+	// ServerID es el de la computadora que pide entrar.
+	ServerID   string
+	AppVersion string
+	// Status es «pending» o «approved».
+	Status          string
+	RequestedAt     time.Time
+	LastRequestedAt time.Time
+	// Requests es cuántas veces lo pidió.
+	Requests int
+	// ApprovalExpiresAt es hasta cuándo vale la aprobación, si está aprobada.
+	ApprovalExpiresAt *time.Time
+}
+
+// Replacements devuelve las solicitudes de reemplazo abiertas de una sucursal: las pendientes
+// y las aprobadas que no han vencido, de la más reciente a la más antigua.
+func (admin *Admin) Replacements(ctx context.Context, branchID string) ([]Replacement, error) {
+	now := admin.Clock.Now()
+	var list []Replacement
+	err := admin.inBranch(ctx, branchID, func(tx pgx.Tx, branchID string, accountID string) error {
+		const query = `
+			SELECT id::text, server_id::text, app_version, status, requested_at, last_requested_at, requests,
+			       approval_expires_at
+			FROM core.link_replacements
+			WHERE branch_id = $1
+			  AND (status = 'pending' OR (status = 'approved' AND approval_expires_at > $2))
+			ORDER BY last_requested_at DESC, id`
+		rows, err := tx.Query(ctx, query, branchID, now)
+		if err != nil {
+			return fmt.Errorf("no se pudieron consultar las solicitudes de reemplazo: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item Replacement
+			if err := rows.Scan(&item.ID, &item.ServerID, &item.AppVersion, &item.Status, &item.RequestedAt,
+				&item.LastRequestedAt, &item.Requests, &item.ApprovalExpiresAt); err != nil {
+				return fmt.Errorf("no se pudo leer una solicitud de reemplazo: %w", err)
+			}
+			list = append(list, item)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
 }

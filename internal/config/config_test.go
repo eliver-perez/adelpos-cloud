@@ -33,6 +33,11 @@ func TestLoadDefaults(t *testing.T) {
 		config.RelinkMinInterval != 0 || config.RawBatchRetention != 30*24*time.Hour {
 		t.Errorf("valores por omisión inesperados: %+v", config)
 	}
+	if config.PanelListen != "127.0.0.1:8711" || config.PanelTimezone.String() != "America/Monterrey" ||
+		config.PanelStaleAfter != 24*time.Hour || config.ReplacementApprovalTTL != 7*24*time.Hour {
+		t.Errorf("valores por omisión del panel inesperados: %s %s %s %s",
+			config.PanelListen, config.PanelTimezone, config.PanelStaleAfter, config.ReplacementApprovalTTL)
+	}
 	if config.ClockWarningSeconds() != 86400 {
 		t.Errorf("umbral de hora inesperado: %d", config.ClockWarningSeconds())
 	}
@@ -63,6 +68,12 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"horas negativas", "ADELCLOUD_LINK_CODE_TTL_HOURS", "-1", "ADELCLOUD_LINK_CODE_TTL_HOURS"},
 		{"horas con texto", "ADELCLOUD_CLOCK_WARNING_HOURS", "un día", "ADELCLOUD_CLOCK_WARNING_HOURS"},
 		{"retención en cero", "ADELCLOUD_RAW_BATCH_RETENTION_DAYS", "0", "ADELCLOUD_RAW_BATCH_RETENTION_DAYS"},
+		{"panel en todas las interfaces", "ADELCLOUD_PANEL_LISTEN", "0.0.0.0:8711", "ADELCLOUD_PANEL_LISTEN"},
+		{"panel en la dirección de la API", "ADELCLOUD_PANEL_LISTEN", "127.0.0.1:8710", "distinta de ADELCLOUD_LISTEN"},
+		{"zona desconocida", "ADELCLOUD_PANEL_TIMEZONE", "America/Atlantida", "ADELCLOUD_PANEL_TIMEZONE"},
+		{"zona local", "ADELCLOUD_PANEL_TIMEZONE", "Local", "ADELCLOUD_PANEL_TIMEZONE"},
+		{"sin contacto en cero", "ADELCLOUD_PANEL_STALE_HOURS", "0", "ADELCLOUD_PANEL_STALE_HOURS"},
+		{"aprobación de un año", "ADELCLOUD_REPLACEMENT_APPROVAL_DAYS", "365", "ADELCLOUD_REPLACEMENT_APPROVAL_DAYS"},
 	}
 	for _, testCase := range cases {
 		values := map[string]string{}

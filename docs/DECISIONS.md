@@ -1147,3 +1147,220 @@ esquema JSON acepta una columna excluida igual que una desconocida, y por eso es
 los ejecutaba no tiene que tocar nada; y la clave nueva dice el resultado esperado sin cambiar el significado de
 las que ya había. Qué descarta la nube lo dice la referencia en Go, no el esquema JSON, igual que pasa con las
 columnas prohibidas.
+
+---
+
+## Decisiones tomadas durante la etapa 3 (panel y conexión automática)
+
+### D-116 — El panel es otro comando del mismo programa: `adelcloud panel`, en su propio proceso
+
+El panel lo sirve el mismo binario `adelcloud`, con el comando nuevo **`adelcloud panel`**, que corre como un
+servicio de systemd aparte (`adelcloud-test-panel.service`) y escucha en **`127.0.0.1:8711`**
+(`ADELCLOUD_PANEL_LISTEN`). `adelcloud api` no cambia y no sabe nada del panel. **Motivo:** cada proceso solo tiene
+sus propias rutas, así que «ninguna ruta del panel existe en `cloud.sicrat.com`» no depende de Nginx ni de un
+prefijo: aunque Nginx mandara una petición al puerto equivocado, el otro proceso responde `404`. Un solo binario
+se compila y se copia igual que hoy, y un problema en el panel (o reiniciarlo) no detiene la recepción de datos.
+
+### D-117 — El frontend compilado va dentro del programa, y `web/admin/dist/` entra al repositorio
+
+El frontend (React, TypeScript y Vite, con `minify: false`) vive en `web/admin/`. Lo compilado queda en
+`web/admin/dist/` y el paquete Go `web/admin` lo incluye en el binario con `go:embed`. La carpeta `dist/` se guarda
+en el repositorio. **Motivo:** el VPS no necesita Node ni archivos sueltos que copiar y mantener al día; y cualquiera
+puede hacer `go build` desde un clon limpio sin instalar Node. Como `minify: false`, lo compilado se puede leer.
+Se regenera con `scripts/build-panel.sh` (que usa `npm ci`) y una prueba de Go revisa que `dist/` tenga su
+`index.html` y que no traiga scripts en línea (la CSP los prohibiría).
+
+### D-118 — Cómo aplica el panel la seguridad por renglón
+
+El panel se conecta con el **usuario `app`** (`ADELCLOUD_DATABASE_URL`), con las mismas revisiones de arranque que
+la API (no puede ser dueño de tablas ni saltarse RLS). Las reglas:
+
+- **Todo dato de una cuenta se lee y se escribe dentro de `db.InAccount`**, igual que en la API: las políticas
+  `tenant` de siempre son las que filtran.
+- Para saber **de qué cuenta es algo** antes de abrir esa transacción, el panel usa funciones `SECURITY DEFINER`
+  que solo devuelven identificadores, como `core.find_link` de la etapa 1: `core.account_ids()`,
+  `core.find_branch(branch_id)`, `core.find_branch_by_license(license_id)` y `ops.find_alert(alert_id)`. El panel
+  «es el administrador» porque puede recorrer las cuentas una por una, no porque tenga una política que vea todo.
+- El único movimiento entre cuentas (pasar la licencia guardada de un `license_id` a la sucursal que lo acaba de
+  registrar, D-034) lo hace `core.rehome_license(license_id, branch_id)`, que solo mueve la licencia a la sucursal
+  que tiene registrado ese `license_id`.
+- `internal/admin` se adaptó para trabajar así con cualquiera de los dos usuarios. La terminal sigue usando el
+  dueño, con los mismos comandos y la misma salida.
+
+Al usuario `app` se le agregan `INSERT` en `core.accounts`, `core.branches` y `core.link_codes`, y `UPDATE` en
+`core.accounts`. **Motivo:** el prompt pide el usuario `app`; con él, un error de programación en el panel (olvidar
+filtrar por cuenta) no puede mezclar datos de dos clientes, que es justo lo que la RLS cuida. **Lo que no protege:**
+quien lograra ejecutar SQL arbitrario como `app` podría recorrer cuentas con `core.account_ids()`; eso ya era
+posible antes adivinando identificadores, y la defensa contra eso sigue siendo no tener inyección de SQL (todas las
+consultas usan parámetros).
+
+### D-119 — Las tablas del panel van en el esquema `panel`, sin RLS
+
+Usuario, sesiones, dispositivos recordados, códigos de respaldo, bitácora y alertas del panel van en un esquema
+nuevo, **`panel`**. No llevan `account_id` ni RLS: son del administrador, no de un cliente. **Motivo:** separarlas
+deja claro que la API pública no las usa (ningún archivo de `internal/httpapi` las toca), y que nada de un
+restaurante vive ahí. Las contraseñas, los tokens y los códigos se guardan solo como hash (D-122, D-123).
+
+### D-120 — La bitácora del panel es `panel.audit`; lo que toca una cuenta va además a `ops.audit`
+
+Todo lo que pasa en el panel queda en **`panel.audit`**, con la IP, el correo y el navegador: entradas y salidas,
+fallos, bloqueos, cambios de seguridad, consultas y acciones. Las acciones que cambian una cuenta (crear, suspender,
+generar una clave, desvincular, aprobar un reemplazo…) quedan **también** en `ops.audit`, igual que las de la
+terminal, con el autor `panel:<correo>` y la IP en el detalle. **Motivo:** con el usuario `app`, la RLS no deja
+escribir en `ops.audit` un renglón sin cuenta (una entrada al panel no es de ninguna cuenta), y así la historia de
+cada cuenta sigue completa en un solo lugar, sea quien sea quien hizo el cambio.
+
+### D-121 — Las alertas de acceso al panel van en `panel.alerts`
+
+Los fallos de acceso y los bloqueos crean alertas `panel_access_failed` y `panel_access_locked` (una por IP y por
+día, que cuenta sus ocurrencias) en **`panel.alerts`**, con la misma forma que `ops.alerts`. El panel las muestra en
+la misma lista de alertas, y se atienden igual. **Motivo:** `ops.alerts` exige una cuenta, y un intento de entrar al
+panel no es de ninguna.
+
+### D-122 — Contraseña con argon2id; TOTP con SHA-1 y secreto de 160 bits; códigos de respaldo con argon2id
+
+- **Contraseña:** argon2id con 64 MiB, 3 pasadas y 2 hilos, sal de 16 bytes, guardada en el formato PHC
+  (`$argon2id$v=19$m=65536,t=3,p=2$…`). De 12 a 200 caracteres. El panel calcula a lo más dos a la vez, para que
+  muchas peticiones juntas no agoten la memoria.
+- **TOTP:** RFC 6238 con SHA-1, 6 dígitos y pasos de 30 s, con tolerancia de un paso antes y uno después. El
+  secreto es de 20 bytes al azar. Se guarda el número del último paso aceptado y solo se acepta un paso mayor: así
+  un código no sirve dos veces. **Motivo de SHA-1:** es lo único que entienden todas las aplicaciones de
+  autenticación; en TOTP (HMAC) no tiene el problema de colisiones de SHA-1.
+- **Códigos de respaldo:** 10 códigos de 10 caracteres de Crockford (50 bits), escritos `XXXXX-XXXXX`, guardados
+  con argon2id. **Motivo:** con un hash rápido, 50 bits se podrían romper si alguien se llevara la base. Sus
+  parámetros son más ligeros que los de la contraseña (19 MiB, 2 pasadas, 1 hilo, el mínimo que recomienda OWASP):
+  un código usado se busca entre hasta 10 hashes, y con los de la contraseña la búsqueda tardaría varios segundos.
+
+### D-123 — Sesiones, dispositivos recordados y CSRF
+
+- Los tokens de sesión y de dispositivo son de 32 bytes al azar. La base guarda solo su SHA-256.
+- Cookies `__Host-adelcloud_session` y `__Host-adelcloud_device`: `HttpOnly`, `Secure`, `SameSite=Strict`,
+  `Path=/`, sin dominio. La de dispositivo dura 30 días contados desde que se crea (no se alarga con el uso).
+- Una sesión pasa por estados: `password` (falta el código), `enroll` (falta activar el 2FA) y `full`. Cada vez que
+  cambia de estado se le da un token nuevo, para que nadie pueda fijar una sesión ajena.
+- Vence a las 12 horas sin uso. Una sesión a la que le falta el código o activar el 2FA (`password` o `enroll`)
+  vence a los 15 minutos sin uso. Cambiar la contraseña o restablecer el 2FA cierra todas las sesiones y olvida
+  todos los dispositivos (quedan en la base con su fecha y motivo).
+- El mantenimiento diario marca como cerradas (`expired`) las sesiones vencidas y borra las sesiones cerradas y los
+  dispositivos vencidos o quitados hace más de 90 días. Lo que pasó sigue en `panel.audit`, que no se borra.
+- **CSRF:** cada sesión tiene un token que el frontend recibe en `GET /api/admin/session` y manda en el encabezado
+  `X-CSRF-Token` en todo lo que cambia algo. Además, toda petición que cambia algo debe ser `application/json` y,
+  si el navegador manda `Origin` o `Sec-Fetch-Site`, deben ser del mismo sitio. **Motivo:** `SameSite=Strict` ya
+  impide casi todo; el token y las revisiones de origen cubren lo que queda (navegadores viejos, subdominios).
+
+### D-124 — El límite de intentos se guarda en la base, por IP y por correo
+
+Cada fallo de contraseña o de código queda en `panel.audit`. Al quinto fallo en 15 minutos de una IP, o de un
+correo, se anota un bloqueo de 15 minutos; mientras dura, el panel responde `429` **sin revisar la contraseña**. Los
+fallos que cuentan son los posteriores al último bloqueo. **Motivo:** guardarlo en la base hace que un reinicio no
+borre los bloqueos, y que los fallos y bloqueos queden en la bitácora como pide el prompt. **Consecuencia aceptada:**
+quien conozca el correo puede bloquear al propietario 15 minutos; el prompt pide el límite por usuario.
+
+### D-125 — Qué se hace desde el panel y qué solo desde la terminal
+
+- **Cambiar la contraseña desde el panel** pide la actual y un código del segundo factor. `adelcloud admin
+  panel-contrasena` la cambia sin la anterior: es el camino para recuperar el acceso.
+- **Restablecer el 2FA** solo desde la terminal (`panel-2fa-restablecer`).
+- **Regenerar los códigos de respaldo** pide la contraseña.
+- **Crear el usuario** solo desde la terminal, y solo uno (`panel-usuario-crear` se niega si ya existe).
+- La contraseña se escribe en la terminal sin que se vea. Si la entrada no es una terminal (un script), se lee un
+  renglón de la entrada estándar; así lo usa la prueba de punta a punta.
+
+### D-126 — La forma de la consulta `POST /api/v1/links/auto/check`
+
+Las comprobaciones 1 a 3 (formato, desafío, firma) fallan como cualquier petición: `400`, `401`. A partir de la 4,
+la consulta responde **`200`** con `result`: `ready`, `already_linked` o `rejected`. En `rejected`, el campo `error`
+trae **el mismo objeto de error** (`code`, `message`, `retryable`, `details`) que respondería la vinculación; en los
+otros dos, `link` trae `account_name` y `branch_name` (y `ready` dice si reemplazaría a otra computadora). Si la
+licencia pasó la comprobación 4, viene también el objeto `cloud` calculado con la licencia presentada. **Motivo:**
+el punto de venta decide qué pantalla mostrar con un solo campo, y reutiliza los textos de los errores que ya
+conoce. Las firmas inválidas no reciben ninguna información.
+
+La consulta **no cuenta** como intento fallido (el punto de venta la llama cada vez que abre la pantalla) y tiene
+su propio límite: 60 por hora por IP. `POST /api/v1/links/auto` comparte los límites de `POST /api/v1/links`.
+
+### D-127 — Dos precisiones al orden de las comprobaciones de la conexión automática
+
+1. **El mismo par ya vinculado a esa sucursal** pasa las comprobaciones 7 y 9: vincular conserva la vinculación
+   (como §5.5) y la consulta dice `already_linked`, aunque la conexión automática se haya apagado después. La
+   bandera impide **entradas** nuevas; ese par no está entrando.
+2. **La revisión guardada** (`stale_revision`, comprobación 4) se compara cuando el `license_id` está registrado en
+   una sucursal. Si no lo está, la licencia se verifica sin revisión guardada y la respuesta será
+   `branch_not_ready` en la comprobación 6. **Motivo:** la revisión guardada vive en la cuenta de la sucursal; sin
+   sucursal no hay cuenta donde buscarla, y el resultado es un rechazo de todos modos.
+
+### D-128 — Las solicitudes de reemplazo
+
+Tabla `core.link_replacements`, una fila por solicitud: sucursal, par, versión de AD-EL POS, cuándo la pidió por
+primera y última vez, cuántas veces, y su estado: `pending`, `approved`, `rejected`, `used` o `expired`.
+
+- Mientras hay una `pending` del mismo par en la sucursal, las llamadas siguientes solo actualizan su última vez,
+  su contador y su versión. La alerta `link_replacement_requested` usa la llave de esa solicitud, así que es una
+  por par y por sucursal mientras siga pendiente.
+- **Aprobar** fija `approval_expires_at` a 7 días (`ADELCLOUD_REPLACEMENT_APPROVAL_DAYS`). Cuando ese par vuelve a
+  vincular dentro del plazo, se hace el reemplazo y la solicitud queda `used`. Pasado el plazo queda `expired` y la
+  llamada crea una solicitud nueva.
+- **Rechazar** cierra esa solicitud. Si el mismo par vuelve a llamar, es una solicitud nueva. **Motivo:** quien
+  pide es una instalación con una licencia firmada para ese `license_id`, no un desconocido; si el propietario no
+  quiere más solicitudes, apaga la conexión automática de la sucursal.
+- Aprobar o rechazar marca como atendida la alerta de esa solicitud.
+- Si el par queda vinculado por otro camino (una clave), sus solicitudes abiertas en esa sucursal quedan `used`.
+
+### D-129 — La bandera «Conexión automática»
+
+`core.branches.auto_link`, encendida al crear la sucursal (y en las que ya existen al migrar). Desvincular desde el
+panel o la terminal (`by_admin`, `by_owner`) la apaga; `by_installation` y `replaced` no la tocan. Vincular con una
+clave tampoco la cambia: la decide el propietario con su interruptor. Cada cambio queda en la bitácora.
+
+### D-130 — La API del panel: rutas, pasos del ingreso y bitácora de las consultas
+
+- Todas las rutas del panel van bajo `/api/admin/` (más `GET /api/health` y `GET /robots.txt`); cualquier otra
+  ruta bajo `/api/` responde 404 en JSON, y cualquier otra fuera de `/api/` recibe la página del frontend, que
+  decide qué pantalla mostrar. La API pública responde 404 a todas ellas, y el panel a todas las de la API pública
+  (lo comprueba `TestPanelAndAPICommandsKeepTheirRoutes`).
+- `GET /api/admin/session` dice en qué paso está el navegador: `login` (sin sesión), `code` (falta el código),
+  `enroll` (falta activar el segundo factor) o `ready` (adentro), con el token contra CSRF, la zona horaria del
+  panel y la versión. El frontend no guarda nada: siempre pregunta.
+- Además de las acciones, **las consultas también quedan en `panel.audit`** (`view.overview`, `view.branch`…),
+  con la IP, porque el prompt pide que todo quede en la bitácora. La pantalla de la bitácora puede ocultarlas.
+- Las acciones que tocan una cuenta pasan por el mismo código que la terminal (`internal/admin`), con el actor
+  `panel:<correo>`; por eso quedan en `ops.audit` además de `panel.audit` (D-120).
+
+### D-131 — El frontend: pocas dependencias, versiones exactas y nada en línea
+
+- **Dependencias, con su versión exacta** (sin `^` ni `~`) y `package-lock.json` en el repositorio:
+  `react` y `react-dom` 19.3.1, y `qrcode-generator` 2.0.4 (dibuja el QR del segundo factor en el navegador; el
+  secreto nunca sale a otro servicio). Para compilar: `vite` 8.4.2, `@vitejs/plugin-react` 6.3.1, `typescript`
+  7.0.2 y los tipos de React. `scripts/build-panel.sh` usa `npm ci`, que instala exactamente lo del candado.
+- **Sin enrutador, sin biblioteca de componentes y sin marco de CSS.** El enrutador es propio (un archivo de unas
+  100 líneas, con la History API), y los estilos, un solo `styles.css` con variables de color para el modo claro y
+  el oscuro.
+- **Nada en línea:** ni scripts, ni estilos, ni manejadores en el HTML, ni `style=` en los componentes. Así la CSP
+  puede ser `script-src 'self'; style-src 'self'` sin `unsafe-inline`, y `TestCompiledPanel` lo revisa en `dist/`.
+- **El frontend no guarda nada** en el navegador (ni `localStorage` ni cookies propias): la sesión vive en las
+  cookies `HttpOnly` del servidor, y el token contra CSRF, en la memoria de la página.
+- **El logo es un marcador de texto** («AD» sobre un cuadro azul petróleo, más «AD-EL POS»), porque no hay un
+  archivo del logo en el repositorio. Cambiarlo es reemplazar el componente `Logo` y `public/favicon.svg`.
+
+**Motivo:** cada dependencia es código que corre en la página que administra todo; con pocas y fijas, se revisan
+y no cambian solas. Lo que hacen las que se evitaron (rutas, componentes, estilos) es poco en un panel de pocas
+pantallas.
+
+### D-132 — La instalación del panel: su servicio, su sitio y cómo volver atrás
+
+- **Su propia unidad de systemd** (`adelcloud-test-panel.service`), copia de la de la API con el comando `panel`:
+  las mismas protecciones, red solo local, y un tope de memoria menor (512 MB; `GOMEMLIMIT` de 300 MiB), que alcanza
+  para los dos cálculos de argon2id a la vez (D-122).
+- **Su propio sitio de Nginx** (`cloud-admin.sicrat.com`), que manda todo a `127.0.0.1:8711` con
+  `Host $host` (el panel compara `Origin` con ese nombre) y `X-Forwarded-For $remote_addr` (el límite de intentos y
+  la bitácora usan esa dirección). Solo agrega **HSTS de un año sin `includeSubDomains`**: los demás encabezados los
+  pone el panel, y `sicrat.com` tiene otros subdominios que no son de este proyecto. Cuerpos de hasta 128 KiB (el
+  panel acepta 64 KiB).
+- **`config.env` no necesita variables nuevas:** las del panel tienen valores por omisión que sirven en el VPS.
+- **Volver atrás no obliga a restaurar la base:** la `1.0.0` funciona sobre una base con la migración `0003`
+  (se probó: API, simulador, corte de control, mantenimiento y alertas), porque la `0003` solo agrega tablas y una
+  columna con valor por omisión. El paso 16.11 de la guía regresa el programa y apaga el panel; restaurar el
+  respaldo queda para el caso de una base dañada.
+
+**Motivo:** que el panel se instale, se detenga y se quite sin tocar la API, y que volver atrás no pierda datos de
+los restaurantes.

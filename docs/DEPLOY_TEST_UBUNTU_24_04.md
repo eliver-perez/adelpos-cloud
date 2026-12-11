@@ -1,7 +1,8 @@
 # Instalar ADEL POS Cloud, entorno `test`, en Ubuntu 24.04
 
-Esta guía deja funcionando `https://cloud.sicrat.com`, el entorno de **pruebas** de ADEL POS Cloud, en el VPS que ya
-tiene AIDEX, MySQL y el servidor de licencias (`licensing.sicrat.com`).
+Esta guía deja funcionando `https://cloud.sicrat.com`, el entorno de **pruebas** de ADEL POS Cloud, y su panel de
+administración, `https://cloud-admin.sicrat.com`, en el VPS que ya tiene AIDEX, MySQL y el servidor de licencias
+(`licensing.sicrat.com`).
 
 **La ejecuta el propietario.** Nadie más toca el VPS.
 
@@ -22,7 +23,12 @@ ejecutar. Por eso importa respetar cada «Debes ver».
 
 **Si el VPS ya tiene instalada la `1.0.0-rc.1`**, no repitas la guía: ve directo al
 [paso 14](#14-actualizar-de-100-rc1-a-100-rc2), que corrige el respaldo y actualiza el programa. **Si ya tiene la
-`1.0.0-rc.2`**, ve al [paso 15](#15-actualizar-de-100-rc2-a-100), que solo cambia el programa.
+`1.0.0-rc.2`**, ve al [paso 15](#15-actualizar-de-100-rc2-a-100), que solo cambia el programa. **Si ya tiene la
+`1.0.0`**, ve al [paso 16](#16-actualizar-de-100-a-110-rc1-y-poner-el-panel), que actualiza el programa y pone el
+panel de administración.
+
+**En una instalación nueva**, sigue los pasos 0 a 12 y después el 16, desde 16.1 (sin 16.3: el programa que
+instalaste en el paso 5 ya es la versión nueva y el paso 7 ya aplicó todas las migraciones).
 
 ## Qué queda instalado
 
@@ -35,10 +41,13 @@ ejecutar. Por eso importa respetar cada «Debes ver».
 | Los respaldos (solo el usuario `postgres`) | `/srv/adelpos-cloud/test/backup/` |
 | El comando para administrar | `/usr/local/bin/adelcloud-test` (se usa con `sudo`) |
 | La base de datos | PostgreSQL 18, base `adelcloud_test`, usuarios `adelcloud_test_owner` y `adelcloud_test_app` |
-| Los servicios | `adelcloud-test-api.service`, y los temporizadores `adelcloud-test-maintenance.timer` y `adelcloud-test-backup.timer` |
-| El sitio web | Nginx, sitio `cloud.sicrat.com`, con certificado de Let's Encrypt |
+| Los servicios | `adelcloud-test-api.service` (la API), `adelcloud-test-panel.service` (el panel de administración), y los temporizadores `adelcloud-test-maintenance.timer` y `adelcloud-test-backup.timer` |
+| Los sitios web | Nginx, sitios `cloud.sicrat.com` (la API) y `cloud-admin.sicrat.com` (el panel), cada uno con su certificado de Let's Encrypt |
+| El usuario del panel | Uno solo, en la base (esquema `panel`), con contraseña y segundo factor. Se crea y se administra con `sudo adelcloud-test admin panel-…` |
 
-La API escucha solo dentro del VPS (`127.0.0.1:8710`). Lo único que se ve desde internet es Nginx, por HTTPS.
+La API escucha solo dentro del VPS (`127.0.0.1:8710`), y el panel también (`127.0.0.1:8711`). Lo único que se ve
+desde internet es Nginx, por HTTPS: cada sitio manda solo a su dirección, así que el panel no existe en
+`cloud.sicrat.com` y la API no existe en `cloud-admin.sicrat.com`.
 
 ---
 
@@ -1198,8 +1207,12 @@ La cuenta de prueba puede quedarse. Para dejar libre la sucursal:
    instalar los que cambiaron, con el mismo comando `install` de su paso. Después de cambiar una unidad de
    systemd: `sudo systemctl daemon-reload` y reiniciar el servicio.
 
-Si la versión nueva trae pasos propios, tiene su apartado: el de la `1.0.0-rc.2` es el paso 14, y el de la
-`1.0.0`, el paso 15.
+Si la versión nueva trae pasos propios, tiene su apartado: el de la `1.0.0-rc.2` es el paso 14, el de la
+`1.0.0`, el paso 15, y el de la `1.1.0-rc.1`, el paso 16.
+
+**Desde la `1.1.0-rc.1` hay dos servicios.** Al actualizar, el panel también se detiene y se arranca con el
+programa nuevo: `sudo systemctl restart adelcloud-test-panel.service` después de arrancar la API, y
+`systemctl is-active adelcloud-test-panel.service` debe decir `active`.
 
 Mientras la API está detenida (unos segundos), los puntos de venta reciben un error `502` de Nginx. No pierden
 nada: guardan sus lotes y los envían después.
@@ -1512,6 +1525,417 @@ con regresar el programa.
 
 ---
 
+## 16. Actualizar de 1.0.0 a 1.1.0-rc.1 y poner el panel
+
+Para el VPS que ya tiene instalada la `1.0.0` (el paso 15). La `1.1.0-rc.1` trae dos cosas:
+
+- **la conexión automática** (contrato `1.1.0-rc.1`): un punto de venta cuya licencia trae `cloud`, y cuya
+  sucursal ya existe en la nube con su `license_id`, se conecta sin clave de conexión;
+- **el panel de administración** en `https://cloud-admin.sicrat.com`: lo mismo que `adelcloud-test admin`, desde
+  el teléfono o la computadora, con contraseña y segundo factor.
+
+Qué cambia en el VPS:
+
+| Qué | Cómo |
+| --- | --- |
+| El programa | Pasa a la `1.1.0-rc.1` (16.3). Trae el panel dentro: el VPS no necesita Node |
+| La base | La migración `0003` (16.3) |
+| Un servicio nuevo | `adelcloud-test-panel.service`: el panel, en `127.0.0.1:8711` (16.4) |
+| Un sitio nuevo de Nginx | `cloud-admin.sicrat.com`, con su certificado (16.5 y 16.6) |
+| El registro DNS | `cloud-admin` (16.1) |
+| El guion `adelcloud-test` | Ahora también se niega a arrancar el panel a mano (16.2) |
+
+No cambian: el sitio `cloud.sicrat.com`, la unidad de la API, la limpieza, el respaldo, las llaves de licencias,
+el certificado de `cloud.sicrat.com` y la configuración. **`config.env` no necesita variables nuevas**: las del
+panel tienen valores por omisión que ya sirven (dirección `127.0.0.1:8711`, horas en `America/Monterrey`, «Sin
+contacto» a las 24 horas, aprobaciones de 7 días). Si quieres cambiar alguno, están documentadas al final de
+`~/adelcloud-deploy/config/test.env.example`.
+
+### 16.1 El registro DNS
+
+En el proveedor de DNS de `sicrat.com`, crea un registro:
+
+| Tipo | Nombre | Valor |
+| --- | --- | --- |
+| `A` | `cloud-admin` | La dirección IPv4 del VPS (la misma de `cloud.sicrat.com`) |
+
+**En la Mac**, después de unos minutos:
+
+```bash
+dig +short cloud-admin.sicrat.com A
+dig +short cloud.sicrat.com A
+```
+
+**Debes ver** la misma dirección en los dos renglones. Si el primero sale vacío, espera y repite. **No sigas al
+paso 16.6 sin esto**: el certificado lo necesita. Los pasos 16.2 a 16.5 sí se pueden hacer mientras.
+
+### 16.2 Copiar `deploy/` otra vez
+
+**En la Mac**, desde la raíz del repositorio, ya con la versión `1.1.0-rc.1` (la etiqueta `v1.1.0-rc.1`):
+
+```bash
+rsync -a --delete deploy/ USUARIO@IP_DEL_VPS:adelcloud-deploy/
+ssh USUARIO@IP_DEL_VPS 'ls adelcloud-deploy/nginx adelcloud-deploy/systemd'
+```
+
+**Debes ver**, entre otros, `cloud-admin.sicrat.com.conf` en la primera lista y `adelcloud-test-panel.service`
+en la segunda.
+
+**En el VPS**, instala el guion nuevo:
+
+```bash
+sudo install -o root -g root -m 0755 ~/adelcloud-deploy/scripts/adelcloud-test /usr/local/bin/adelcloud-test
+adelcloud-test panel
+```
+
+**Debes ver:**
+
+```
+El panel de administración no se arranca a mano: lo maneja systemd.
+  sudo systemctl restart adelcloud-test-panel.service
+```
+
+### 16.3 Actualizar el programa y migrar
+
+Es el paso 13.1. **En la Mac**, compila para el procesador del VPS y copia (si era `aarch64`, con
+`GOARCH=arm64`):
+
+```bash
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/adelcloud-linux ./cmd/adelcloud
+shasum -a 256 dist/adelcloud-linux
+scp dist/adelcloud-linux USUARIO@IP_DEL_VPS:adelcloud-nuevo
+```
+
+**Debes ver** la huella SHA-256 del programa. **Apúntala.** Las pantallas del panel ya están compiladas en el
+repositorio (`web/admin/dist/`) y quedan dentro del programa: no hace falta Node ni en la Mac ni en el VPS.
+
+**En el VPS.** Compara la huella y haz un respaldo:
+
+```bash
+sha256sum ~/adelcloud-nuevo
+sudo systemctl start adelcloud-test-backup.service
+sudo journalctl -u adelcloud-test-backup.service -n 4 --no-pager
+```
+
+**Debes ver** la misma huella que en la Mac y `Respaldo terminado`. **Si no ves `Respaldo terminado`, detente
+aquí** (anexo B). **Apunta el nombre de ese respaldo**: es al que se regresaría en 16.11.
+
+Guarda el programa actual, instala el nuevo, migra y arranca la API:
+
+```bash
+sudo cp -p /srv/adelpos-cloud/test/bin/adelcloud /srv/adelpos-cloud/test/bin/adelcloud.anterior
+sudo systemctl stop adelcloud-test-api.service
+sudo install -o root -g root -m 0755 ~/adelcloud-nuevo /srv/adelpos-cloud/test/bin/adelcloud
+rm ~/adelcloud-nuevo
+adelcloud-test version
+sudo adelcloud-test migrate
+sudo systemctl start adelcloud-test-api.service
+sleep 2
+systemctl is-active adelcloud-test-api.service
+curl -s https://cloud.sicrat.com/api/health; echo
+```
+
+**Debes ver**, en ese orden:
+
+```
+adelcloud 1.1.0-rc.1
+Migraciones aplicadas: 1
+  0003_panel_y_conexion_automatica.sql
+Permisos dados al usuario de la aplicación: adelcloud_test_app
+active
+{"status":"ok","environment":"test"}
+```
+
+Qué hace la migración `0003`: le agrega a cada sucursal la bandera «Conexión automática», **encendida en todas
+las que ya existen**; crea la tabla de las solicitudes de cambio de computadora y el esquema `panel` (el usuario,
+sus códigos de respaldo, sus sesiones, sus dispositivos recordados, su bitácora y sus alertas). No borra ni cambia
+ningún registro de los restaurantes. Tarda menos de un segundo.
+
+### 16.4 El servicio del panel
+
+**En el VPS:**
+
+```bash
+sudo install -o root -g root -m 0644 ~/adelcloud-deploy/systemd/adelcloud-test-panel.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now adelcloud-test-panel.service
+sleep 2
+systemctl is-active adelcloud-test-panel.service
+curl -s http://127.0.0.1:8711/api/health; echo
+sudo journalctl -u adelcloud-test-panel.service -n 1 --no-pager -o cat
+```
+
+**Debes ver:**
+
+```
+Created symlink /etc/systemd/system/multi-user.target.wants/adelcloud-test-panel.service → /etc/systemd/system/adelcloud-test-panel.service.
+active
+{"service":"panel","status":"ok"}
+time=… level=INFO msg="panel de ADEL POS Cloud escuchando" version=1.1.0-rc.1 address=127.0.0.1:8711 environment=test timezone=America/Monterrey license_keys=…
+```
+
+El panel es el mismo programa que la API, con el comando `panel`, otro usuario de systemd igual de restringido y
+su propia dirección. Usa el usuario de la aplicación de la base, como la API: nunca recibe la contraseña del
+dueño. Si no arranca, el anexo B dice por qué.
+
+### 16.5 El sitio de Nginx
+
+**En el VPS:**
+
+```bash
+sudo install -o root -g root -m 0644 ~/adelcloud-deploy/nginx/cloud-admin.sicrat.com.conf /etc/nginx/sites-available/cloud-admin.sicrat.com
+sudo ln -s /etc/nginx/sites-available/cloud-admin.sicrat.com /etc/nginx/sites-enabled/cloud-admin.sicrat.com
+sudo nginx -t
+```
+
+**Debes ver:**
+
+```
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+```
+
+**Si `nginx -t` marca un error, no recargues Nginx**: quita el enlace
+(`sudo rm /etc/nginx/sites-enabled/cloud-admin.sicrat.com`) y revisa el anexo B (el renglón de `[::]:80` aplica
+igual a este sitio).
+
+```bash
+sudo systemctl reload nginx
+curl -s -H 'Host: cloud-admin.sicrat.com' http://127.0.0.1/api/health; echo
+curl -s -H 'Host: cloud-admin.sicrat.com' http://127.0.0.1/api/v1/status; echo
+```
+
+**Debes ver:**
+
+```
+{"service":"panel","status":"ok"}
+{"error":{"code":"not_found","message":"Esa ruta no existe en el panel."}}
+```
+
+El segundo renglón ya muestra la separación: la API pública no existe en este sitio.
+
+### 16.6 Certificado
+
+Igual que en el paso 10. Necesita el DNS de 16.1.
+
+**En el VPS:**
+
+```bash
+sudo certbot --nginx -d cloud-admin.sicrat.com
+```
+
+Si pregunta si redirige HTTP a HTTPS, contesta que **sí**.
+
+**Debes ver**, al final:
+
+```
+Successfully received certificate.
+…
+Successfully deployed certificate for cloud-admin.sicrat.com to /etc/nginx/sites-enabled/cloud-admin.sicrat.com
+Congratulations! You have successfully enabled HTTPS on https://cloud-admin.sicrat.com
+```
+
+Y que la renovación automática incluye los dos sitios:
+
+```bash
+sudo certbot renew --dry-run
+```
+
+**Debes ver** `Congratulations, all simulated renewals succeeded`, con `cloud.sicrat.com` y
+`cloud-admin.sicrat.com` en la lista.
+
+**Ojo**, como en el paso 10: Certbot escribió sus renglones dentro de
+`/etc/nginx/sites-available/cloud-admin.sicrat.com`. Si algún día vuelves a copiar encima el archivo del
+repositorio, corre otra vez `sudo certbot --nginx -d cloud-admin.sicrat.com`.
+
+### 16.7 Comprobar que cada sitio tiene solo lo suyo
+
+**En la Mac:**
+
+```bash
+curl -s https://cloud-admin.sicrat.com/api/health; echo
+curl -s -o /dev/null -w '%{http_code}\n' http://cloud-admin.sicrat.com/
+curl -s -o /dev/null -w '%{http_code}\n' https://cloud-admin.sicrat.com/api/v1/status
+curl -s -o /dev/null -w '%{http_code}\n' https://cloud.sicrat.com/api/admin/session
+curl -s -o /dev/null -w '%{http_code}\n' https://cloud.sicrat.com/robots.txt
+curl -s https://cloud-admin.sicrat.com/robots.txt
+curl -s -D - -o /dev/null https://cloud-admin.sicrat.com/ | grep -i -E 'content-security-policy|x-frame-options|x-robots-tag|strict-transport'
+```
+
+**Debes ver**, en ese orden:
+
+```
+{"service":"panel","status":"ok"}
+301
+404
+404
+404
+User-agent: *
+Disallow: /
+content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+x-frame-options: DENY
+x-robots-tag: noindex, nofollow
+strict-transport-security: max-age=31536000
+```
+
+Es decir: el panel no responde ninguna ruta de la API pública, `cloud.sicrat.com` no responde ninguna del panel,
+y el panel trae sus encabezados de seguridad.
+
+### 16.8 El usuario del panel
+
+El panel tiene **un solo usuario**, y se crea aquí, desde la terminal. Escoge una contraseña de **12 caracteres o
+más** y guárdala en tu administrador de contraseñas.
+
+**En el VPS** (pon tu correo):
+
+```bash
+sudo adelcloud-test admin panel-usuario-crear --correo TU-CORREO
+```
+
+Te pide la contraseña dos veces, sin mostrarla:
+
+```
+Contraseña (mínimo 12 caracteres):
+Repítela:
+```
+
+**Debes ver:**
+
+```
+Usuario del panel creado.
+  Correo:  tu-correo
+
+Siguiente paso: entra al panel con ese correo y esa contraseña. La primera vez te pide
+activar el segundo factor con una aplicación de códigos (QR) y te da 10 códigos de respaldo.
+```
+
+Si dice que ya existe un usuario, es que ya se creó: para cambiarle la contraseña,
+`sudo adelcloud-test admin panel-contrasena`.
+
+### 16.9 Entrar por primera vez
+
+Necesitas en el teléfono una aplicación de códigos: Google Authenticator, Microsoft Authenticator, 1Password o
+cualquiera que lea un QR de «autenticación de dos pasos».
+
+1. Abre `https://cloud-admin.sicrat.com` (en el teléfono o en la computadora) y entra con tu correo y tu
+   contraseña.
+2. **Debes ver** «Activa el segundo factor», con un código QR. Escanéalo con la aplicación. Aparece como «ADEL POS
+   Cloud» con tu correo.
+3. Escribe el código de 6 números que te muestra la aplicación y presiona **Activar**. Marca «Recordar este
+   dispositivo 30 días» solo si es un equipo tuyo.
+4. **Debes ver** «Guarda tus códigos de respaldo»: diez códigos. **Guárdalos en un lugar seguro**, fuera del
+   teléfono (en tu administrador de contraseñas, por ejemplo): no se vuelven a mostrar. Cada uno te deja entrar una
+   vez si pierdes el teléfono. Marca «Ya los guardé en un lugar seguro» y presiona **Entrar al panel**.
+5. **Debes ver** la pantalla **Inicio**: las sucursales por estado (la de prueba, «Centro», en verde, «Al día») y
+   la marca «Entorno: test».
+6. Abre **Más › Bitácora del panel**. **Debes ver** tu entrada, «Segundo factor activado» y «Contraseña
+   correcta», con **tu dirección IP pública** (la de tu casa u oficina, no `127.0.0.1`), y antes «Usuario del panel
+   creado (terminal)», con tu usuario del VPS.
+
+Si en la bitácora todas las entradas dicen `127.0.0.1`, falta `ADELCLOUD_TRUSTED_PROXIES=127.0.0.1` en
+`config.env` (anexo B).
+
+Las reglas del acceso, por si las necesitas: la sesión se cierra sola tras **12 horas sin uso**; **cinco intentos
+fallidos en 15 minutos** (de contraseña o de código) bloquean ese usuario y esa dirección durante 15 minutos, y
+dejan una alerta; **si pierdes el teléfono y los códigos**, en el VPS:
+`sudo adelcloud-test admin panel-2fa-restablecer`, y el panel te pide activar el segundo factor otra vez.
+
+### 16.10 Comprobar la conexión automática con el simulador
+
+Con la carpeta del simulador del paso 12 (`$HOME/adelcloud-sim-prueba`), que está vinculada a «Centro» con una
+clave. Para probar la conexión automática con su misma licencia, se desvincula desde el panel y se vuelve a
+conectar sin clave. **Por el camino se prueba también el candado:** desvincular desde la nube apaga la conexión
+automática de esa sucursal.
+
+**En la Mac**, desde la raíz del repositorio, primero solo consulta:
+
+```bash
+go build -o dist/pos-simulator ./tools/pos-simulator
+SIM="$HOME/adelcloud-sim-prueba"
+dist/pos-simulator vincular-auto --carpeta "$SIM" --url https://cloud.sicrat.com --solo-consultar
+```
+
+**Debes ver**, al final:
+
+```
+Esta instalación ya está vinculada con la sucursal «Centro» de la cuenta «Restaurante de prueba»: vincular conserva la vinculación.
+Solo se consultó: no se vinculó. …
+```
+
+**En el panel:** Cuentas › Sucursales › **Centro** › **Desvincular**. Para confirmar, escribe `Centro`. **Debes
+ver** que la sección «Conectar una computadora» dice «Conexión automática apagada».
+
+**En la Mac**, consulta otra vez:
+
+```bash
+dist/pos-simulator vincular-auto --carpeta "$SIM" --url https://cloud.sicrat.com --solo-consultar
+```
+
+**Debes ver:**
+
+```
+La nube no puede vincular en automático (auto_link_disabled): Esta sucursal no admite la conexión automática. Pide una clave de conexión.
+Error: no se vinculó en automático (auto_link_disabled).
+…
+```
+
+**En el panel:** en la misma sucursal, enciende **Conexión automática**.
+
+**En la Mac**, ahora sí, vincula sin clave y sube los datos (la vinculación es nueva, así que la carga inicial
+empieza otra vez):
+
+```bash
+dist/pos-simulator vincular-auto --carpeta "$SIM" --url https://cloud.sicrat.com
+dist/pos-simulator historial --carpeta "$SIM"
+dist/pos-simulator operar --carpeta "$SIM" --cuentas 3
+dist/pos-simulator estado --carpeta "$SIM"
+```
+
+**Debes ver**:
+
+- de `vincular-auto`: `La nube encontró la sucursal «Centro» de la cuenta «Restaurante de prueba».`, el aviso, y
+  `Instalación vinculada con la sucursal «Centro» de la cuenta «Restaurante de prueba».`;
+- de `historial`: `Carga inicial completa: …` y `El corte de control posterior a la carga inicial cuadra: …`;
+- de `operar`: un lote `live` con `en cuarentena 0`;
+- de `estado`: `Vinculada:          sí, con la sucursal «Centro» …`, `Función cloud:      activa (active)`,
+  `Carga inicial:      completa, …` y `En cuarentena:      0 registros`.
+
+**En el panel**, **Alertas** muestra «Se vinculó una instalación a la sucursal» para «Centro»; en su **Detalle**,
+`"method": "auto"`. Y en Centro, «Computadora vinculada» trae el `server_id` del simulador.
+
+Con esto el VPS queda en la `1.1.0-rc.1`, con el panel.
+
+### 16.11 Volver atrás
+
+**Regresar solo el programa (lo normal).** La `1.0.0` funciona con la base ya migrada: la `0003` solo agrega
+tablas y una columna con valor por omisión (se comprobó en la Mac: la API `1.0.0` sobre una base con la `0003`
+recibe lotes, cuadra cortes, hace la limpieza y lista alertas). No se pierde nada de lo recibido.
+
+**En el VPS:**
+
+```bash
+sudo systemctl disable --now adelcloud-test-panel.service
+sudo rm /etc/nginx/sites-enabled/cloud-admin.sicrat.com
+sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl stop adelcloud-test-api.service
+sudo install -o root -g root -m 0755 /srv/adelpos-cloud/test/bin/adelcloud.anterior /srv/adelpos-cloud/test/bin/adelcloud
+sudo systemctl start adelcloud-test-api.service
+adelcloud-test version
+curl -s https://cloud.sicrat.com/api/health; echo
+```
+
+**Debes ver** el `syntax is ok` de Nginx, `adelcloud 1.0.0` y `{"status":"ok","environment":"test"}`.
+
+Lo que queda y no estorba: las tablas del panel (sin usarse), la unidad del panel (deshabilitada), el sitio en
+`sites-available` y el certificado. Para volver a la `1.1.0-rc.1`, se instala otra vez el programa (16.3, y
+`migrate` dirá que la base ya estaba al día) y se repiten 16.4 y el enlace de 16.5.
+
+**Regresar también la base** solo si algo la dañó: primero la base, al respaldo de 16.3 (paso 11.4, poniendo en
+`ULTIMO` ese respaldo), y después el programa, con los comandos de arriba. Se pierde lo que la nube recibió entre
+la actualización y el regreso; los puntos de venta lo vuelven a subir (paso 11.4).
+
+---
+
 ## Anexo A. El día a día
 
 | Para | Comando (en el VPS) |
@@ -1526,6 +1950,11 @@ con regresar el programa.
 | Ver los registros en cuarentena de una sucursal | `sudo adelcloud-test admin cuarentena --sucursal EL-ID` |
 | Contar los registros de una sucursal, por tipo, y ver los lotes del historial anterior con su estado | `sudo adelcloud-test admin registros --sucursal EL-ID` |
 | Todos los comandos de administración | `adelcloud-test admin ayuda` |
+| Ver si el panel está arriba | `systemctl is-active adelcloud-test-panel.service` |
+| Ver el diario del panel | `sudo journalctl -u adelcloud-test-panel.service -n 50 --no-pager` |
+| Reiniciar el panel | `sudo systemctl restart adelcloud-test-panel.service` |
+| Cambiar la contraseña del panel (cierra todas sus sesiones) | `sudo adelcloud-test admin panel-contrasena` |
+| Restablecer el segundo factor (si se perdieron el teléfono y los códigos) | `sudo adelcloud-test admin panel-2fa-restablecer` |
 | Ver cuándo corren la limpieza y el respaldo | `systemctl list-timers 'adelcloud-test-*' --no-pager` |
 | Ver los respaldos | `sudo ls -lh /srv/adelpos-cloud/test/backup` |
 | Ver el tamaño de la base | `cd /tmp && sudo -u postgres psql -At -c "SELECT pg_size_pretty(pg_database_size('adelcloud_test'))"` |
@@ -1534,7 +1963,12 @@ Cada renglón del diario de la API es una petición: la ruta, el estado, el cód
 tardó, la dirección de quien llamó y el `server_id` de la instalación. **Nunca** trae el contenido de los lotes,
 las licencias ni las firmas.
 
-Cada comando de `admin` que cambia algo queda en la bitácora de la nube, con el usuario que llamó a `sudo`.
+Cada comando de `admin` que cambia algo queda en la bitácora de la nube, con el usuario que llamó a `sudo`. Lo
+que se hace en el panel queda en esa misma bitácora, como `panel:` y el correo, y además en la bitácora del panel
+(**Más › Bitácora del panel**), con la dirección IP y el navegador.
+
+Cada renglón del diario del panel es una petición: la ruta, el estado, el código de error si lo hubo, cuánto tardó
+y la dirección de quien llamó. **Nunca** trae contraseñas, códigos ni cookies.
 
 ---
 
@@ -1556,7 +1990,34 @@ vuelve a intentar cada 5 segundos, así que el mensaje se repite.
 | `no se pudo escuchar en 127.0.0.1:8710` | Otro programa usa el puerto | Paso 1.5 |
 
 **`sudo nginx -t` falla con `[::]:80`.** El VPS no tiene IPv6. Borra el renglón `listen [::]:80;` de
-`/etc/nginx/sites-available/cloud.sicrat.com` y repite `sudo nginx -t`.
+`/etc/nginx/sites-available/cloud.sicrat.com` (o de `cloud-admin.sicrat.com`, si es el panel) y repite
+`sudo nginx -t`.
+
+**El panel no arranca.** Mira por qué: `sudo journalctl -u adelcloud-test-panel.service -n 20 --no-pager`. Las
+causas de la tabla de la API aplican igual, y además:
+
+| El diario dice | Qué pasó | Qué hacer |
+| --- | --- | --- |
+| `la base no está lista para el panel (¿faltó «adelcloud migrate» de la 1.1.0?)` | Falta la migración `0003` | `sudo adelcloud-test migrate` (paso 16.3) |
+| `ADELCLOUD_PANEL_LISTEN debe ser distinta de ADELCLOUD_LISTEN` | Las dos direcciones son la misma | Quita `ADELCLOUD_PANEL_LISTEN` de `config.env` (vale `127.0.0.1:8711`) |
+| `no se pudo escuchar en 127.0.0.1:8711` | Otro programa usa el puerto | `sudo ss -ltnp 'sport = :8711'` dice cuál |
+
+**`https://cloud-admin.sicrat.com` responde `502 Bad Gateway`.** Nginx funciona, pero el panel no: revisa
+`systemctl is-active adelcloud-test-panel.service` y su diario.
+
+**El panel dice «La petición no viene del panel.»** El panel compara el encabezado `Origin` del navegador con el
+nombre del sitio, que le pasa Nginx. Pasa si el sitio de Nginx no trae `proxy_set_header Host $host;`, o si se
+entra con otro nombre. Copia otra vez el archivo del sitio (paso 16.5) y corre de nuevo Certbot (16.6).
+
+**En la bitácora del panel todas las entradas dicen `127.0.0.1`.** Falta `ADELCLOUD_TRUSTED_PROXIES=127.0.0.1` en
+`config.env`. Sin eso, además, cinco errores de cualquiera bloquean a todos.
+
+**El panel dice «Demasiados intentos».** Hubo cinco fallos de contraseña o de código en 15 minutos, desde tu
+dirección o con tu usuario: espera 15 minutos. Queda una alerta en el panel. Si no fuiste tú, cambia la contraseña
+(`sudo adelcloud-test admin panel-contrasena`).
+
+**Perdiste el teléfono y los códigos de respaldo.** `sudo adelcloud-test admin panel-2fa-restablecer`. Al entrar,
+el panel te pide activar el segundo factor otra vez.
 
 **`https://cloud.sicrat.com/api/health` responde `502 Bad Gateway`.** Nginx funciona, pero la API no: revisa
 `systemctl is-active adelcloud-test-api.service` y su diario.
@@ -1630,12 +2091,14 @@ sudo adelcloud-test admin listar
 Solo si se quiere desinstalar. **Borra la base y los respaldos de la nube de pruebas.** No toca nada más del VPS.
 
 ```bash
-sudo systemctl disable --now adelcloud-test-api.service adelcloud-test-maintenance.timer adelcloud-test-backup.timer
+sudo systemctl disable --now adelcloud-test-api.service adelcloud-test-panel.service adelcloud-test-maintenance.timer adelcloud-test-backup.timer
 sudo rm /etc/systemd/system/adelcloud-test-*.service /etc/systemd/system/adelcloud-test-*.timer
 sudo systemctl daemon-reload
 sudo rm /etc/nginx/sites-enabled/cloud.sicrat.com /etc/nginx/sites-available/cloud.sicrat.com
+sudo rm /etc/nginx/sites-enabled/cloud-admin.sicrat.com /etc/nginx/sites-available/cloud-admin.sicrat.com
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot delete --cert-name cloud.sicrat.com
+sudo certbot delete --cert-name cloud-admin.sicrat.com
 cd /tmp
 sudo -u postgres dropdb adelcloud_test
 sudo -u postgres psql -c "DROP ROLE adelcloud_test_app" -c "DROP ROLE adelcloud_test_owner"
@@ -1645,4 +2108,4 @@ sudo rm /usr/local/bin/adelcloud-test
 sudo deluser --system adelcloud-test
 ```
 
-PostgreSQL 18 se queda instalado. El registro DNS se borra en el proveedor.
+PostgreSQL 18 se queda instalado. Los registros DNS (`cloud` y `cloud-admin`) se borran en el proveedor.

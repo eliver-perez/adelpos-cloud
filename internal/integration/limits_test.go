@@ -505,7 +505,7 @@ func TestForbiddenColumnIsNotKeptAnywhere(t *testing.T) {
 	rows, err := cloud.database.Owner.Query(ctx, `
 		SELECT table_schema, table_name
 		FROM information_schema.tables
-		WHERE table_schema IN ('core', 'ingest', 'facts', 'ops') AND table_type = 'BASE TABLE'
+		WHERE table_schema IN ('core', 'ingest', 'facts', 'ops', 'panel') AND table_type = 'BASE TABLE'
 		ORDER BY table_schema, table_name`)
 	if err != nil {
 		t.Fatal(err)
@@ -699,7 +699,7 @@ func expectValueNotKept(t *testing.T, cloud *testCloud, leaked string) (bodies i
 	rows, err := cloud.database.Owner.Query(ctx, `
 		SELECT table_schema, table_name
 		FROM information_schema.tables
-		WHERE table_schema IN ('core', 'ingest', 'facts', 'ops') AND table_type = 'BASE TABLE'
+		WHERE table_schema IN ('core', 'ingest', 'facts', 'ops', 'panel') AND table_type = 'BASE TABLE'
 		ORDER BY table_schema, table_name`)
 	if err != nil {
 		t.Fatal(err)

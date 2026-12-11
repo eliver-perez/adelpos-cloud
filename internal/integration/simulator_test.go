@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	cloudcontract "adelpos.example/cloud-contract"
+
 	"github.com/eliver-perez/adelpos-cloud/internal/alerts"
 	"github.com/eliver-perez/adelpos-cloud/internal/httpapi"
 	"github.com/eliver-perez/adelpos-cloud/tools/pos-simulator/sim"
@@ -673,4 +675,113 @@ func tail(text string, lines int) string {
 		all = all[len(all)-lines:]
 	}
 	return strings.Join(all, "\n")
+}
+
+// TestSimulatorLinksAutomatically recorre con el simulador la conexión automática (contrato,
+// sección 5 bis), como la hará AD-EL POS: sin sucursal no hay con quién vincular; con la
+// sucursal creada con su license_id, consulta y vincula sin clave; una segunda computadora
+// necesita la aprobación del propietario; y desvincular desde la nube apaga la bandera.
+func TestSimulatorLinksAutomatically(t *testing.T) {
+	cloud := newLocalCloud(t, simulatorStart, httpapi.Limits{})
+	pos := newSimulator(t, cloud)
+	ctx := testContext(t)
+	first := filepath.Join(t.TempDir(), "sim-auto-a")
+	second := filepath.Join(t.TempDir(), "sim-auto-b")
+
+	pos.ok("identidad", "crear", "--carpeta", first)
+	licenseID := outputField(t, pos.ok("licencia-dev", "--carpeta", first), "license_id")
+
+	// Sin sucursal con ese license_id: la consulta lo dice y sugiere crearla o usar una clave.
+	output := pos.fails("branch_not_ready", "vincular-auto", "--carpeta", first, "--url", cloud.server.URL, "--solo-consultar")
+	if !strings.Contains(output, "sucursal-crear") || !strings.Contains(output, "vincular --clave") {
+		t.Errorf("el rechazo debía decir qué hacer:\n%s", output)
+	}
+
+	// Con la sucursal creada, la consulta muestra la cuenta y la sucursal, y no vincula.
+	owner := cloud.createTenant("Restaurante Automático", licenseID)
+	output = pos.ok("vincular-auto", "--carpeta", first, "--url", cloud.server.URL, "--solo-consultar")
+	if !strings.Contains(output, "La nube encontró la sucursal") || !strings.Contains(output, "Solo se consultó") {
+		t.Errorf("la consulta no dijo lo esperado:\n%s", output)
+	}
+	if links := cloud.count("SELECT count(*) FROM core.links"); links != 0 {
+		t.Fatalf("la consulta no debía vincular y hay %d vinculaciones", links)
+	}
+
+	// Vincula en automático, sube su carga inicial y el corte posterior cuadra.
+	output = pos.ok("vincular-auto", "--carpeta", first, "--url", cloud.server.URL)
+	if !strings.Contains(output, "Aviso: al conectar") || !strings.Contains(output, "Instalación vinculada con la sucursal") {
+		t.Errorf("la vinculación automática no dijo lo esperado:\n%s", output)
+	}
+	if outputField(t, output, "Función cloud") != "activa" {
+		t.Errorf("la vinculación no dejó activa la función cloud:\n%s", output)
+	}
+	if method := cloud.count("SELECT count(*) FROM ops.audit WHERE action = 'link.create' AND detail->>'method' = 'auto'"); method != 1 {
+		t.Errorf("la bitácora debía decir que la vinculación fue automática: %d", method)
+	}
+	if output := pos.ok("historial", "--carpeta", first, "--cuentas", "8", "--legacy-ventas", "0"); !strings.Contains(output, postLoadMatch) {
+		t.Errorf("la carga inicial no terminó con un corte que cuadra:\n%s", tail(output, 10))
+	}
+	pos.expectSameAccounts(first, owner.BranchID)
+
+	// Otra vez: ya estaba vinculada y conserva su vinculación.
+	output = pos.ok("vincular-auto", "--carpeta", first, "--url", cloud.server.URL)
+	if !strings.Contains(output, "ya está vinculada") {
+		t.Errorf("debía decir que ya estaba vinculada:\n%s", output)
+	}
+	if links := cloud.count("SELECT count(*) FROM core.links"); links != 1 {
+		t.Errorf("debía quedar la misma vinculación y hay %d", links)
+	}
+
+	// Una segunda computadora con la licencia transferida: hace falta la aprobación.
+	pos.ok("identidad", "crear", "--carpeta", second)
+	pos.ok("licencia-dev", "--carpeta", second, "--licencia", licenseID, "--revision", "2")
+	output = pos.fails("replacement_pending_approval", "vincular-auto", "--carpeta", second, "--url", cloud.server.URL, "--solo-consultar")
+	if !strings.Contains(output, "sin --solo-consultar") {
+		t.Errorf("la consulta debía decir cómo pedir la aprobación:\n%s", output)
+	}
+	if pending := cloud.count("SELECT count(*) FROM core.link_replacements"); pending != 0 {
+		t.Errorf("la consulta no debía guardar ninguna solicitud y hay %d", pending)
+	}
+	output = pos.fails("replacement_pending_approval", "vincular-auto", "--carpeta", second, "--url", cloud.server.URL)
+	if !strings.Contains(output, "guardó la solicitud") {
+		t.Errorf("la vinculación debía decir que guardó la solicitud:\n%s", output)
+	}
+	var requestID string
+	if err := cloud.database.Owner.QueryRow(ctx,
+		"SELECT id::text FROM core.link_replacements WHERE status = 'pending'").Scan(&requestID); err != nil {
+		t.Fatalf("debía quedar una solicitud pendiente: %v", err)
+	}
+	// La primera computadora sigue enviando mientras el propietario decide.
+	pos.ok("operar", "--carpeta", first, "--cuentas", "2")
+
+	// Aprobada: la consulta avisa del reemplazo y la vinculación lo hace.
+	if _, err := cloud.admin.DecideReplacement(ctx, owner.BranchID, requestID, true); err != nil {
+		t.Fatal(err)
+	}
+	output = pos.ok("vincular-auto", "--carpeta", second, "--url", cloud.server.URL, "--solo-consultar")
+	if !strings.Contains(output, "reemplazará") {
+		t.Errorf("la consulta debía avisar del reemplazo:\n%s", output)
+	}
+	pos.ok("vincular-auto", "--carpeta", second, "--url", cloud.server.URL)
+	if replaced := cloud.count("SELECT count(*) FROM core.links WHERE unlink_reason = 'replaced'"); replaced != 1 {
+		t.Errorf("la vinculación de la primera computadora debía cerrarse con «replaced»: %d", replaced)
+	}
+	if used := cloud.count("SELECT count(*) FROM core.link_replacements WHERE status = 'used'"); used != 1 {
+		t.Errorf("la solicitud debía quedar usada: %d", used)
+	}
+	pos.fails("installation_unlinked", "operar", "--carpeta", first, "--cuentas", "1")
+
+	// Desvincular desde la nube apaga la conexión automática: la computadora no vuelve sola.
+	if _, err := cloud.admin.Unlink(ctx, owner.BranchID, cloudcontract.UnlinkByAdmin); err != nil {
+		t.Fatal(err)
+	}
+	output = pos.fails("auto_link_disabled", "vincular-auto", "--carpeta", second, "--url", cloud.server.URL)
+	if !strings.Contains(output, "sucursal-auto --estado encendida") {
+		t.Errorf("el rechazo debía decir cómo encenderla:\n%s", output)
+	}
+	if _, err := cloud.admin.SetAutoLink(ctx, owner.BranchID, true); err != nil {
+		t.Fatal(err)
+	}
+	pos.ok("vincular-auto", "--carpeta", second, "--url", cloud.server.URL)
+	pos.expectNoTrouble()
 }

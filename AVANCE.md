@@ -715,11 +715,301 @@ exacto contra la candidata 2: `git diff v1.0.0-rc.2 v1.0.0 -- contracts/v1/`.
 
 ---
 
+## Etapa 3 — Panel de administración y conexión automática (`1.1.0-rc.1`)
+
+**Estado: terminada** el 11 de diciembre de 2026. Versión **`1.1.0-rc.1`** del programa y del contrato, etiqueta
+propuesta `v1.1.0-rc.1`. Lo que falta es lo que le toca al propietario («Lo que le toca al propietario», más abajo).
+
+**Prompt:** `docs/ETAPAS/ETAPA_3_PANEL_Y_CONEXION_AUTOMATICA.md`. La etapa empieza sobre el commit `1c2b66f`
+(etiqueta `v1.0.0`).
+
+### Qué cambia, en corto
+
+- **Un punto de venta se puede conectar sin clave.** Si su licencia trae `cloud` y el propietario ya creó su
+  sucursal en la nube con ese `license_id`, el punto de venta consulta a la nube, muestra un aviso y, con «Aceptar
+  y conectar», queda vinculado. La clave CLD sigue igual, como el camino manual. Es la versión 1.1.0 del contrato:
+  solo agrega, y un punto de venta hecho para la `1.0.0` sigue funcionando sin tocar nada.
+- **Nunca reemplaza sola a otra computadora.** Si la sucursal ya tiene otra, el punto de venta pide el cambio y el
+  propietario lo aprueba o lo rechaza en el panel; la aprobación sirve 7 días y solo para esa computadora. Cada
+  sucursal tiene un interruptor «Conexión automática», y desvincular desde la nube lo apaga.
+- **El panel de administración**, en `https://cloud-admin.sicrat.com`, hace lo que hacía `adelcloud admin` por
+  terminal (cuentas, sucursales, claves, desvincular, licencia, alertas) y además: el estado de cada sucursal de un
+  vistazo, las solicitudes de cambio de computadora, el interruptor, la seguridad del acceso y la bitácora. Está
+  pensado primero para el teléfono. La terminal sigue funcionando igual.
+- **Un solo usuario, creado desde la terminal,** con contraseña y segundo factor obligatorio (una aplicación de
+  códigos, TOTP), 10 códigos de respaldo y «Recordar este dispositivo 30 días». Las sesiones duran 12 horas, cinco
+  fallos en 15 minutos bloquean 15 minutos, y todo queda en la bitácora con la IP.
+- **El panel es el mismo programa** (`adelcloud panel`) en otro proceso y otro puerto local (`127.0.0.1:8711`),
+  detrás de su propio sitio de Nginx. `cloud.sicrat.com` no responde ninguna ruta del panel. Lo del navegador va
+  ya compilado dentro del programa: el VPS no necesita Node.
+- **El VPS se actualiza con el paso 16** de la guía de instalación: el registro DNS, una migración nueva (`0003`),
+  un servicio, un sitio de Nginx con su certificado y el usuario del panel.
+
+El detalle del contrato, pieza por pieza, está en `contracts/v1/CAMBIOS.md`, sección 8.
+
+### Qué se hizo
+
+| Parte | Dónde |
+| --- | --- |
+| 17 decisiones tomadas al programar, cada una con su motivo | `docs/DECISIONS.md`, de D-116 a D-132 |
+| La conexión automática en el contrato: la sección 5 bis, los tres códigos nuevos (§7.2), el límite de las consultas (§16.2) y la versión (§17.4) | `contracts/v1/CONTRATO_NUBE_ADEL_POS.md`, `CAMBIOS.md` §8, `openapi.yaml`, `schemas/` |
+| La referencia del contrato: los dos mensajes firmados, `AutoLinkCheck`, `AutoLink` y los códigos | `contracts/v1/reference/` (`messages.go`, `client.go`, `errors.go`, sus pruebas) |
+| Los vectores: la sección nueva `auto_link_proofs`, con tres firmas buenas y cinco que deben fallar | `contracts/v1/fixtures/vectors.json`, `contracts/v1/generate-fixtures/signatures.go` |
+| Las dos rutas en el servicio, las comprobaciones en orden, el reemplazo con aprobación y la bandera | `internal/linking/auto.go` y `linking.go`, `internal/httpapi/public.go`, `internal/state/` |
+| La migración: la bandera, las solicitudes de reemplazo, el esquema `panel` y sus permisos | `migrations/0003_panel_y_conexion_automatica.sql` |
+| El simulador se conecta en automático (`vincular-auto`, y `--solo-consultar` para solo consultar) | `tools/pos-simulator/sim/commands.go` |
+| El servidor del panel: acceso, sesiones, CSRF, límite de intentos, encabezados, la API JSON y la bitácora | `internal/panel/`, `internal/panelauth/` (contraseña, TOTP y códigos), `internal/cli/panel.go` |
+| Lo que el panel comparte con la terminal: las mismas funciones para las dos | `internal/admin/` |
+| Los comandos del usuario del panel: `panel-usuario-crear`, `panel-contrasena` y `panel-2fa-restablecer` | `internal/cli/admin.go` y `panel.go` |
+| El navegador: React, TypeScript y Vite, sin minimizar, compilado dentro del programa | `web/admin/` (`src/` y `dist/`), `scripts/build-panel.sh` |
+| Un cliente de terminal de la API del panel, para la prueba de punta a punta | `tools/panel-client/` |
+| La prueba de punta a punta: la sucursal se crea desde la API del panel, el simulador se conecta en automático y hay un cambio de computadora aprobado en el panel | `scripts/e2e-local.sh` |
+| La guía de integración: la sección 1 bis (siete partes), la 16.4 y ajustes | `docs/INTEGRACION_ADEL_POS.md` |
+| La instalación: el servicio del panel, el sitio de Nginx, las variables y el paso 16 | `deploy/`, `docs/DEPLOY_TEST_UBUNTU_24_04.md` |
+| Seguridad, arquitectura y `README.md`, al día | `docs/SECURITY.md` (2.10 y 2.11 nuevas), `docs/ARQUITECTURA.md` (2.1 nueva), `README.md` |
+
+### Las pruebas que pide el prompt (§6)
+
+| Qué | Dónde |
+| --- | --- |
+| Conexión automática: cada fila de la tabla 3.3 y la consulta en cada caso | `TestAutoLinkChecks`, en `internal/integration/autolink_test.go` |
+| Vincular, y el reemplazo: sin aprobación, aprobado, rechazado, aprobación vencida y aprobación de otro par | `TestAutoLinkSuccess` y `TestAutoLinkReplacement` |
+| La bandera: se apaga al desvincular desde el panel y no con `by_installation` | `TestAutoLinkFlag` |
+| Una firma de consulta no sirve para vincular, ni al revés, ni la de la clave manual | `TestAutoLinkSignaturesDoNotCross`, y `TestAutoLinkProofs` en la referencia, contra los vectores |
+| El límite de las consultas | `TestAutoLinkLimits` |
+| Panel: contraseña y TOTP (código repetido, fuera de ventana) | `TestPanelLoginAndSecondFactor`, en `internal/integration/panel_test.go`, y `internal/panelauth/` |
+| Códigos de respaldo de un solo uso, dispositivo recordado (vence a los 30 días, se puede quitar), sesión que vence | `TestPanelBackupCodes`, `TestPanelRememberedDevice`, `TestPanelSessionExpiry` |
+| Límite de intentos, CSRF, que sin sesión nada responde | `TestPanelLockout`, `TestPanelCSRFAndOrigin`, `TestPanelRequiresSession` |
+| Cada acción queda en la bitácora; cambiar la contraseña | `TestPanelActions`, `TestPanelPasswordChange` |
+| El escucha público no tiene rutas del panel, ni el del panel las de la API | `TestPanelAndAPICommandsKeepTheirRoutes`, en `panel_cli_test.go` |
+| Los comandos del usuario del panel | `TestPanelUserCommands` |
+| El navegador: compila sin errores de TypeScript y lo compilado no trae nada en línea | `scripts/build-panel.sh` y `TestCompiledPanel`, en `web/admin/embed_test.go` |
+| Las pantallas, a 375 px y a 1280 px | La revisión visual (abajo) |
+| Punta a punta | `scripts/e2e-local.sh` |
+
+### Revisión de cierre
+
+Corrida completa el 11 de diciembre de 2026:
+
+| Qué | Resultado |
+| --- | --- |
+| `gofmt -l .` y `go vet ./...` (los tres módulos) | Sin nada que reportar |
+| `go mod tidy` | Pasó `golang.org/x/crypto` (argon2id) y `golang.org/x/term` (leer la contraseña sin mostrarla) a las dependencias directas, y quitó 4 renglones sobrantes de `go.sum`. Las versiones no cambian. Después se repitieron las pruebas |
+| `ADELCLOUD_REQUIRE_DB=1 go test ./...`, contra el clúster local | Pasan los 24 paquetes con pruebas (eran 21) |
+| Lo mismo con `-race` en `internal/integration` | Pasa (2 min 1 s) |
+| `cd contracts/v1/reference && go test ./...` | Pasa, con `TestAutoLinkProofs` |
+| Regenerar `vectors.json` | Idéntico al guardado |
+| `go run ./tools/contract-schemas -check` | 58 archivos generados al día |
+| `scripts/validate-contract.sh --with-service` | Válido: 60 esquemas, y 1,491 respuestas reales del servicio y 112 ejemplos de error los cumplen |
+| `scripts/build-panel.sh` (con `npm ci`) y `go test ./web/admin/` | Compila sin errores de TypeScript, el JavaScript sale idéntico al guardado en `web/admin/dist/`, y la prueba pasa |
+| `scripts/e2e-local.sh` | Todo bien: 31 pasos en 53 segundos (eran 23). Las alertas que deja son las que provoca a propósito: 6 `link_created`, 3 `data_restored`, 3 `records_missing_after_restore`, 2 `legacy_batch_replaced`, 2 `replaced_installation_active`, 1 `link_replacement_requested`, 1 `clock_skew` y 1 `sequence_conflict` |
+| Compilar para el VPS (Linux, sin cgo) | Compila |
+| Los dos sitios de Nginx | Probados con Nginx de Homebrew en la Mac: cada sitio responde solo lo suyo, los encabezados llegan, el CSRF pasa a través del proxy, y un cuerpo grande recibe `413` |
+| Volver a la `1.0.0` | La `1.0.0`, compilada desde su etiqueta, funciona sobre la base ya migrada con la `0003` (D-132) |
+| La versión | `1.1.0-rc.1` en el programa, la referencia, `record-types.json`, `openapi.yaml` y los vectores. Ningún `"1.0.0"` en el código |
+| Sin secretos ni datos personales | Se revisaron los 122 archivos que cambian o entran: ninguna llave privada, contraseña, correo ni IP. Las cadenas de conexión son las de ejemplo o enmascaradas, y ya estaban |
+| Sin enlaces rotos | 97 enlaces entre documentos, 4 con ancla: ninguno roto en los documentos propios. Sigue el de la copia del contrato de licencias, que no se modifica |
+| La prueba de volumen | No se repitió: `internal/records` no cambió, y en `internal/ingest` solo cambió dónde se arma la respuesta `cloud_inactive` (la misma respuesta, fuera del camino de cada registro) |
+
+### La revisión visual
+
+Se tomaron capturas con Chrome sin ventana: las tres pantallas de acceso (entrar, activar el segundo factor y los
+códigos de respaldo), las diez pantallas del panel a 375 px y a 1280 px, un diálogo de confirmación, y el modo
+oscuro de tres pantallas a los dos anchos. Son 31 capturas por ronda, y hubo tres rondas. Lo que se corrigió:
+
+- **El filtro de estado de las sucursales se salía de la pantalla del teléfono.** Abajo de 900 px ahora es una
+  lista desplegable; arriba, botones de 44 px de alto, el tamaño de un dedo.
+- **La tabla de registros por tipo no cabía en el teléfono.** Ahí es una lista, y en los dos anchos queda plegada
+  bajo «Ver N tipos · N registros».
+- **Los conteos decían «1 sucursales».** Ahora el singular y el plural salen bien en todo el panel.
+- **Las alertas, en el teléfono:** el título y su estado se acomodan sin encimarse, y el detalle y el botón
+  «Atender» van al pie de cada alerta.
+- **La bitácora:** el navegador se muestra solo cuando se conoce, un programa que no es navegador dice «Otro
+  programa», y la hora no se parte en dos renglones.
+- Una falla del propio script de capturas (las barras fijas aparecían a media página) se corrigió en el script; no
+  era del panel.
+
+El script de capturas reporta cualquier error de la consola del navegador: no reportó ninguno.
+
+### Cada archivo que cambió
+
+Contra la etiqueta `v1.0.0` (`git diff --stat v1.0.0`): 64 archivos cambian y 58 entran, 35 de ellos en `web/admin/`. Fuera de lo que pide el prompt no se tocó nada.
+
+| Archivos | Por qué cambiaron |
+| --- | --- |
+| `contracts/v1/` (contrato, `CAMBIOS.md`, `README.md`, `openapi.yaml`, `schemas/`, `reference/`, `generate-fixtures/`, vectores) | La conexión automática y la versión. Los 55 esquemas por tipo no cambian |
+| `migrations/0003_panel_y_conexion_automatica.sql` (nuevo), `internal/db/upgrade_test.go` | La migración y su prueba de actualización |
+| `internal/linking/` (`auto.go` nuevo), `internal/httpapi/`, `internal/state/`, `internal/wire/`, `internal/alerts/`, `internal/ingest/ingest.go` | Las dos rutas, el reemplazo con aprobación, la bandera, la alerta `link_replacement_requested` y su límite. En `ingest.go` la respuesta `cloud_inactive` se arma ahora en `internal/state`, para usarla también aquí |
+| `internal/panel/` y `internal/panelauth/` (nuevos), `internal/cli/panel.go` (nuevo), `cmd/adelcloud/main.go` | El servidor del panel |
+| `internal/admin/`, `internal/cli/admin.go`, `cli.go`, `service.go`, `internal/maintenance/` | Lo que el panel comparte con la terminal, los comandos del usuario del panel, la versión, y el mantenimiento diario cierra las sesiones vencidas del panel y borra las viejas |
+| `internal/config/` | Las variables del panel |
+| `internal/integration/` (`autolink_test.go`, `panel_test.go` y `panel_cli_test.go` nuevos), `internal/testdb/` | Las pruebas del §6 |
+| `tools/pos-simulator/sim/` | `vincular-auto` y sus pruebas |
+| `tools/panel-client/` (nuevo), `scripts/e2e-local.sh` | La prueba de punta a punta |
+| `web/admin/` (nuevo), `scripts/build-panel.sh` (nuevo) | El navegador, compilado y embebido |
+| `scripts/validate-contract.cjs`, `tools/contract-schemas/main.go` | Validar las rutas nuevas, y la versión |
+| `go.mod`, `go.sum` | argon2id y la lectura de la contraseña (`golang.org/x/crypto` y `golang.org/x/term`) |
+| `deploy/` (`adelcloud-test-panel.service` y `cloud-admin.sicrat.com.conf` nuevos, `test.env.example`, `adelcloud-test`, `README.md`) | La instalación del panel |
+| `docs/INTEGRACION_ADEL_POS.md`, `docs/DEPLOY_TEST_UBUNTU_24_04.md`, `docs/SECURITY.md`, `docs/ARQUITECTURA.md`, `docs/DECISIONS.md` | Las guías, la seguridad, la arquitectura y D-116 a D-132 |
+| `README.md`, `AVANCE.md`, `docs/REANUDAR.md` | El estado |
+| `docs/ETAPAS/ETAPA_3_PANEL_Y_CONEXION_AUTOMATICA.md` (nuevo) | El prompt de esta etapa, del propietario |
+
+### Decisiones tomadas sin consultar
+
+Están en `docs/DECISIONS.md`, de la D-116 a la D-132, cada una con su motivo:
+
+| Decisión | Qué |
+| --- | --- |
+| D-116 | El panel es otro comando del mismo programa (`adelcloud panel`), en su propio servicio y en `127.0.0.1:8711` |
+| D-117 | Lo compilado del navegador va dentro del programa, y `web/admin/dist/` entra al repositorio: el VPS no necesita Node |
+| D-118 | El panel entra a la base como el usuario `app`, con la seguridad por renglón |
+| D-119 | Las tablas del panel van en un esquema propio, `panel` |
+| D-120 | La bitácora del panel es `panel.audit`; lo que cambia una cuenta va además a `ops.audit` |
+| D-121 | Los fallos y bloqueos de acceso dejan alertas en `panel.alerts` |
+| D-122 | La contraseña con argon2id, el TOTP estándar (SHA-1, 30 segundos, 6 dígitos) y los códigos de respaldo con argon2id |
+| D-123 | Sesiones, dispositivos recordados y CSRF: la base guarda solo el SHA-256 de cada token |
+| D-124 | El límite de intentos se guarda en la base, por IP y por correo |
+| D-125 | Qué se hace desde el panel y qué solo desde la terminal (recuperar el acceso, por ejemplo) |
+| D-126 | La forma de la respuesta de la consulta `POST /api/v1/links/auto/check` |
+| D-127 | Dos precisiones al orden de las comprobaciones de la conexión automática |
+| D-128 | Las solicitudes de reemplazo: una tabla, sus estados y su vencimiento |
+| D-129 | La bandera «Conexión automática»: encendida al crear la sucursal y en las que ya existen al migrar |
+| D-130 | La API del panel: sus rutas, los pasos del ingreso y qué consultas van a la bitácora |
+| D-131 | El navegador: pocas dependencias, versiones exactas, nada en línea, nada guardado en el navegador |
+| D-132 | La instalación del panel: su servicio, su sitio de Nginx y cómo volver atrás sin restaurar la base |
+
+### Lo que conviene que el propietario sepa
+
+- **Hay un archivo suelto de 17 MB en la raíz del proyecto,** sin seguimiento en git. Su nombre es un usuario y la
+  IP del VPS, separados por `@`: parece un `scp` al que le faltó el `:`, que copió el programa a un archivo local
+  en vez de al VPS. No se tocó. **No debe entrar al repositorio, que es público:** su nombre publicaría la IP del
+  VPS. Conviene borrarlo antes del commit, y no usar `git add .` mientras siga ahí.
+- **El logo del panel es un marcador de texto** («AD» sobre un cuadro azul petróleo, más «AD-EL POS»), porque no
+  hay un archivo del logo en el proyecto. Cambiarlo es reemplazar el componente `Logo` de
+  `web/admin/src/components/Layout.tsx` y `web/admin/public/favicon.svg`, y volver a compilar (D-131).
+- **Cambiar el navegador del panel necesita Node en la Mac** (`scripts/build-panel.sh`), y el resultado
+  (`web/admin/dist/`) se sube al repositorio. El VPS solo recibe el programa. Lo compilado pesa 736 KB porque no se
+  minimiza, como pide la regla del proyecto.
+- **El secreto del segundo factor se guarda tal cual en la base,** porque el panel lo necesita para revisar cada
+  código. Quien tuviera un respaldo de la base podría generar códigos, pero le faltaría la contraseña, que solo se
+  guarda como argon2id (`docs/SECURITY.md`, 1.3).
+- **Si pierdes el teléfono:** entra con uno de los 10 códigos de respaldo, o restablece el segundo factor desde el
+  VPS con `sudo adelcloud-test admin panel-2fa-restablecer` (guía de instalación, anexo B). Guarda los códigos
+  fuera del teléfono.
+- **Las sucursales que ya existen quedan con la conexión automática encendida al migrar** (D-129). En el VPS solo
+  hay las del simulador. Si alguna no debe conectarse sola, se apaga en el panel.
+- **Tu correo no está en ningún archivo del repositorio.** Lo escribes tú al crear el usuario (paso 16.8).
+- **No se pudo probar aquí** lo que solo existe en el VPS: las unidades de systemd (la Mac no tiene systemd), el
+  certificado y el paso 16 completo, igual que los pasos anteriores de la guía. El panel sí corrió en la Mac, en
+  la prueba de punta a punta y en las capturas, y los sitios de Nginx se probaron con Nginx de Homebrew.
+- **La conexión automática solo se ha probado con el simulador.** Lo que AD-EL POS debe revisar contra su código
+  está en la guía de integración, 16.4; de esa revisión sale la `1.1.0` definitiva.
+- **El prompt de esta etapa entra al repositorio público** (`docs/ETAPAS/`), como los anteriores.
+
+### Lo que le toca al propietario
+
+1. **Borrar el archivo suelto de la raíz** (el de 17 MB, cuyo nombre lleva la IP del VPS), o moverlo fuera del
+   proyecto, para que no entre en el commit.
+2. **Revisar y subir el código**, con la etiqueta `v1.1.0-rc.1`. El mensaje de commit propuesto está abajo.
+3. **Sacar el commit de la etiqueta** (`git rev-parse v1.1.0-rc.1`) y ponerlo en el mensaje para AD-EL POS.
+4. **Poner el registro DNS** en el proveedor del dominio: tipo `A`, nombre `cloud-admin`, apuntando a la IP del VPS
+   (la misma de `cloud`). Es el paso 16.1, y tiene que estar antes del certificado.
+5. **Actualizar el VPS** con el paso 16 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`, «Actualizar de 1.0.0 a 1.1.0-rc.1
+   y poner el panel»: copiar `deploy/` (16.2); compilar, respaldo, instalar y migrar (16.3); el servicio del panel
+   (16.4); el sitio de Nginx (16.5) y su certificado (16.6); comprobar que cada sitio responde solo lo suyo (16.7);
+   crear tu usuario (16.8), entrar, activar el segundo factor y guardar los códigos (16.9); y la prueba con el
+   simulador (16.10). Si algo sale mal, 16.11 dice cómo volver atrás.
+6. **Llevar a la conversación de AD-EL POS** el mensaje de abajo, después de subir la etiqueta y, de preferencia,
+   de actualizar el VPS, para que puedan probar contra `cloud.sicrat.com`.
+7. **Sigue pendiente de la etapa 1,** antes de recibir restaurantes reales: una copia de los respaldos fuera del
+   VPS, y el límite de 60 desafíos por minuto si se quiere una carga inicial más rápida.
+
+### Textos de la entrega
+
+**El SHA-256 del contrato** (`shasum -a 256 contracts/v1/CONTRATO_NUBE_ADEL_POS.md`):
+
+```text
+70fe346edac5271877bd48d458d88639cc0708f6d28c2a8316918d4edf2518f8
+```
+
+**El mensaje de commit propuesto** (la etiqueta es `v1.1.0-rc.1`):
+
+```text
+Etapa 3: panel de administración y conexión automática (1.1.0-rc.1)
+
+- Contrato v1, versión 1.1.0-rc.1: la conexión automática. Un punto de venta cuya licencia trae
+  cloud, y cuya sucursal ya está creada en la nube con su license_id, se vincula sin clave de
+  conexión. Solo agrega: un punto de venta de la 1.0.0 sigue igual. El detalle está en
+  contracts/v1/CAMBIOS.md, sección 8.
+- Servicio: POST /api/v1/links/auto/check y POST /api/v1/links/auto, el reemplazo de
+  computadora con aprobación del propietario y la bandera «Conexión automática» por sucursal.
+  Vectores: la sección auto_link_proofs.
+- Panel de administración (adelcloud panel, para cloud-admin.sicrat.com): React, TypeScript y
+  Vite, compilado dentro del programa; un usuario con contraseña argon2id, segundo factor TOTP
+  obligatorio, códigos de respaldo y dispositivo recordado; sesiones de 12 horas, CSRF, límite
+  de intentos y bitácora con la IP.
+- Migración 0003: la bandera, las solicitudes de reemplazo y el esquema panel.
+- Simulador: vincular-auto. Punta a punta: la sucursal se crea desde el panel y el simulador
+  se conecta en automático.
+- Guía de integración: la sección 1 bis y la 16.4. Guía de instalación: el paso 16, para
+  actualizar el VPS de la 1.0.0 a la 1.1.0-rc.1 y poner el panel.
+- Decisiones D-116 a D-132.
+```
+
+**El mensaje para la conversación de AD-EL POS,** listo para pegar (falta poner el commit):
+
+```text
+La nube publicó la candidata 1 de la versión 1.1.0 del contrato v1: `1.1.0-rc.1`, etiqueta
+`v1.1.0-rc.1` del repositorio de ADEL POS Cloud, carpeta `contracts/v1/`.
+
+- Commit de la etiqueta: <pegar aquí el resultado de `git rev-parse v1.1.0-rc.1`>
+- SHA-256 de `contracts/v1/CONTRATO_NUBE_ADEL_POS.md`:
+  70fe346edac5271877bd48d458d88639cc0708f6d28c2a8316918d4edf2518f8
+
+Qué cambió: la conexión automática. Si la licencia de la instalación trae `cloud` y el
+propietario ya creó la sucursal en la nube con ese `license_id`, el punto de venta se puede
+vincular sin clave de conexión, después de que una persona acepta un aviso. Es opcional y solo
+agrega: lo que hiciste con la `1.0.0` sigue funcionando igual, y la clave de conexión sigue
+siendo el camino manual.
+
+Dónde leerlo (aquí no se repite):
+
+1. **Qué cambió, pieza por pieza:** `contracts/v1/CAMBIOS.md`, sección 8 (8.1 en corto, 8.2 cada
+   cambio y dónde está, 8.3 qué te toca).
+2. **En el contrato:** la sección nueva 5 bis (las dos rutas, los dos mensajes firmados, las
+   comprobaciones, el cambio de computadora con aprobación y la bandera), 7.2 (tres códigos
+   nuevos), 16.2 (el límite de las consultas) y 17.4.
+3. **Cómo hacerlo en AD-EL POS:** `docs/INTEGRACION_ADEL_POS.md`, sección 1 bis: cuándo consultar
+   (1 bis.1), los pasos (1 bis.2), qué mostrar con cada respuesta, con textos sugeridos
+   (1 bis.3), el botón y el aviso (1 bis.4), la respuesta de vincular y el cambio de computadora
+   (1 bis.5), desconectar (1 bis.6) y cómo probarla (1 bis.7). Hay ajustes en 0, 1.1, 1.3, 1.4,
+   9, 15.2 y 15.3.
+
+Qué te toca en tu etapa N3:
+
+1. Copiar `contracts/v1/` sin cambios, en la etiqueta `v1.1.0-rc.1`. El cambio exacto se ve con
+   `git diff v1.0.0 v1.1.0-rc.1 -- contracts/v1/`.
+2. Correr `cd contracts/v1/reference && go test ./...`. Tu código debe pasar también la sección
+   `auto_link_proofs` de los vectores, incluidas las cinco firmas que deben fallar.
+3. Hacer la conexión automática siguiendo la guía 1 bis. Con `branch_not_ready`,
+   `auto_link_disabled`, `replacement_pending_approval` o cualquier otro error, ofrece la clave
+   de conexión.
+4. Contestar las cuatro preguntas de la guía 16.4.
+5. Revisar esta candidata contra tu código, como hiciste con la `1.0.0`, y decir qué cambiarías.
+   De esa revisión sale la versión definitiva `1.1.0`.
+
+Para probar contra la nube de prueba (`cloud.sicrat.com`), pide al propietario que cree la
+sucursal con el `license_id` de tu instalación de prueba.
+```
+
+---
+
 ## Lo que sigue
 
 | Etapa | Qué |
 | --- | --- |
-| En AD-EL POS | La tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea». AD-EL POS lo estimó en dos etapas (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
-| Portal | Cuentas con contraseña; que el dueño vincule y desvincule sus sucursales; avisos por correo. El panel de administración irá en `cloud-admin.sicrat.com` |
+| En AD-EL POS | Su etapa N3: la conexión automática con la guía 1 bis, y la revisión de la `1.1.0-rc.1` contra su código. Además, lo que ya tenía en curso: la tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea» (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
+| Contrato `1.1.0` | Con la revisión de AD-EL POS, la versión definitiva `1.1.0`, como pasó con la `1.0.0` |
+| Portal | Cuentas con contraseña; que el dueño vincule y desvincule sus sucursales; avisos por correo |
 | Reportes | Los reportes en línea, con el día comercial de cada restaurante |
 | Producción | Otro entorno, con las llaves de licencias de producción y respaldos fuera del servidor |

@@ -3,8 +3,10 @@
 Este documento explica qué puede salir mal, qué hace el servicio para evitarlo y qué riesgos se aceptan a
 sabiendas en esta etapa. Cada medida lleva su motivo.
 
-**Alcance.** Son las etapas 1 y 2 (contrato `1.0.0`): la nube **solo recibe** datos de los puntos de venta.
-Todavía no hay portal ni usuarios que consulten reportes. `cloud.sicrat.com` es el entorno `test`.
+**Alcance.** Son las etapas 1 a 3 (contrato `1.1.0-rc.1`): la nube **recibe** datos de los puntos de venta, que
+se conectan con una clave o con la **conexión automática** (2.10), y el propietario de AD-EL POS la administra
+desde la terminal o desde el **panel de administración** (2.11). Todavía no hay portal ni usuarios que consulten
+reportes. `cloud.sicrat.com` es el entorno `test`, y su panel, `cloud-admin.sicrat.com`.
 
 **Dónde está el detalle.** Las reglas exactas están en el contrato
 ([`contracts/v1/CONTRATO_NUBE_ADEL_POS.md`](../contracts/v1/CONTRATO_NUBE_ADEL_POS.md)); el porqué de cada una, en
@@ -32,8 +34,9 @@ Todavía no hay portal ni usuarios que consulten reportes. `cloud.sicrat.com` es
 | El servidor de licencias | Firma las licencias | La nube tiene solo sus **llaves públicas**. Nunca lo consulta |
 | La API de la nube | Verifica y guarda | Un usuario de la base sin permiso de borrar. Ninguna llave privada |
 | PostgreSQL | Guarda los datos, separados por cuenta | Escucha solo en la propia máquina |
-| Nginx | Publica la API con HTTPS | El certificado |
-| El personal de AD-EL POS | Crea cuentas, sucursales y claves; desvincula | `sudo` en el VPS |
+| El panel de administración | Lo mismo que los comandos de administración, desde un navegador | El mismo usuario de la base que la API. Su propio proceso y su propia dirección (`127.0.0.1:8711`) |
+| Nginx | Publica la API con HTTPS en `cloud.sicrat.com`, y el panel en `cloud-admin.sicrat.com` | Los certificados |
+| El personal de AD-EL POS | Crea cuentas, sucursales y claves; desvincula; aprueba cambios de computadora | `sudo` en el VPS, y el único usuario del panel (contraseña y segundo factor) |
 
 ### 1.3 Los secretos que existen
 
@@ -44,6 +47,10 @@ Todavía no hay portal ni usuarios que consulten reportes. `cloud.sicrat.com` es
 | La contraseña del usuario de la aplicación | `/srv/adelpos-cloud/test/shared/config.env` | Solo `root` (`0600`) |
 | La contraseña del usuario dueño de la base | `/srv/adelpos-cloud/test/shared/owner.env` | Solo `root` (`0600`). La API nunca la recibe |
 | La llave del certificado HTTPS | `/etc/letsencrypt`, la maneja Certbot | Solo `root` |
+| La contraseña del usuario del panel | La sabe el propietario. La base guarda solo su hash argon2id (D-122) | Nadie: el hash no se puede revertir |
+| El secreto del segundo factor (TOTP) | En la aplicación de códigos del propietario, y en la base (`panel.users`), tal cual: hace falta para revisar cada código | Quien lea la base con el usuario dueño, o un respaldo (4.4) |
+| Los códigos de respaldo del panel | Los guarda el propietario; se muestran una sola vez. La base guarda solo su hash argon2id | Nadie |
+| Las sesiones y los dispositivos recordados del panel | En cookies del navegador (`HttpOnly`, `Secure`). La base guarda solo su SHA-256 (D-123) | El navegador que las recibió |
 
 **La nube no tiene ninguna llave privada propia:** no firma nada, solo verifica. Quien se llevara todo lo que hay
 en el VPS no podría hacerse pasar por una instalación ni por el servidor de licencias.
@@ -66,6 +73,8 @@ petición y está dentro de su licencia).
 | 2.7 | Una cuenta que ve datos de otra | La sucursal sale de la vinculación, no de la petición; y PostgreSQL separa las cuentas renglón por renglón |
 | 2.8 | Bombas de descompresión | Se descomprime con tope, y solo después de verificar la firma |
 | 2.9 | Abuso de peticiones | Límites por dirección y por instalación, tamaños y tiempos máximos, y la API sin salida directa a internet |
+| 2.10 | Una computadora que se conecta sola a una sucursal ajena | Dos candados: la licencia firmada para esa computadora y la sucursal que el propietario creó con ese `license_id`. Nunca reemplaza sola a otra computadora |
+| 2.11 | Alguien que entra al panel | Contraseña y segundo factor obligatorio, límite de intentos, cookies estrictas, CSRF, CSP, y cada acción en la bitácora con su IP |
 
 ### 2.1 Clave de conexión robada
 
@@ -322,6 +331,88 @@ estrechos para quien quiere probar claves: con 5 rechazos por hora y 60 bits de 
   distingue entre nunca vinculada, vinculada y desvinculada (con su fecha y su motivo). No revela ningún dato
   del restaurante.
 
+### 2.10 La conexión automática: entrar sin clave
+
+**Qué podría pasar.** Una computadora se conecta, sin clave de conexión, a una sucursal que no es la suya; o
+reemplaza a la computadora que ya envía los datos de una sucursal.
+
+**Qué lo detiene** (contrato, sección 5 bis; D-126 a D-129).
+
+1. **Dos candados, que pone gente distinta.** La conexión automática exige las dos cosas a la vez:
+   - **la licencia**, que firma el servidor de licencias: vigente, hecha para **el par que la presenta**, con la
+     función `cloud` activa o en su gracia. Quien la presenta prueba, con una firma sobre un desafío nuevo, que
+     tiene la llave privada de ese par. Una licencia copiada de otra computadora no sirve: nombra a su par;
+   - **la sucursal**, que crea el propietario de AD-EL POS con **ese** `license_id`. Sin esa sucursal, la nube
+     responde `branch_not_ready` y no vincula.
+
+   Es la misma prueba que pide la vinculación con clave (2.1, punto 1), sin la clave. La clave solo decía a qué
+   sucursal se quería entrar; aquí lo dice el `license_id`, que el propietario registró.
+2. **Nunca reemplaza sola a otra computadora.** Si la sucursal ya está conectada desde otra instalación, la nube
+   responde `replacement_pending_approval`, guarda una solicitud y crea la alerta `link_replacement_requested`. El
+   propietario la aprueba o la rechaza en el panel; la aprobación vale solo para **ese** par y por 7 días. Mientras
+   tanto, la computadora conectada sigue enviando.
+3. **Se apaga por sucursal.** Cada sucursal tiene la bandera «Conexión automática». Desvincular desde la nube la
+   apaga: una computadora que el propietario desconectó a propósito no vuelve a entrar sola. Con la bandera
+   apagada solo sirve la clave.
+4. **Una persona acepta en el punto de venta.** La consulta no vincula ni escribe nada; muestra la cuenta y la
+   sucursal, y el punto de venta vincula solo cuando alguien acepta el aviso (contrato, sección 5 bis.1).
+5. **Firmas que no se mezclan.** La consulta y la vinculación firman mensajes con su propio primer renglón,
+   distinto del de la vinculación con clave: una firma de una no sirve para otra (2.3).
+6. **Límites.** La consulta, 60 por hora por dirección IP; la vinculación comparte los de la vinculación con clave
+   (10 por hora, 5 rechazadas por hora). Se nota igual: cada vinculación crea la alerta `link_created`, que dice
+   que fue automática.
+
+**Motivo.** Sin clave, el restaurante se conecta solo al contratar, sin esperar a que alguien le dicte un código.
+Lo que de verdad protege a la vinculación con clave (la licencia y la llave de la instalación) sigue igual, y lo
+que la clave aportaba (a qué sucursal) lo aporta el propietario al crear la sucursal.
+
+**Límites aceptados.**
+
+- **El `license_id` lo escribe el propietario.** Si se equivoca y registra el de otro cliente, la instalación
+  dueña de esa licencia podría conectarse a la sucursal equivocada. Antes de aceptar, su pantalla le muestra el
+  nombre de la cuenta y de la sucursal; y la vinculación deja la alerta `link_created`.
+- **La consulta le dice a quien tiene la licencia** el nombre de su cuenta y de su sucursal. Es lo que se le
+  muestra para que acepte; quien no tiene la llave del par no recibe nada (su firma falla antes).
+
+### 2.11 El panel de administración
+
+**Qué podría pasar.** Alguien entra al panel y crea sucursales, genera claves, desvincula computadoras o aprueba
+un cambio de computadora; o hace que el navegador del propietario lo haga por él.
+
+**Qué lo detiene** (D-116 a D-125, D-130).
+
+| Medida | Cómo |
+| --- | --- |
+| **Un solo usuario** | Se crea solo desde la terminal del VPS (`panel-usuario-crear`), y no puede haber otro. No hay registro ni recuperación por correo |
+| **Contraseña** | De 12 a 200 caracteres. Se guarda con argon2id (64 MiB, 3 pasadas): un respaldo robado no la revela |
+| **Segundo factor obligatorio** | TOTP de 6 dígitos (RFC 6238). La primera vez, el panel no deja pasar sin activarlo. Un código ya usado no sirve otra vez |
+| **10 códigos de respaldo** | De un solo uso, guardados como hash; se muestran una vez. Regenerarlos pide la contraseña |
+| **«Recordar este dispositivo 30 días»** | Solo se salta el código, nunca la contraseña. Se ven en el panel (navegador, último uso, IP) y se quitan uno por uno o todos |
+| **Sesiones** | Vencen a las 12 horas sin uso (a los 15 minutos si falta el código). Cambiar la contraseña o restablecer el segundo factor cierra todas y olvida todos los dispositivos |
+| **Límite de intentos** | Al quinto fallo de contraseña o de código en 15 minutos, por IP o por correo, 15 minutos de espera sin revisar nada. Los fallos y los bloqueos quedan en la bitácora y crean una alerta |
+| **Cookies** | `__Host-…`, `HttpOnly`, `Secure`, `SameSite=Strict`, sin dominio. Un token nuevo cada vez que la sesión avanza de paso |
+| **CSRF** | Todo lo que cambia algo exige el token de la sesión en un encabezado, JSON, y el mismo origen |
+| **Encabezados** | CSP estricta (`script-src 'self'` y `style-src 'self'`, sin `unsafe-inline`; `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `nosniff`, aislamiento de origen (`Cross-Origin-Opener-Policy` y `-Resource-Policy`), `Permissions-Policy`, HSTS (Nginx) y `noindex` (`X-Robots-Tag` y `robots.txt`) |
+| **Acciones peligrosas** | Suspender una cuenta, desvincular, cambiar la licencia de una sucursal vinculada y aprobar un cambio de computadora piden escribir el nombre. Rechazarlo solo pide confirmar: no cambia nada que ya funcione |
+| **Bitácora** | Todo queda en `panel.audit`, con la IP y el navegador: entradas, fallos, consultas y acciones. Lo que cambia una cuenta queda además en `ops.audit`, como `panel:<correo>` |
+| **Separado de la API** | Otro proceso, otra dirección local y otro sitio de Nginx: ninguna ruta del panel existe en `cloud.sicrat.com`, ni al revés. Un problema del panel no detiene la recepción de datos |
+| **La misma separación por cuenta** | Usa el usuario de la base de la API, sin permiso de borrar, y lee cada cuenta dentro de su propia transacción, con la seguridad por renglón (2.7; D-118) |
+
+**Motivo.** El panel puede hacer lo mismo que `sudo` en el VPS con los datos de las cuentas, desde cualquier
+lugar: la contraseña sola no basta, y lo que se haga queda a la vista.
+
+**Límites aceptados.**
+
+- **Sin restricción por IP:** el propietario no tiene una dirección fija. La defensa es el segundo factor y el
+  límite de intentos.
+- **Quien conozca el correo puede bloquear al propietario 15 minutos,** fallando cinco veces (D-124). Desde la
+  terminal del VPS se puede seguir administrando.
+- **Un solo usuario, sin roles.** Quien entra puede todo lo que hace el panel.
+- **El secreto del segundo factor está en la base** (1.3): quien se llevara la base y además supiera la
+  contraseña podría generar códigos. La contraseña no se puede sacar del hash.
+- **El panel no ve el contenido de los registros:** muestra conteos, estados y problemas, igual que los comandos de
+  administración (5.3).
+
 ---
 
 ## 3. Otras medidas del servidor
@@ -340,7 +431,8 @@ de otra cuenta ni borrar su rastro.
 
 En el VPS, la API corre con un usuario sin privilegios y con las protecciones de systemd: todo el disco de solo
 lectura, sin acceso a `/home`, sin permisos especiales, solo las llamadas al sistema de un servicio normal y la
-red limitada a la propia máquina (D-084). PostgreSQL escucha solo en `localhost`, y la API también (D-058).
+red limitada a la propia máquina (D-084). PostgreSQL escucha solo en `localhost`, y la API también (D-058). El
+panel corre igual, en su propio servicio, con las mismas protecciones y su propio tope de memoria.
 
 **Motivo.** La API es lo único que recibe datos de internet. Si tuviera una falla, quien la aprovechara quedaría
 dentro de un proceso que no puede escribir en disco ni conectarse a otro lado.
@@ -352,6 +444,8 @@ instalación las comprueba paso a paso en el VPS.
 
 - **La API** anota, de cada petición: el método, la ruta, el estado, el código de error, los milisegundos, la
   dirección IP y el `server_id`. **Nunca** anota cuerpos, firmas, claves de conexión ni licencias.
+- **El panel** anota, de cada petición: el método, la ruta, el estado, el código de error, los milisegundos y la
+  dirección IP. **Nunca** anota contraseñas, códigos, cookies ni tokens.
 - **PostgreSQL** anota las sentencias lentas, pero **nunca los valores de sus parámetros** (D-082). Como todos
   los datos viajan como parámetros, su registro no guarda datos de los restaurantes.
 - **Las contraseñas de la base** se crean con una sesión que no registra las sentencias con error (D-081).
@@ -406,10 +500,13 @@ contrato, públicas a propósito, y una nube real no confía en ellas (sección 
 ### 3.7 Bitácora y alertas
 
 - **La bitácora** (`ops.audit`) guarda cada comando de administración con quien lo ejecutó (el usuario que llamó
-  a `sudo`), y cada vinculación, desvinculación y licencia entregada.
+  a `sudo`, o `panel:<correo>` si fue desde el panel), y cada vinculación, desvinculación y licencia entregada.
+- **La bitácora del panel** (`panel.audit`) guarda todo lo que pasa en el panel, con la IP y el navegador
+  (2.11). Se ve en el mismo panel (**Más › Bitácora del panel**).
 - **Las alertas** (anexo A del contrato) son lo que la nube observa: una vinculación nueva, una copia del equipo,
-  un respaldo restaurado, un corte que no cuadra, un reloj mal puesto. Se consultan con
-  `sudo adelcloud-test admin alertas`.
+  un respaldo restaurado, un corte que no cuadra, un reloj mal puesto, una computadora que pide reemplazar a
+  otra. Se consultan en el panel (**Alertas**) o con `sudo adelcloud-test admin alertas`. Los fallos y bloqueos
+  del acceso al panel son alertas del panel (`panel_access_failed`, `panel_access_locked`; D-121).
 
 **Límite.** En esta etapa nadie recibe un aviso: las alertas hay que consultarlas. Avisar al dueño del
 restaurante es trabajo de una etapa posterior.
@@ -477,6 +574,10 @@ desafíos y de las claves, que usan la hora de la nube.
 | No hay un comando para borrar los datos de una cuenta | 5.4 |
 | La nube guarda una columna que el contrato no conoce, y no reconoce la identidad reservada de soporte | 3.4 |
 | La nube no guarda ni comprueba que el dueño aceptó el aviso antes de conectar | 5.4 |
+| Un `license_id` mal escrito al crear una sucursal la abre a la conexión automática de otra licencia | 2.10 |
+| El panel no tiene restricción por IP, y quien conozca el correo puede bloquearlo 15 minutos | 2.11 |
+| El panel tiene un solo usuario, sin roles | 2.11 |
+| El secreto del segundo factor está en la base | 1.3 y 2.11 |
 
 ---
 
@@ -518,9 +619,10 @@ producto, variante, categoría y complementos, con esas indicaciones).
 
 ### 5.3 Quién puede verlos
 
-En esta etapa, **solo quien tiene `sudo` en el VPS**. No hay portal, y la API no entrega datos de los
-restaurantes. Los comandos de administración muestran conteos, estados y problemas, no el contenido de los
-registros: para verlo hay que consultar la base con el usuario dueño.
+En esta etapa, **solo el propietario de AD-EL POS**: quien tiene `sudo` en el VPS y el único usuario del panel.
+No hay portal, y la API no entrega datos de los restaurantes. Los comandos de administración y el panel muestran
+conteos, estados y problemas, no el contenido de los registros: para verlo hay que consultar la base con el
+usuario dueño.
 
 ### 5.4 El aviso antes de conectar, y lo que queda pendiente
 
@@ -560,5 +662,9 @@ Todos los comandos se corren en el VPS. Cada uno queda en la bitácora.
 | Se filtró una contraseña de la base | Cambiarla: anexo C de la guía de instalación |
 | Una dirección está abusando del servicio | Bloquearla en Nginx o en el cortafuegos del VPS. La dirección está en el registro: `journalctl -u adelcloud-test-api` |
 | Se perdieron o se dañaron datos de la nube | Restaurar el respaldo: paso 11 de la guía de instalación |
+| Se sospecha que alguien conoce la contraseña del panel | `sudo adelcloud-test admin panel-contrasena`: cierra todas las sesiones y olvida los dispositivos. Revisar **Más › Bitácora del panel** |
+| Se perdió el teléfono del segundo factor | Entrar con un código de respaldo y quitar los dispositivos recordados. Sin códigos: `sudo adelcloud-test admin panel-2fa-restablecer` |
+| Hay que cerrar el panel de inmediato | `sudo systemctl stop adelcloud-test-panel.service`. La API sigue recibiendo datos |
+| Llega una solicitud de cambio de computadora que nadie esperaba | Rechazarla en el panel y, si se repite, apagar la conexión automática de esa sucursal (2.10) |
 
 Para ver qué pasó: `sudo adelcloud-test admin alertas --todas` y `sudo adelcloud-test admin listar`.

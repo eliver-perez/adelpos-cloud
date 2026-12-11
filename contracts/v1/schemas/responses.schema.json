@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adelpos.example/cloud-contract/v1/schemas/responses.schema.json",
   "title": "Respuestas",
-  "description": "Las respuestas 200 de la nube (contrato, secciones 4, 5.6, 6.4, 8.7, 13, 14 y 15). Cada esquema está en $defs. Una versión 1.x posterior puede agregar campos y valores nuevos de «reason»: el punto de venta ignora los campos que no conoce. Las respuestas de error están en error.schema.json.",
+  "description": "Las respuestas 200 de la nube (contrato, secciones 4, 5.6, 5 bis.6, 6.4, 8.7, 13, 14 y 15). Cada esquema está en $defs. Una versión 1.x posterior puede agregar campos y valores nuevos de «reason»: el punto de venta ignora los campos que no conoce. Las respuestas de error están en error.schema.json.",
   "$defs": {
     "Health": {
       "title": "Salud del servicio",
@@ -267,7 +267,7 @@
     },
     "LinkResponse": {
       "title": "Respuesta de vincular",
-      "description": "La respuesta 200 de POST /api/v1/links (contrato, sección 5.6).",
+      "description": "La respuesta 200 de POST /api/v1/links (contrato, sección 5.6) y de POST /api/v1/links/auto (contrato, sección 5 bis.7).",
       "type": "object",
       "required": ["link", "cloud", "data", "clock", "server_time"],
       "properties": {
@@ -289,6 +289,116 @@
         }
       },
       "additionalProperties": true
+    },
+    "AutoLinkTarget": {
+      "title": "Sucursal de la conexión automática",
+      "description": "El objeto «link» de la consulta de conexión automática: la sucursal a la que quedaría (o ya está) vinculada la instalación (contrato, sección 5 bis.6).",
+      "type": "object",
+      "required": ["account_name", "branch_name", "replaces_installation"],
+      "properties": {
+        "account_name": {
+          "description": "El nombre de la cuenta, para mostrarlo antes de vincular.",
+          "type": "string"
+        },
+        "branch_name": {
+          "description": "El nombre de la sucursal, para mostrarlo antes de vincular.",
+          "type": "string"
+        },
+        "replaces_installation": {
+          "description": "true si vincular cerraría la vinculación de otra computadora. Solo pasa con un reemplazo aprobado por el propietario para este par (contrato, sección 5 bis.8).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "AutoLinkCheckResponse": {
+      "title": "Respuesta de la consulta de conexión automática",
+      "description": "La respuesta 200 de POST /api/v1/links/auto/check (contrato, sección 5 bis.6): qué pasaría al vincular con POST /api/v1/links/auto. La consulta no escribe nada; solo consume su desafío.",
+      "type": "object",
+      "required": ["result", "link", "error", "cloud", "server_time"],
+      "properties": {
+        "result": {
+          "description": "«ready»: se puede vincular. «already_linked»: este par ya está vinculado a esa sucursal, y vincular conserva la vinculación. «rejected»: vincular respondería el error de «error».",
+          "type": "string",
+          "enum": ["ready", "already_linked", "rejected"]
+        },
+        "link": {
+          "description": "La sucursal, con «ready» y «already_linked». null con «rejected».",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AutoLinkTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Con «rejected», el mismo objeto «error» que respondería la vinculación (contrato, sección 7.1). null en los demás casos.",
+          "oneOf": [
+            {
+              "$ref": "error.schema.json#/properties/error"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cloud": {
+          "description": "El estado de la función cloud con la licencia presentada (contrato, sección 15.3). null si la licencia no es válida para el par.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Cloud"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "required": ["result"],
+            "properties": {
+              "result": {
+                "const": "rejected"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "link": {
+                "type": "null"
+              },
+              "error": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": true
+          },
+          "else": {
+            "properties": {
+              "link": {
+                "type": "object"
+              },
+              "error": {
+                "type": "null"
+              },
+              "cloud": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
     },
     "StatusResponse": {
       "title": "Estado",

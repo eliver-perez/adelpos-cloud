@@ -1,7 +1,7 @@
 package main
 
-// Secciones 1 a 4 de vectors.json: la clave de conexión, las pruebas de vinculación, las
-// firmas de peticiones y los casos de firma que deben fallar.
+// Secciones 1 a 4 de vectors.json: la clave de conexión, las pruebas de vinculación (con
+// clave y automáticas), las firmas de peticiones y los casos de firma que deben fallar.
 
 import (
 	"encoding/binary"
@@ -172,6 +172,132 @@ func linkProofCases(fixtures *licenseFixtures) []any {
 			otherCode, first, base),
 		build("signed_for_another_license", "Se firmó con otra licencia: no se puede cambiar la licencia de una prueba ya firmada.",
 			otherLicense, first, base),
+	}
+}
+
+// Las dos rutas de la conexión automática, como se nombran en los vectores.
+const (
+	autoRouteCheck = "check"
+	autoRouteLink  = "link"
+)
+
+// autoLinkFields son los datos de una prueba de la conexión automática (versión 1.1.0).
+type autoLinkFields struct {
+	route       string // autoRouteCheck o autoRouteLink
+	environment string
+	host        string
+	challenge   string // etiqueta del desafío
+	pair        *installation
+	license     *license
+	posTime     string
+}
+
+// proof arma los datos del mensaje.
+func (fields autoLinkFields) proof() cloudcontract.AutoLinkProof {
+	return cloudcontract.AutoLinkProof{
+		Environment:           fields.environment,
+		Host:                  fields.host,
+		ChallengeID:           fixedUUID("challenge " + fields.challenge),
+		Nonce:                 fixedNonce(fields.challenge),
+		ServerID:              fields.pair.ServerID,
+		InstallationPublicKey: fields.pair.PublicKey,
+		LicenseJWS:            fields.license.JWS,
+		POSTime:               fields.posTime,
+	}
+}
+
+// message arma el mensaje que se firma en la ruta de los datos.
+func (fields autoLinkFields) message() []byte {
+	if fields.route == autoRouteCheck {
+		return cloudcontract.AutoLinkCheckMessage(fields.proof())
+	}
+	return cloudcontract.AutoLinkMessage(fields.proof())
+}
+
+// describe lista los datos tal como los ve la nube.
+func (fields autoLinkFields) describe() object {
+	proof := fields.proof()
+	return object{
+		{"route", fields.route},
+		{"environment", proof.Environment},
+		{"host", proof.Host},
+		{"challenge_id", proof.ChallengeID},
+		{"nonce", proof.Nonce},
+		{"installation", fields.pair.Name},
+		{"server_id", proof.ServerID},
+		{"installation_public_key", proof.InstallationPublicKey},
+		{"license", fields.license.Name},
+		{"license_jws_sha256", fields.license.SHA256},
+		{"pos_time", proof.POSTime},
+	}
+}
+
+// autoLinkProofCases arma la sección «auto_link_proofs» (versión 1.1.0): las pruebas de
+// posesión de POST /links/auto/check (route «check») y de POST /links/auto (route «link»).
+func autoLinkProofCases(fixtures *licenseFixtures) []any {
+	first := fixtures.Installations["installation-fixture-a"]
+	second := fixtures.Installations["installation-fixture-b"]
+	check := autoLinkFields{
+		route: autoRouteCheck, environment: vectorEnvironment, host: vectorHost, challenge: "autolink-check-1",
+		pair: first, license: fixtures.license("cloud-by-plan"), posTime: vectorPOSTime,
+	}
+	link := check
+	link.route = autoRouteLink
+	link.challenge = "autolink-1"
+
+	transfer := link
+	transfer.challenge = "autolink-2"
+	transfer.pair = second
+	transfer.license = fixtures.license("self-service-transfer-new")
+
+	// La consulta y la vinculación firmadas con el mismo desafío: solo cambia el prefijo.
+	checkSameChallenge := check
+	checkSameChallenge.challenge = link.challenge
+	linkSameChallenge := link
+	linkSameChallenge.challenge = check.challenge
+
+	otherLicense := link
+	otherLicense.license = fixtures.license("without-features")
+
+	// build arma un caso: lo firmado (signedMessage) contra lo que la nube recibe (presented).
+	build := func(name string, description string, signedMessage []byte, signer *installation, presented autoLinkFields) object {
+		proof := signer.sign(signedMessage)
+		message := presented.message()
+		valid := cloudcontract.VerifySignature(presented.pair.PublicKey, proof, message)
+		entry := object{{"name", name}, {"description", description}}
+		entry = append(entry, presented.describe()...)
+		return append(entry,
+			pair{"message", string(message)},
+			pair{"message_sha256", cloudcontract.SHA256Hex(message)},
+			pair{"proof", proof},
+			pair{"valid", valid},
+		)
+	}
+
+	// La prueba de una vinculación con clave hecha con el mismo desafío, la misma licencia y
+	// la misma hora: tampoco sirve para la conexión automática.
+	manual := linkFields{
+		environment: vectorEnvironment, host: vectorHost, challenge: link.challenge, pair: first,
+		linkCode: vectorLinkCode, license: link.license, posTime: vectorPOSTime,
+	}
+
+	return []any{
+		build("check_installation_a", "Consulta válida de installation-fixture-a con la licencia cloud-by-plan.",
+			check.message(), first, check),
+		build("link_installation_a", "Vinculación automática válida de installation-fixture-a con la licencia cloud-by-plan.",
+			link.message(), first, link),
+		build("link_installation_b", "Vinculación automática válida de installation-fixture-b con la licencia que recibió por transferencia.",
+			transfer.message(), second, transfer),
+		build("check_signature_used_to_link", "Se firmó la consulta (AUTOLINK-CHECK) y se presenta para vincular: no sirve.",
+			checkSameChallenge.message(), first, link),
+		build("link_signature_used_to_check", "Se firmó la vinculación (AUTOLINK) y se presenta para consultar: no sirve.",
+			linkSameChallenge.message(), first, check),
+		build("manual_link_signature_used", "Se firmó una vinculación con clave (LINK) con el mismo desafío: no sirve para la conexión automática.",
+			manual.message(), first, link),
+		build("signed_by_another_key", "La firmó installation-fixture-b, pero el par que se presenta es el de installation-fixture-a.",
+			link.message(), second, link),
+		build("signed_for_another_license", "Se firmó con otra licencia: no se puede cambiar la licencia de una prueba ya firmada.",
+			otherLicense.message(), first, link),
 	}
 }
 

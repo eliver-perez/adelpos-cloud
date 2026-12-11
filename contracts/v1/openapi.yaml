@@ -14,10 +14,11 @@ openapi: 3.1.0
 
 info:
   title: ADEL POS Cloud. Contrato v1 con AD-EL POS
-  version: 1.0.0
+  version: 1.1.0-rc.1
   summary: Lo que AD-EL POS envía a ADEL POS Cloud y lo que la nube responde.
   description: |
-    API del contrato v1, **versión `1.0.0`**.
+    API del contrato v1, **versión `1.1.0-rc.1`**: la `1.0.0` más la conexión automática (contrato, secciones 5 bis
+    y 17.4). Un punto de venta hecho para la `1.0.0` sigue funcionando igual.
 
     El contrato completo es `CONTRATO_NUBE_ADEL_POS.md`, en esta misma carpeta. Este archivo describe las rutas,
     los encabezados, los cuerpos, las respuestas y los errores. El contrato explica además cómo se arman los
@@ -28,6 +29,11 @@ info:
 
     1. **Vincular**, una sola vez: `POST /api/v1/challenges` con `purpose: "link"` y después
        `POST /api/v1/links` con la clave de conexión, la licencia y la prueba de posesión.
+
+       **O, sin clave** (conexión automática, desde la `1.1.0`): si la licencia trae la función `cloud` y la
+       sucursal ya tiene registrado su `license_id`, `POST /api/v1/links/auto/check` dice qué pasaría, y
+       `POST /api/v1/links/auto` vincula después de que una persona aceptó el aviso. Cada una con su propio
+       desafío `link`.
     2. **Cada petición posterior** va firmada: `POST /api/v1/challenges` con `purpose: "request"` y después la
        petición (`/status`, `/license`, `/batches` o `/unlink`) con los encabezados `X-AdelPOS-…`.
 
@@ -85,7 +91,7 @@ tags:
   - name: Servicio
     description: Vigilancia del servicio y entorno de la nube. El punto de venta la consulta antes de vincularse.
   - name: Vinculación
-    description: Pedir un desafío y vincular una instalación con su sucursal. Sin encabezados de firma.
+    description: Pedir un desafío y vincular una instalación con su sucursal, con clave de conexión o con la conexión automática. Sin encabezados de firma.
   - name: Peticiones firmadas
     description: Lo que hace una instalación ya vinculada. Cada petición lleva su propio desafío y su firma.
 
@@ -263,6 +269,191 @@ paths:
                   $ref: '#/components/examples/errorLicenseInvalid'
                 licenseNotAssigned:
                   $ref: '#/components/examples/errorLicenseNotAssigned'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/v1/links/auto/check:
+    post:
+      tags:
+        - Vinculación
+      operationId: checkAutoLink
+      summary: Consultar la conexión automática, sin vincular
+      description: |
+        Dice qué pasaría al vincular con `POST /api/v1/links/auto`, sin vincular. No lleva encabezados de firma:
+        la prueba de posesión (`proof`) va en el cuerpo y es la firma Ed25519 del mensaje
+        `ADELPOS-CLOUD-V1-AUTOLINK-CHECK`. Contrato, sección 5 bis. Agregada en la versión `1.1.0`.
+
+        Responde con un error solo si fallan las tres primeras comprobaciones: el formato de los campos (`400`),
+        el desafío (`401`) o la prueba de posesión (`401`). Desde ahí responde `200` con `result`:
+
+        - `ready`: se puede vincular. `link` trae el nombre de la cuenta y el de la sucursal, para mostrarlos
+          antes de vincular, y `replaces_installation`;
+        - `already_linked`: este par ya está vinculado a esa sucursal;
+        - `rejected`: vincular respondería el error que trae `error` (`license_invalid`, `cloud_inactive`,
+          `branch_not_ready`, `auto_link_disabled`, `installation_linked_elsewhere` o
+          `replacement_pending_approval`). El punto de venta ofrece la clave de conexión.
+
+        La consulta no escribe nada: su único efecto es consumir el desafío. Tiene su propio límite por
+        dirección IP, y un `rejected` no cuenta como vinculación rechazada (contrato, sección 16.2).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoLinkRequest'
+            examples:
+              check:
+                $ref: '#/components/examples/autoLinkCheckRequest'
+      responses:
+        '200':
+          description: Lo que pasaría al vincular.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutoLinkCheckResponse'
+              examples:
+                ready:
+                  $ref: '#/components/examples/autoLinkCheckReady'
+                readyReplacing:
+                  $ref: '#/components/examples/autoLinkCheckReadyReplacing'
+                alreadyLinked:
+                  $ref: '#/components/examples/autoLinkCheckAlreadyLinked'
+                branchNotReady:
+                  $ref: '#/components/examples/autoLinkCheckBranchNotReady'
+                replacementPending:
+                  $ref: '#/components/examples/autoLinkCheckReplacementPending'
+                licenseInvalid:
+                  $ref: '#/components/examples/autoLinkCheckLicenseInvalid'
+        '400':
+          description: El cuerpo no es un objeto JSON, o un campo falta o no tiene el formato correcto.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidField:
+                  $ref: '#/components/examples/errorInvalidRequestField'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/SmallBodyTooLarge'
+        '415':
+          $ref: '#/components/responses/SmallBodyUnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/v1/links/auto:
+    post:
+      tags:
+        - Vinculación
+      operationId: createAutoLink
+      summary: Vincular con la conexión automática
+      description: |
+        Vincula el par de la instalación con la sucursal que tiene registrado el `license_id` de su licencia, sin
+        clave de conexión. El punto de venta la llama solo después de que una persona aceptó el aviso. No lleva
+        encabezados de firma: la prueba de posesión (`proof`) va en el cuerpo y es la firma Ed25519 del mensaje
+        `ADELPOS-CLOUD-V1-AUTOLINK`. Contrato, sección 5 bis. Agregada en la versión `1.1.0`.
+
+        La nube comprueba, en este orden: el formato de los campos (`400`), el desafío (`401`), la prueba de
+        posesión (`401`), la licencia (`422 license_invalid`), que su función `cloud` esté activa
+        (`403 cloud_inactive`), que haya una sucursal activa con ese `license_id` (`404 branch_not_ready`), que
+        la sucursal admita la conexión automática (`409 auto_link_disabled`), que el par no esté vinculado a
+        otra sucursal (`409 installation_linked_elsewhere`) y que la sucursal no tenga otra instalación, salvo
+        que el propietario haya aprobado el reemplazo por este par (`409 replacement_pending_approval`). La
+        primera que falla decide el error.
+
+        - Si todo cuadra, hace lo mismo que `POST /api/v1/links` y responde igual.
+        - El mismo par, ya vinculado a esa sucursal, conserva su vinculación.
+        - `replacement_pending_approval` deja guardada una solicitud de reemplazo, que el propietario aprueba o
+          rechaza. Aprobada, vale 7 días para este par.
+        - Con `branch_not_ready`, `auto_link_disabled`, `replacement_pending_approval` y cualquier otro error, el
+          punto de venta ofrece la clave de conexión.
+        - Comparte los límites de vinculaciones con `POST /api/v1/links`, y cada rechazo cuenta como vinculación
+          rechazada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoLinkRequest'
+            examples:
+              link:
+                $ref: '#/components/examples/autoLinkRequest'
+      responses:
+        '200':
+          description: La instalación quedó vinculada (o conservó la vinculación que ya tenía con esa sucursal).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkResponse'
+              examples:
+                linked:
+                  $ref: '#/components/examples/linkResponse'
+        '400':
+          description: El cuerpo no es un objeto JSON, o un campo falta o no tiene el formato correcto.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidField:
+                  $ref: '#/components/examples/errorInvalidRequestField'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: La licencia es válida, pero su función `cloud` no está activa.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                notInFeatures:
+                  $ref: '#/components/examples/errorCloudInactiveNotInFeatures'
+                licenseExpired:
+                  $ref: '#/components/examples/errorCloudInactiveLicenseExpired'
+        '404':
+          description: Ninguna sucursal activa tiene registrado el `license_id` de la licencia, o su cuenta está suspendida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                branchNotReady:
+                  $ref: '#/components/examples/errorBranchNotReady'
+        '409':
+          description: La sucursal no admite la conexión automática, el par ya está vinculado a otra sucursal, o la sucursal ya está conectada desde otra computadora y falta la aprobación del propietario.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                autoLinkDisabled:
+                  $ref: '#/components/examples/errorAutoLinkDisabled'
+                linkedElsewhere:
+                  $ref: '#/components/examples/errorInstallationLinkedElsewhere'
+                replacementPending:
+                  $ref: '#/components/examples/errorReplacementPendingApproval'
+        '413':
+          $ref: '#/components/responses/SmallBodyTooLarge'
+        '415':
+          $ref: '#/components/responses/SmallBodyUnsupportedMediaType'
+        '422':
+          description: La licencia no se aceptó.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                licenseInvalid:
+                  $ref: '#/components/examples/errorLicenseInvalid'
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
@@ -688,6 +879,10 @@ components:
       $ref: './schemas/requests.schema.json#/$defs/LinkRequest'
     LinkResponse:
       $ref: './schemas/responses.schema.json#/$defs/LinkResponse'
+    AutoLinkRequest:
+      $ref: './schemas/requests.schema.json#/$defs/AutoLinkRequest'
+    AutoLinkCheckResponse:
+      $ref: './schemas/responses.schema.json#/$defs/AutoLinkCheckResponse'
     StatusResponse:
       $ref: './schemas/responses.schema.json#/$defs/StatusResponse'
     LicenseRequest:
@@ -819,6 +1014,26 @@ components:
         pos_time: "2026-12-01T18:00:00.000000Z"
         challenge_id: "1fb7c185-8f2b-477e-aee1-449989c64080"
         proof: "Nae8-5dIexp5nqstjf7rZzasgI-wR2V8TayHlNy6U1pkEaGlDoWNNrdz-muNQ0dJ7oCMMt6dq5wWLMQy8jNRBA"
+    autoLinkCheckRequest:
+      summary: "Consultar la conexión automática de installation-fixture-a con la licencia de prueba cloud-by-plan (caso check_installation_a de auto_link_proofs, en los vectores)"
+      value:
+        server_id: "22222222-2222-4222-8222-222222222222"
+        installation_public_key: "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw"
+        license_jws: "eyJhbGciOiJFZERTQSIsImtpZCI6ImFkZWxwb3MtdGVzdC1maXh0dXJlLWEiLCJ0eXAiOiJhZGVscG9zLWxpYytqd3MifQ.eyJzY2hlbWFfdmVyc2lvbiI6IjEuMSIsInByb2R1Y3RfaWQiOiJhZGVsX3BvcyIsImVudmlyb25tZW50IjoidGVzdCIsImxpY2Vuc2VfaWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDEiLCJhY3RpdmF0aW9uX2lkIjoiMzAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTAxIiwic2VydmVyX2lkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiaW5zdGFsbGF0aW9uX3B1YmxpY19rZXkiOiJRQkRjbGoxWmpxaGdRbDdiR3FBY1pwcHNYa2lENkRhNG9lR0NWZXBNV1l3IiwibGljZW5zZWVfbmFtZSI6IlJlc3RhdXJhbnRlIGRlIFBydWViYXMsIFMuQS4gZGUgQy5WLiIsImxpY2Vuc2VfdHlwZSI6InN1YnNjcmlwdGlvbiIsImJpbGxpbmdfcGVyaW9kIjoibW9udGhseSIsImxpY2Vuc2Vfc3RhdHVzIjoiYWN0aXZlIiwic3RhdHVzX3JlYXNvbiI6bnVsbCwibGljZW5zZV9yZXZpc2lvbiI6MSwiaXNzdWVkX2F0IjoiMjAyNi0xMS0xNlQwNjozMDowMC4wMDAwMDBaIiwicGVyaW9kX3N0YXJ0c19hdCI6IjIwMjYtMTEtMTZUMDY6MzA6MDAuMDAwMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTEyLTE2VDA2OjMwOjAwLjAwMDAwMFoiLCJncmFjZV9kYXlzIjo1LCJ1cGRhdGVzX3VudGlsIjoiMjAyNi0xMi0xNlQwNjozMDowMC4wMDAwMDBaIiwicGxhbiI6eyJwbGFuX2lkIjoiZWxlbWVudGFsIiwibmFtZSI6IlBsYW4gZWxlbWVudGFsIiwiY3VzdG9tIjpmYWxzZX0sImxpbWl0cyI6eyJjYXNoX3JlZ2lzdGVycyI6Mywib3JkZXJfdGFrZXJzIjozLCJraXRjaGVuX2Rpc3BsYXlzIjozfSwiZmVhdHVyZXMiOnsiY2xvdWQiOnRydWV9LCJmZWF0dXJlX3Rlcm1zIjp7ImNsb3VkIjp7InNvdXJjZSI6InBsYW4iLCJ1bnRpbCI6IjIwMjYtMTItMTZUMDY6MzA6MDAuMDAwMDAwWiIsImdyYWNlX2RheXMiOjV9fX0.NyOQ145B6-SQmjiVteK9xON89NA4IZvfbOZFf4K30oXJ16j8x-83K_xb-vZUzEJixSqZGuDL_XQMK6disGuBCg"
+        app_version: "0.19.0"
+        pos_time: "2026-12-01T18:00:00.000000Z"
+        challenge_id: "c28a0539-49a9-4984-a874-2d0110ac6f0e"
+        proof: "y5b95BTL0onLZzRfklgVugB2Du0pibWps4sPIQkNdx2pjl8kiGC0cHsPFUCDONM3F029U_ebY9UaO2yfCWXzAg"
+    autoLinkRequest:
+      summary: "Vincular en automático installation-fixture-a con la licencia de prueba cloud-by-plan (caso link_installation_a de auto_link_proofs, en los vectores)"
+      value:
+        server_id: "22222222-2222-4222-8222-222222222222"
+        installation_public_key: "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw"
+        license_jws: "eyJhbGciOiJFZERTQSIsImtpZCI6ImFkZWxwb3MtdGVzdC1maXh0dXJlLWEiLCJ0eXAiOiJhZGVscG9zLWxpYytqd3MifQ.eyJzY2hlbWFfdmVyc2lvbiI6IjEuMSIsInByb2R1Y3RfaWQiOiJhZGVsX3BvcyIsImVudmlyb25tZW50IjoidGVzdCIsImxpY2Vuc2VfaWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDEiLCJhY3RpdmF0aW9uX2lkIjoiMzAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTAxIiwic2VydmVyX2lkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiaW5zdGFsbGF0aW9uX3B1YmxpY19rZXkiOiJRQkRjbGoxWmpxaGdRbDdiR3FBY1pwcHNYa2lENkRhNG9lR0NWZXBNV1l3IiwibGljZW5zZWVfbmFtZSI6IlJlc3RhdXJhbnRlIGRlIFBydWViYXMsIFMuQS4gZGUgQy5WLiIsImxpY2Vuc2VfdHlwZSI6InN1YnNjcmlwdGlvbiIsImJpbGxpbmdfcGVyaW9kIjoibW9udGhseSIsImxpY2Vuc2Vfc3RhdHVzIjoiYWN0aXZlIiwic3RhdHVzX3JlYXNvbiI6bnVsbCwibGljZW5zZV9yZXZpc2lvbiI6MSwiaXNzdWVkX2F0IjoiMjAyNi0xMS0xNlQwNjozMDowMC4wMDAwMDBaIiwicGVyaW9kX3N0YXJ0c19hdCI6IjIwMjYtMTEtMTZUMDY6MzA6MDAuMDAwMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTEyLTE2VDA2OjMwOjAwLjAwMDAwMFoiLCJncmFjZV9kYXlzIjo1LCJ1cGRhdGVzX3VudGlsIjoiMjAyNi0xMi0xNlQwNjozMDowMC4wMDAwMDBaIiwicGxhbiI6eyJwbGFuX2lkIjoiZWxlbWVudGFsIiwibmFtZSI6IlBsYW4gZWxlbWVudGFsIiwiY3VzdG9tIjpmYWxzZX0sImxpbWl0cyI6eyJjYXNoX3JlZ2lzdGVycyI6Mywib3JkZXJfdGFrZXJzIjozLCJraXRjaGVuX2Rpc3BsYXlzIjozfSwiZmVhdHVyZXMiOnsiY2xvdWQiOnRydWV9LCJmZWF0dXJlX3Rlcm1zIjp7ImNsb3VkIjp7InNvdXJjZSI6InBsYW4iLCJ1bnRpbCI6IjIwMjYtMTItMTZUMDY6MzA6MDAuMDAwMDAwWiIsImdyYWNlX2RheXMiOjV9fX0.NyOQ145B6-SQmjiVteK9xON89NA4IZvfbOZFf4K30oXJ16j8x-83K_xb-vZUzEJixSqZGuDL_XQMK6disGuBCg"
+        app_version: "0.19.0"
+        pos_time: "2026-12-01T18:00:00.000000Z"
+        challenge_id: "74b1aa45-ef34-45d4-9ae2-554abe9bb79b"
+        proof: "Gycod_1wul6YeyuW-otiRxHGbiNcQHRnI3wWdPpHlhw7dhyfuQ2c_bdMSc4Z9LsyrAcQ-i1mW79Xe-lTMGyjAQ"
     licenseRequest:
       summary: "Entregar la revisión 2 de la licencia de prueba (caso license_delivery de request_signatures, en los vectores)"
       value:
@@ -929,6 +1144,111 @@ components:
           skew_seconds: 0
           warning: false
         server_time: "2026-12-01T18:01:00.000000Z"
+    autoLinkCheckReady:
+      summary: "Se puede vincular: la sucursal existe, admite la conexión automática y no tiene otra computadora"
+      value:
+        result: "ready"
+        link:
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          branch_name: "Centro"
+          replaces_installation: false
+        error: null
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckReadyReplacing:
+      summary: "Se puede vincular, y se reemplazará a la otra computadora: el propietario aprobó el reemplazo por este par"
+      value:
+        result: "ready"
+        link:
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          branch_name: "Centro"
+          replaces_installation: true
+        error: null
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckAlreadyLinked:
+      summary: "Este par ya está vinculado a esa sucursal: vincular conserva la vinculación"
+      value:
+        result: "already_linked"
+        link:
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          branch_name: "Centro"
+          replaces_installation: false
+        error: null
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckBranchNotReady:
+      summary: "La licencia trae cloud, pero ninguna sucursal tiene registrado su license_id todavía"
+      value:
+        result: "rejected"
+        link: null
+        error:
+          code: "branch_not_ready"
+          message: "Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión."
+          retryable: false
+          details: {}
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckReplacementPending:
+      summary: "La sucursal ya está conectada desde otra computadora y el propietario no ha aprobado el reemplazo"
+      value:
+        result: "rejected"
+        link: null
+        error:
+          code: "replacement_pending_approval"
+          message: "Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión."
+          retryable: false
+          details: {}
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckLicenseInvalid:
+      summary: "La licencia es de otra instalación: no hay objeto cloud"
+      value:
+        result: "rejected"
+        link: null
+        error:
+          code: "license_invalid"
+          message: "ADEL POS Cloud no pudo comprobar la licencia de esta computadora. Actualiza tu licencia e intenta de nuevo."
+          retryable: false
+          details:
+            reason: "other_installation"
+        cloud: null
+        server_time: "2026-12-01T18:00:00.000000Z"
     statusResponse:
       summary: "El estado después de dos lotes del flujo live"
       value:
@@ -1312,6 +1632,33 @@ components:
           retryable: false
           details:
             retry_after: 3600
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorBranchNotReady:
+      summary: "Ninguna sucursal activa tiene registrado el license_id de la licencia"
+      value:
+        error:
+          code: "branch_not_ready"
+          message: "Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorAutoLinkDisabled:
+      summary: "La sucursal tiene apagada la conexión automática"
+      value:
+        error:
+          code: "auto_link_disabled"
+          message: "Esta sucursal no admite la conexión automática. Pide una clave de conexión."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorReplacementPendingApproval:
+      summary: "La sucursal ya está conectada desde otra computadora: la nube guardó una solicitud de reemplazo"
+      value:
+        error:
+          code: "replacement_pending_approval"
+          message: "Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión."
+          retryable: false
+          details: {}
         server_time: "2026-12-01T18:00:00.000000Z"
     errorPayloadTooLargeSmallBody:
       summary: "El cuerpo pasa de 64 KiB"

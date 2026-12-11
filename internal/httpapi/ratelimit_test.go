@@ -187,6 +187,7 @@ func TestDefaultLimits(t *testing.T) {
 		LinksPerHourPerIP:          10,
 		LinkFailuresPerHourPerIP:   5,
 		SignedPerMinutePerPair:     120,
+		AutoChecksPerHourPerIP:     60,
 	}
 	if DefaultLimits() != want {
 		t.Errorf("los límites por omisión cambiaron: %+v", DefaultLimits())

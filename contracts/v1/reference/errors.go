@@ -43,6 +43,9 @@ const (
 	CodeLinkCodeInvalid             = "link_code_invalid"
 	CodeLicenseInvalid              = "license_invalid"
 	CodeLicenseNotAssigned          = "license_not_assigned"
+	CodeBranchNotReady              = "branch_not_ready"
+	CodeAutoLinkDisabled            = "auto_link_disabled"
+	CodeReplacementPendingApproval  = "replacement_pending_approval"
 	CodeRateLimited                 = "rate_limited"
 	CodeInternalError               = "internal_error"
 	CodeUnavailable                 = "unavailable"
@@ -91,6 +94,11 @@ var errorCodes = []ErrorCode{
 		Action:  "No reintenta: la dirección o la ruta están mal. Lo registra.",
 	},
 	{
+		Code: CodeBranchNotReady, Status: 404, Retryable: false,
+		Message: "Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión.",
+		Action:  "Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión.",
+	},
+	{
 		Code: CodeMethodNotAllowed, Status: 405, Retryable: false,
 		Message: "La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte.",
 		Action:  "No reintenta: es un error del programa. Lo registra.",
@@ -124,6 +132,16 @@ var errorCodes = []ErrorCode{
 		Code: CodeRelinkTooSoon, Status: 409, Retryable: false,
 		Message: "Esta sucursal cambió de computadora hace poco. Intenta más tarde o contacta a soporte.",
 		Action:  "Muestra el motivo y cuándo puede intentarlo otra vez (details.retry_after, en segundos).",
+	},
+	{
+		Code: CodeAutoLinkDisabled, Status: 409, Retryable: false,
+		Message: "Esta sucursal no admite la conexión automática. Pide una clave de conexión.",
+		Action:  "Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión.",
+	},
+	{
+		Code: CodeReplacementPendingApproval, Status: 409, Retryable: false,
+		Message: "Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión.",
+		Action:  "Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar.",
 	},
 	{
 		Code: CodePayloadTooLarge, Status: 413, Retryable: false,
@@ -203,6 +221,17 @@ const (
 	UnlinkByInstallation = "by_installation"
 	// UnlinkReplaced: otra instalación se vinculó a la misma sucursal y la reemplazó.
 	UnlinkReplaced = "replaced"
+)
+
+// Resultados de la consulta de conexión automática (POST /api/v1/links/auto/check, campo
+// «result»). Desde la versión 1.1.0.
+const (
+	// AutoLinkReady: la conexión automática se puede hacer.
+	AutoLinkReady = "ready"
+	// AutoLinkAlreadyLinked: este mismo par ya está vinculado a la sucursal de su licencia.
+	AutoLinkAlreadyLinked = "already_linked"
+	// AutoLinkRejected: vincular respondería un error; viene en el campo «error».
+	AutoLinkRejected = "rejected"
 )
 
 // CloudReasonLicenseMissing es el motivo de «cloud.reason» cuando la sucursal no tiene

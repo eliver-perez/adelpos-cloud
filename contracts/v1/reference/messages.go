@@ -1,7 +1,7 @@
 package cloudcontract
 
-// Los dos mensajes que firma una instalación para la nube (contrato, secciones 5 y 6), y la
-// firma y verificación Ed25519.
+// Los mensajes que firma una instalación para la nube (contrato, secciones 5, 6 y 7 bis), y
+// la firma y verificación Ed25519.
 
 import (
 	"crypto/ed25519"
@@ -16,6 +16,12 @@ const (
 	LinkMessagePrefix = "ADELPOS-CLOUD-V1-LINK"
 	// RequestMessagePrefix es el primer renglón de toda petición firmada.
 	RequestMessagePrefix = "ADELPOS-CLOUD-V1-REQ"
+	// AutoLinkCheckMessagePrefix es el primer renglón de la prueba de posesión de la
+	// consulta de conexión automática (POST /api/v1/links/auto/check). Desde la versión 1.1.0.
+	AutoLinkCheckMessagePrefix = "ADELPOS-CLOUD-V1-AUTOLINK-CHECK"
+	// AutoLinkMessagePrefix es el primer renglón de la prueba de posesión de la conexión
+	// automática (POST /api/v1/links/auto). Desde la versión 1.1.0.
+	AutoLinkMessagePrefix = "ADELPOS-CLOUD-V1-AUTOLINK"
 )
 
 // Entornos de la nube. El entorno va dentro de cada mensaje firmado.
@@ -62,6 +68,54 @@ func LinkMessage(proof LinkProof) []byte {
 		proof.ServerID,
 		proof.InstallationPublicKey,
 		LinkCodeHash(proof.LinkCode),
+		SHA256Hex([]byte(proof.LicenseJWS)),
+		proof.POSTime,
+	}
+	return []byte(strings.Join(lines, "\n"))
+}
+
+// AutoLinkProof reúne los datos del mensaje que se firma en las dos rutas de la conexión
+// automática. Son los de LinkProof sin la clave de conexión.
+type AutoLinkProof struct {
+	// Environment y Host: igual que en LinkProof.
+	Environment string
+	Host        string
+	// ChallengeID y Nonce son los de un desafío con propósito «link».
+	ChallengeID string
+	Nonce       string
+	// ServerID e InstallationPublicKey son el par de la instalación.
+	ServerID              string
+	InstallationPublicKey string
+	// LicenseJWS es la licencia tal como viaja en «license_jws».
+	LicenseJWS string
+	// POSTime es la hora del punto de venta, tal como viaja en «pos_time».
+	POSTime string
+}
+
+// AutoLinkCheckMessage arma el mensaje exacto que se firma para consultar la conexión
+// automática: nueve renglones unidos con «\n», sin «\n» al final. Su primer renglón es
+// distinto del de AutoLinkMessage: una firma hecha para consultar nunca sirve para vincular.
+func AutoLinkCheckMessage(proof AutoLinkProof) []byte {
+	return autoLinkMessage(AutoLinkCheckMessagePrefix, proof)
+}
+
+// AutoLinkMessage arma el mensaje exacto que se firma para vincularse en automático: nueve
+// renglones unidos con «\n», sin «\n» al final.
+func AutoLinkMessage(proof AutoLinkProof) []byte {
+	return autoLinkMessage(AutoLinkMessagePrefix, proof)
+}
+
+// autoLinkMessage arma el mensaje de una de las dos rutas de la conexión automática: es el
+// de vincular con clave (LinkMessage) sin el renglón de la clave y con su propio prefijo.
+func autoLinkMessage(prefix string, proof AutoLinkProof) []byte {
+	lines := []string{
+		prefix,
+		proof.Environment,
+		proof.Host,
+		proof.ChallengeID,
+		proof.Nonce,
+		proof.ServerID,
+		proof.InstallationPublicKey,
 		SHA256Hex([]byte(proof.LicenseJWS)),
 		proof.POSTime,
 	}
