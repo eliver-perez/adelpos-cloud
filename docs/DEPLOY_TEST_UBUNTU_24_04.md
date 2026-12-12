@@ -25,7 +25,9 @@ ejecutar. Por eso importa respetar cada «Debes ver».
 [paso 14](#14-actualizar-de-100-rc1-a-100-rc2), que corrige el respaldo y actualiza el programa. **Si ya tiene la
 `1.0.0-rc.2`**, ve al [paso 15](#15-actualizar-de-100-rc2-a-100), que solo cambia el programa. **Si ya tiene la
 `1.0.0`**, ve al [paso 16](#16-actualizar-de-100-a-110-rc1-y-poner-el-panel), que actualiza el programa y pone el
-panel de administración.
+panel de administración; hazlo con el programa `1.1.0`, y en 16.3 verás `adelcloud 1.1.0` y dos migraciones
+aplicadas, la `0003` y la `0004`. **Si ya tiene la `1.1.0-rc.1` o la `1.1.0-rc.2`**, ve al
+[paso 17](#17-actualizar-de-110-rc2-a-110), que actualiza el programa y aplica una migración corta.
 
 **En una instalación nueva**, sigue los pasos 0 a 12 y después el 16, desde 16.1 (sin 16.3: el programa que
 instalaste en el paso 5 ya es la versión nueva y el paso 7 ya aplicó todas las migraciones).
@@ -1208,7 +1210,7 @@ La cuenta de prueba puede quedarse. Para dejar libre la sucursal:
    systemd: `sudo systemctl daemon-reload` y reiniciar el servicio.
 
 Si la versión nueva trae pasos propios, tiene su apartado: el de la `1.0.0-rc.2` es el paso 14, el de la
-`1.0.0`, el paso 15, y el de la `1.1.0-rc.1`, el paso 16.
+`1.0.0`, el paso 15, el de la `1.1.0-rc.1`, el paso 16, y el de la `1.1.0`, el paso 17.
 
 **Desde la `1.1.0-rc.1` hay dos servicios.** Al actualizar, el panel también se detiene y se arranca con el
 programa nuevo: `sudo systemctl restart adelcloud-test-panel.service` después de arrancar la API, y
@@ -1931,6 +1933,174 @@ Lo que queda y no estorba: las tablas del panel (sin usarse), la unidad del pane
 `migrate` dirá que la base ya estaba al día) y se repiten 16.4 y el enlace de 16.5.
 
 **Regresar también la base** solo si algo la dañó: primero la base, al respaldo de 16.3 (paso 11.4, poniendo en
+`ULTIMO` ese respaldo), y después el programa, con los comandos de arriba. Se pierde lo que la nube recibió entre
+la actualización y el regreso; los puntos de venta lo vuelven a subir (paso 11.4).
+
+---
+
+## 17. Actualizar de 1.1.0-rc.2 a 1.1.0
+
+Para el VPS que ya tiene la `1.1.0-rc.2` (o la `1.1.0-rc.1`: entre las dos no cambió la base ni `deploy/`), con
+el panel puesto (el paso 16). Es el paso 13.1 con una migración y una comprobación corta.
+
+Qué trae la `1.1.0`: el contrato definitivo `1.1.0` con AD-EL POS, con las seis correcciones de su revisión de la
+candidata. Para el VPS, en concreto:
+
+- **la consulta de conexión automática** dice a qué sucursal se conectaría la computadora que pide entrar en lugar
+  de otra, y si ya pidió el cambio;
+- **una sucursal suspendida** (ella o su cuenta) responde `account_suspended` en la conexión automática, en lugar
+  de `branch_not_ready`;
+- **el panel** muestra, en cada solicitud de cambio de computadora, la revisión de la licencia que presentó, su
+  `activation_id` y la dirección IP desde donde la pidió. La dirección IP también queda en la bitácora y en el
+  detalle de la alerta `link_replacement_requested` («Otra computadora con la licencia de la sucursal pide
+  conectarse»).
+
+Qué cambia en el VPS:
+
+| Qué | Cómo |
+| --- | --- |
+| El programa | Pasa a la `1.1.0` (17.1). Trae el panel nuevo dentro |
+| La base | La migración `0004` (17.1) |
+
+No cambian:
+
+- **los archivos de `deploy/`:** ninguno cambió. No hay que copiar la carpeta otra vez ni volver a instalar el
+  guion del respaldo, las unidades de systemd ni la configuración de Nginx;
+- la configuración (`config.env` y `owner.env`): **no hay variables nuevas**;
+- las llaves de licencias, los certificados, el registro DNS y el usuario del panel.
+
+### 17.1 Actualizar el programa y migrar
+
+**En la Mac**, desde la raíz del repositorio, ya con la versión `1.1.0` (la etiqueta `v1.1.0`). Compila para el
+procesador del VPS y copia, como en los pasos 5.1 y 5.2. Si el procesador era `x86_64` (si era `aarch64`, con
+`GOARCH=arm64`):
+
+```bash
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/adelcloud-linux ./cmd/adelcloud
+shasum -a 256 dist/adelcloud-linux
+scp dist/adelcloud-linux USUARIO@IP_DEL_VPS:adelcloud-nuevo
+```
+
+**Debes ver** la huella SHA-256 del programa. **Apúntala.**
+
+**En el VPS.** Compara la huella y haz un respaldo:
+
+```bash
+sha256sum ~/adelcloud-nuevo
+sudo systemctl start adelcloud-test-backup.service
+sudo journalctl -u adelcloud-test-backup.service -n 4 --no-pager
+```
+
+**Debes ver** la misma huella que en la Mac, letra por letra, y `Respaldo terminado`. **Si no ves `Respaldo
+terminado`, detente aquí** (anexo B). **Apunta el nombre de ese respaldo**: es al que se regresaría en 17.3.
+
+Guarda el programa actual, instala el nuevo, migra y reinicia la API y el panel:
+
+```bash
+sudo cp -p /srv/adelpos-cloud/test/bin/adelcloud /srv/adelpos-cloud/test/bin/adelcloud.anterior
+sudo systemctl stop adelcloud-test-api.service
+sudo install -o root -g root -m 0755 ~/adelcloud-nuevo /srv/adelpos-cloud/test/bin/adelcloud
+rm ~/adelcloud-nuevo
+adelcloud-test version
+sudo adelcloud-test migrate
+sudo systemctl start adelcloud-test-api.service
+sudo systemctl restart adelcloud-test-panel.service
+sleep 2
+systemctl is-active adelcloud-test-api.service adelcloud-test-panel.service
+curl -s https://cloud.sicrat.com/api/health; echo
+curl -s https://cloud-admin.sicrat.com/api/health; echo
+sudo journalctl -u adelcloud-test-panel.service -n 1 --no-pager -o cat
+```
+
+**Debes ver**, en ese orden:
+
+```
+adelcloud 1.1.0
+Migraciones aplicadas: 1
+  0004_datos_de_las_solicitudes_de_reemplazo.sql
+Permisos dados al usuario de la aplicación: adelcloud_test_app
+active
+active
+{"status":"ok","environment":"test"}
+{"service":"panel","status":"ok"}
+time=… level=INFO msg="panel de ADEL POS Cloud escuchando" version=1.1.0 address=127.0.0.1:8711 environment=test timezone=America/Monterrey license_keys=…
+```
+
+Qué hace la migración `0004`: le agrega a la tabla de las solicitudes de cambio de computadora tres columnas
+vacías, la revisión de la licencia, el `activation_id` y la dirección IP. Las solicitudes que ya existían se quedan
+sin esos datos, y el panel dice «sin dato». No borra ni cambia ningún registro de los restaurantes. Tarda menos de
+un segundo.
+
+**Si `migrate` aplica también la `0003`**, el VPS no tenía la `1.1.0-rc.1` ni la `1.1.0-rc.2`: detente y haz el
+paso 16 desde 16.1 (con este programa).
+
+### 17.2 Comprobar
+
+**En el navegador**, abre `https://cloud-admin.sicrat.com` y entra. Si ves el panel anterior, recarga la página.
+
+1. **Más › Versión** dice «adelcloud 1.1.0» y, en «Contrato con AD-EL POS», `1.1.0`.
+2. **Inicio** muestra «Centro» como antes de actualizar.
+3. Si alguna sucursal tiene una solicitud de cambio de computadora pendiente o aprobada, en su pantalla la
+   solicitud trae «Licencia presentada», «Activación» y «Dirección IP»: en las que ya existían, «sin dato».
+
+**En la Mac**, desde la raíz del repositorio, con la carpeta del simulador que ya está vinculada
+(`$HOME/adelcloud-sim-prueba`):
+
+```bash
+go build -o dist/pos-simulator ./tools/pos-simulator
+SIM="$HOME/adelcloud-sim-prueba"
+dist/pos-simulator vincular-auto --carpeta "$SIM" --url https://cloud.sicrat.com --solo-consultar
+dist/pos-simulator operar --carpeta "$SIM" --cuentas 3
+dist/pos-simulator corte-control --carpeta "$SIM"
+dist/pos-simulator estado --carpeta "$SIM"
+```
+
+**Debes ver**, en ese orden:
+
+- de `vincular-auto`: `Esta instalación ya está vinculada con la sucursal «Centro» de la cuenta «Restaurante de
+  prueba»: vincular conserva la vinculación.` y `Solo se consultó: no se vinculó. …`;
+- de `operar`: un lote `live` con `en cuarentena 0`;
+- de `corte-control`: `El corte de control cuadra: la nube tiene lo mismo que esta base.`;
+- de `estado`: `Vinculada:          sí, con la sucursal «Centro» …`, `Función cloud:      activa (active)`,
+  `Carga inicial:      completa, …` y `En cuarentena:      0 registros`.
+
+**En el VPS:**
+
+```bash
+sudo adelcloud-test admin alertas
+```
+
+**Debes ver** las mismas alertas que había antes de actualizar: **ninguna nueva**, y ninguna de tipo
+`control_mismatch` ni `record_quarantined`.
+
+Con esto el VPS queda en la `1.1.0`.
+
+### 17.3 Volver atrás
+
+**Regresar solo el programa (lo normal).** La `1.1.0-rc.2` funciona con la base ya migrada: la `0004` solo agrega
+tres columnas que aceptan vacío, y el programa anterior nombra cada columna que lee y que escribe (se comprobó en
+la Mac: todas las pruebas de integración de la `1.1.0-rc.2` pasan sobre una base con la `0004`). No se pierde nada
+de lo recibido. Las solicitudes de cambio de computadora que lleguen mientras tanto se quedan sin esos tres
+datos.
+
+**En el VPS:**
+
+```bash
+sudo systemctl stop adelcloud-test-api.service
+sudo install -o root -g root -m 0755 /srv/adelpos-cloud/test/bin/adelcloud.anterior /srv/adelpos-cloud/test/bin/adelcloud
+sudo systemctl start adelcloud-test-api.service
+sudo systemctl restart adelcloud-test-panel.service
+sleep 2
+adelcloud-test version
+systemctl is-active adelcloud-test-api.service adelcloud-test-panel.service
+curl -s https://cloud.sicrat.com/api/health; echo
+```
+
+**Debes ver** `adelcloud 1.1.0-rc.2` (o `1.1.0-rc.1`, la que tenías), `active` dos veces y
+`{"status":"ok","environment":"test"}`. Para volver a la `1.1.0`, se instala otra vez el programa (17.1), y
+`migrate` dirá que la base ya estaba al día.
+
+**Regresar también la base** solo si algo la dañó: primero la base, al respaldo de 17.1 (paso 11.4, poniendo en
 `ULTIMO` ese respaldo), y después el programa, con los comandos de arriba. Se pierde lo que la nube recibió entre
 la actualización y el regreso; los puntos de venta lo vuelven a subir (paso 11.4).
 

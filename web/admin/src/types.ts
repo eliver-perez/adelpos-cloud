@@ -173,6 +173,11 @@ export interface Replacement {
   last_requested_at: string;
   requests: number;
   approval_expires_at: string | null;
+  // La revisión y el activation_id de la licencia presentada, y la IP de la última petición.
+  // null en las solicitudes anteriores a la migración 0004: se muestran como «sin dato».
+  license_revision: number | null;
+  activation_id: string | null;
+  ip: string | null;
 }
 
 // El detalle de una sucursal.

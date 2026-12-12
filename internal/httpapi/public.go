@@ -162,10 +162,11 @@ func (server *Server) handleAutoLinkCheck(writer *responseRecorder, request *htt
 		return
 	}
 	response := wire.AutoLinkCheckResponse{
-		Result:     result.Result,
-		Link:       result.Target,
-		Cloud:      result.Cloud,
-		ServerTime: cloudcontract.FormatInstant(now),
+		Result:      result.Result,
+		Link:        result.Target,
+		Cloud:       result.Cloud,
+		Replacement: result.Replacement,
+		ServerTime:  cloudcontract.FormatInstant(now),
 	}
 	if result.Rejection != nil {
 		detail, _ := server.errorObject(result.Rejection)
@@ -199,6 +200,7 @@ func (server *Server) handleAutoLink(writer *responseRecorder, request *http.Req
 		return
 	}
 	writer.serverID = autoRequest.ServerID
+	autoRequest.ClientIP = ip
 
 	response, rejection, err := server.linking.AutoLink(request.Context(), *autoRequest, now)
 	if err != nil {

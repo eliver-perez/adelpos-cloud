@@ -455,6 +455,11 @@ type replacementView struct {
 	LastRequestedAt   string  `json:"last_requested_at"`
 	Requests          int     `json:"requests"`
 	ApprovalExpiresAt *string `json:"approval_expires_at"`
+	// LicenseRevision, ActivationID e IP son de la última petición (D-141); null en las
+	// solicitudes anteriores a la migración 0004, y el panel muestra «sin dato».
+	LicenseRevision *int64  `json:"license_revision"`
+	ActivationID    *string `json:"activation_id"`
+	IP              *string `json:"ip"`
 }
 
 // branchDetail es el detalle de una sucursal.
@@ -587,6 +592,7 @@ func (server *Server) branchDetail(call *call, account *admin.AccountSummary, br
 			ID: item.ID, ServerID: item.ServerID, AppVersion: item.AppVersion, Status: item.Status,
 			RequestedAt: instant(item.RequestedAt), LastRequestedAt: instant(item.LastRequestedAt), Requests: item.Requests,
 			ApprovalExpiresAt: optionalInstant(item.ApprovalExpiresAt),
+			LicenseRevision:   item.LicenseRevision, ActivationID: item.ActivationID, IP: item.IP,
 		})
 	}
 	return result, true

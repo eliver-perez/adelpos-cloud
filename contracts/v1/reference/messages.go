@@ -1,6 +1,6 @@
 package cloudcontract
 
-// Los mensajes que firma una instalación para la nube (contrato, secciones 5, 6 y 7 bis), y
+// Los mensajes que firma una instalación para la nube (contrato, secciones 5, 5 bis y 6), y
 // la firma y verificación Ed25519.
 
 import (

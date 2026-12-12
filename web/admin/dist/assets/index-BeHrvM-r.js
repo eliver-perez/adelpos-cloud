@@ -16076,6 +16076,13 @@ function AuditScreen() {
 	] });
 }
 // src/screens/BranchDetail.tsx
+var noData = "sin dato";
+function replacementLicense(item, currentRevision) {
+	if (item.license_revision === null) return noData;
+	let text = "revisión " + formatNumber(item.license_revision);
+	if (currentRevision !== null && currentRevision !== void 0) text += " (la vinculada tiene la " + formatNumber(currentRevision) + ")";
+	return text;
+}
 function BranchDetailScreen(props) {
 	const branch = useResource("branch:" + props.id, () => get("/api/admin/branches/" + props.id));
 	const [danger, setDanger] = (0, import_react.useState)(null);
@@ -16150,6 +16157,9 @@ function BranchDetailScreen(props) {
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Facts, { items: [
 						["Computadora nueva", /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mono, { children: item.server_id })],
 						["Versión de AD-EL POS", item.app_version || "—"],
+						["Licencia presentada", replacementLicense(item, data.cloud?.license_revision)],
+						["Activación", item.activation_id === null ? noData : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mono, { children: item.activation_id })],
+						["Dirección IP", item.ip === null ? noData : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mono, { children: item.ip })],
 						["Lo pidió", `${when(item.requested_at)} (${item.requests} ${item.requests === 1 ? "vez" : "veces"})`],
 						["Última vez", when(item.last_requested_at)]
 					] }),
@@ -16190,7 +16200,16 @@ function BranchDetailScreen(props) {
 				", vigente hasta",
 				" ",
 				when(approved[0].approval_expires_at),
-				". Se usará cuando esa computadora se conecte."
+				". Se usará cuando esa computadora se conecte. Licencia presentada:",
+				" ",
+				replacementLicense(approved[0], data.cloud?.license_revision),
+				"; activación:",
+				" ",
+				approved[0].activation_id === null ? noData : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mono, { children: approved[0].activation_id }),
+				"; dirección IP:",
+				" ",
+				approved[0].ip === null ? noData : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mono, { children: approved[0].ip }),
+				"."
 			]
 		}) : null,
 		/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Section, {

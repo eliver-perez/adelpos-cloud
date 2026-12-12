@@ -19,6 +19,10 @@ type Error struct {
 	// RetryAfter son los segundos que debe esperar el punto de venta. Solo en «rate_limited»
 	// y en «unavailable».
 	RetryAfter int
+	// Message, si no está vacío, sustituye al texto del catálogo. Solo lo usa la consulta de
+	// conexión automática con «replacement_pending_approval», que tiene sus propios textos
+	// (contrato 1.1.0, sección 5 bis.6).
+	Message string
 }
 
 // New crea un rechazo con su código y sin detalles.

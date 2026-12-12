@@ -195,9 +195,21 @@ type UnlinkResponse struct {
 type AutoLinkTarget struct {
 	AccountName string `json:"account_name"`
 	BranchName  string `json:"branch_name"`
-	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora (solo con
-	// una aprobación vigente del propietario para este par).
+	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora: con
+	// «ready», solo con una aprobación vigente del propietario para este par; con
+	// «replacement_pending_approval», siempre.
 	ReplacesInstallation bool `json:"replaces_installation"`
+}
+
+// AutoLinkReplacement es la última solicitud de reemplazo de este par en la sucursal, en la
+// consulta con «replacement_pending_approval» (sección 5 bis.6). Desde la versión 1.1.0.
+type AutoLinkReplacement struct {
+	// Status es ReplacementStatusPending, ReplacementStatusRejected o ReplacementStatusExpired.
+	Status string `json:"status"`
+	// RequestedAt es cuándo la pidió.
+	RequestedAt string `json:"requested_at"`
+	// DecidedAt es cuándo la aprobó o la rechazó el propietario; nil si sigue pendiente.
+	DecidedAt *string `json:"decided_at"`
 }
 
 // ErrorObject es el objeto «error» de una respuesta de error. La consulta de conexión
@@ -213,13 +225,20 @@ type ErrorObject struct {
 type AutoLinkCheckResponse struct {
 	// Result es «ready», «already_linked» o «rejected».
 	Result string `json:"result"`
-	// Link viene con «ready» y «already_linked»; nil con «rejected».
+	// Link viene con «ready» y «already_linked», y también con «rejected» por
+	// «replacement_pending_approval» (con ReplacesInstallation verdadero), para mostrar el
+	// destino antes de «Pedir el cambio». nil con los demás «rejected».
 	Link *AutoLinkTarget `json:"link"`
-	// Error viene con «rejected»: es el error que respondería POST /links/auto.
+	// Error viene con «rejected»: es el error que respondería POST /links/auto, salvo el texto
+	// de «replacement_pending_approval», que en la consulta es otro (ReplacementCheckText).
 	Error *ErrorObject `json:"error"`
 	// Cloud es el estado de «cloud» con la licencia presentada, si la licencia es válida.
-	Cloud      *CloudState `json:"cloud"`
-	ServerTime string      `json:"server_time"`
+	Cloud *CloudState `json:"cloud"`
+	// Replacement viene solo con «replacement_pending_approval»: la última solicitud de
+	// reemplazo de este par en esa sucursal. nil si nunca la pidió (la nube manda null) o si
+	// el error es otro (no viene). Desde la versión 1.1.0.
+	Replacement *AutoLinkReplacement `json:"replacement,omitempty"`
+	ServerTime  string               `json:"server_time"`
 }
 
 // APIError es una respuesta de error de la nube.

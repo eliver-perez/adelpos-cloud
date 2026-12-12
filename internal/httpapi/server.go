@@ -228,9 +228,13 @@ func (server *Server) errorObject(rejection *apierr.Error) (wire.ErrorDetail, in
 	if rejection.RetryAfter > 0 {
 		details["retry_after"] = rejection.RetryAfter
 	}
+	message := entry.Message
+	if rejection.Message != "" {
+		message = rejection.Message
+	}
 	return wire.ErrorDetail{
 		Code:      entry.Code,
-		Message:   entry.Message,
+		Message:   message,
 		Retryable: entry.Retryable,
 		Details:   details,
 	}, entry.Status

@@ -157,7 +157,8 @@ func TestContractRecordTypeTables(t *testing.T) {
 
 // TestContractNamesEveryCode comprueba que el contrato menciona cada valor fijo que este
 // paquete define: los motivos de cuarentena, los motivos de desvinculación, los encabezados de
-// firma, los prefijos de los mensajes, los propósitos de un desafío, los flujos y los nombres
+// firma, los prefijos de los mensajes, los resultados de la consulta de conexión automática y
+// los estados de su campo «replacement», los propósitos de un desafío, los flujos y los nombres
 // de columna prohibidos.
 func TestContractNamesEveryCode(t *testing.T) {
 	contract := loadContract(t)
@@ -171,6 +172,7 @@ func TestContractNamesEveryCode(t *testing.T) {
 		"encabezado":               {HeaderServerID, HeaderPublicKey, HeaderChallengeID, HeaderPOSTime, HeaderSignature},
 		"prefijo de mensaje":       {LinkMessagePrefix, RequestMessagePrefix, AutoLinkCheckMessagePrefix, AutoLinkMessagePrefix},
 		"resultado de la consulta": {AutoLinkReady, AutoLinkAlreadyLinked, AutoLinkRejected},
+		"estado de una solicitud":  {ReplacementStatusPending, ReplacementStatusRejected, ReplacementStatusExpired},
 		"propósito de un desafío":  {PurposeLink, PurposeRequest},
 		"flujo":                    {StreamLive, StreamHistory},
 		"entorno":                  {EnvironmentTest, EnvironmentProduction},
@@ -182,6 +184,33 @@ func TestContractNamesEveryCode(t *testing.T) {
 				t.Errorf("el contrato no menciona el %s `%s`", group, value)
 			}
 		}
+	}
+}
+
+// TestContractReplacementCheckTexts comprueba que el contrato trae, tal cual y en un solo
+// renglón, los dos textos de «replacement_pending_approval» en la consulta de conexión
+// automática (sección 5 bis.6), y que ReplacementCheckText escoge el que corresponde.
+func TestContractReplacementCheckTexts(t *testing.T) {
+	contract := loadContract(t)
+	for _, text := range []string{ReplacementCheckMessage, ReplacementCheckPendingMessage} {
+		if !strings.Contains(contract, " "+text+" |") {
+			t.Errorf("el contrato no trae este texto de la consulta:\n%s", text)
+		}
+	}
+	cases := map[string]string{
+		"":                        ReplacementCheckMessage,
+		ReplacementStatusPending:  ReplacementCheckPendingMessage,
+		ReplacementStatusRejected: ReplacementCheckMessage,
+		ReplacementStatusExpired:  ReplacementCheckMessage,
+	}
+	for status, want := range cases {
+		if got := ReplacementCheckText(status); got != want {
+			t.Errorf("ReplacementCheckText(%q) = %q, se esperaba %q", status, got, want)
+		}
+	}
+	entry, _ := LookupErrorCode(CodeReplacementPendingApproval)
+	if entry.Message == ReplacementCheckMessage || entry.Message == ReplacementCheckPendingMessage {
+		t.Error("la vinculación debe conservar su propio texto, distinto de los de la consulta")
 	}
 }
 

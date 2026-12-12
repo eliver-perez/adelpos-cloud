@@ -1192,12 +1192,287 @@ Etapa 3: logos, colores y selector de tema del panel (1.1.0-rc.2)
 
 ---
 
+## Etapa 3, cierre — Contrato `1.1.0` definitivo (`1.1.0`)
+
+**Estado: terminado** el 12 de diciembre de 2026. Versión **`1.1.0`** del programa y del contrato, sin otra
+candidata; etiqueta propuesta `v1.1.0`. Lo que falta es lo que le toca al propietario («Lo que le toca al
+propietario», más abajo).
+
+**Prompt:** `docs/ETAPAS/ETAPA_3_CIERRE_CONTRATO_V1_1_0.md`. Fuente: la respuesta de AD-EL POS a la candidata,
+`docs/referencia/RESPUESTA_CONTRATO_NUBE_1_1_RC1.md`. Empieza sobre el commit `65f69d7` (`1.1.0-rc.2`).
+
+### Qué cambia, en corto
+
+- **Las seis correcciones de AD-EL POS entraron todas,** la 2 con la segunda opción, como decidió el propietario
+  (D-138 a D-141). Ninguna cambia los mensajes firmados ni los vectores: **`auto_link_proofs` quedó idéntica, byte
+  por byte**, y en `vectors.json` solo cambiaron `fixture_version` y `contract`.
+- **La consulta con `replacement_pending_approval`** trae el destino (`link`, con `replaces_installation: true`),
+  el campo nuevo `replacement` con la última solicitud de reemplazo de ese par (`pending`, `rejected` o `expired`,
+  con sus horas) y un texto que no habla como si ya se hubiera pedido el cambio (uno sin solicitud pendiente y otro
+  con una pendiente). La vinculación conserva su texto.
+- **La sucursal suspendida** (ella o su cuenta) da `403 account_suspended` en la consulta y en la vinculación, con
+  su texto de siempre. `404 branch_not_ready` queda solo para la sucursal que no existe.
+- **Con `installation_linked_elsewhere`, `license_invalid` y `account_suspended` no se ofrece la clave,** porque
+  tampoco serviría.
+- **El panel** muestra en cada solicitud de cambio de computadora la revisión de la licencia presentada (y la de la
+  computadora vinculada, para notar una transferencia), su `activation_id` y la dirección IP. Las anteriores dicen
+  «sin dato». La IP también va en la bitácora y en el detalle de la alerta `link_replacement_requested`. Migración
+  nueva: `0004`.
+- **El VPS se actualiza con el paso 17** de la guía de instalación: respaldo, programa, migración `0004` y
+  reiniciar la API y el panel. Para volver atrás basta con regresar el programa.
+
+El detalle del contrato, pieza por pieza, está en `contracts/v1/CAMBIOS.md`, sección 9.
+
+### Qué se hizo
+
+| Parte | Dónde |
+| --- | --- |
+| Las decisiones del propietario (D-138 a D-141) y las de este cierre (D-142 a D-145), cada una con su motivo | `docs/DECISIONS.md` |
+| Corrección 2: la comprobación 6 separa la sucursal que no existe de la suspendida | `internal/linking/auto.go` |
+| Corrección 1: el destino, `replacement` y los dos textos de la consulta | `internal/linking/auto.go` (`lastReplacement`), `internal/wire/wire.go`, `internal/httpapi/public.go` y `server.go`, `internal/apierr/apierr.go` |
+| Los datos nuevos de la solicitud: guardarlos, la bitácora y la alerta | `migrations/0004_datos_de_las_solicitudes_de_reemplazo.sql` (nueva), `internal/linking/auto.go` (`recordReplacement`) |
+| El panel: «Licencia presentada», «Activación» y «Dirección IP» | `internal/admin/reports.go`, `internal/panel/data.go`, `web/admin/src/types.ts` y `screens/BranchDetail.tsx`, `web/admin/dist/` |
+| El contrato: 5 bis.5, 5 bis.6 (con su ejemplo y la tabla de los dos textos), 5 bis.8, 7.2, el encabezado y 17.4 | `contracts/v1/CONTRATO_NUBE_ADEL_POS.md` |
+| Esquema y OpenAPI: `AutoLinkReplacement` y las reglas de cuándo vienen `link` y `replacement`; cuatro ejemplos nuevos de la consulta y el `403` de `POST /api/v1/links/auto` | `contracts/v1/schemas/responses.schema.json`, `contracts/v1/openapi.yaml` |
+| La referencia: `AutoLinkReplacement`, los tres estados, los dos textos y `ReplacementCheckText`; la errata | `contracts/v1/reference/` (`client.go`, `errors.go`, `messages.go`, `contract_doc_test.go`, `doc.go`) |
+| Lo que cambió desde la candidata | `contracts/v1/CAMBIOS.md`, sección 9 |
+| La guía: 1 bis.1, 1 bis.3, 1 bis.4, 1 bis.5, 9, 15.3 y 16.4 (las correcciones y las respuestas a las cuatro preguntas) | `docs/INTEGRACION_ADEL_POS.md` |
+| El simulador muestra el destino y en qué va la solicitud; la prueba de punta a punta lo revisa antes y después de pedir el cambio | `tools/pos-simulator/sim/commands.go`, `scripts/e2e-local.sh` (paso 29) |
+| La versión `1.1.0` | `internal/cli/cli.go`, `web/admin/package.json`, `contracts/v1/reference/doc.go`, `tools/contract-schemas/main.go`, `record-types.json`, `openapi.yaml`, vectores |
+| El paso 17: actualizar el VPS de la `1.1.0-rc.2` a la `1.1.0` | `docs/DEPLOY_TEST_UBUNTU_24_04.md` |
+
+### Cómo se probó
+
+| Qué | Prueba |
+| --- | --- |
+| Sucursal suspendida y cuenta suspendida dan `account_suspended`, en la consulta y en la vinculación; la que no existe, `branch_not_ready` | `TestAutoLinkChecks`, en `internal/integration/autolink_test.go` |
+| `replacement` en cada caso: nunca pedida (`null`), pendiente (con la hora de la primera petición), rechazada, una nueva pendiente después de un rechazo, aprobada (`ready`, sin el campo), aprobación vencida (`expired`, con la hora de la aprobación) y ya usada (`null`); los dos textos; el destino | `TestAutoLinkReplacement` y `TestAutoLinkReplacementCheckShowsTarget` |
+| `link` y `replacement` vienen solo cuando corresponde (y `replacement` es `null` y no falta) | `expectCheck` y `checkFields`, en las mismas pruebas, sobre el JSON tal como llega |
+| La revisión, el `activation_id` y la IP se guardan, y van en la bitácora y en la alerta | `TestAutoLinkReplacement` y `TestPanelActions` |
+| La `0004` sobre datos de la `1.1.0-rc.2`: la solicitud vieja queda sin datos, y el usuario de la aplicación tiene permiso en las columnas nuevas | `internal/db/upgrade_test.go` |
+| Los dos textos están tal cual en el contrato, y `ReplacementCheckText` escoge bien | `TestContractReplacementCheckTexts`, en `contracts/v1/reference/` |
+| El esquema acepta lo correcto y rechaza lo demás (14 casos: `replacement` con otro código, `link` nulo con el reemplazo, `decided_at` con `pending`…) | Prueba suelta con ajv, durante el paso 6; después, las respuestas reales del servicio con `validate-contract.sh --with-service` |
+| Las pantallas, a 375 px y a 1280 px, en tema claro y oscuro | La revisión visual (abajo) |
+
+### Revisión de cierre
+
+Corrida completa el 12 de diciembre de 2026:
+
+| Qué | Resultado |
+| --- | --- |
+| `gofmt -l .`, `go build ./...` y `go vet ./...` | Sin nada que reportar |
+| `ADELCLOUD_REQUIRE_DB=1 go test ./...`, contra el clúster local | Pasan los 24 paquetes con pruebas |
+| Lo mismo con `-race` en `internal/integration` | Pasa (2 min 4 s) |
+| `cd contracts/v1/reference && go test ./...` | Pasa: 32 pruebas |
+| Regenerar `vectors.json` y `record-types.json` | Solo cambian la versión (`fixture_version`, `contract` y `contract_version`). `auto_link_proofs`, idéntica byte por byte |
+| `go run ./tools/contract-schemas -check` | 58 archivos generados al día |
+| `scripts/validate-contract.sh --with-service` | Válido: Redocly sin errores; 60 esquemas; 41 sobres, 100 envolturas y 86 contenidos de registro, y 57 formatos de los vectores; 113 ejemplos de error comparados con la tabla del contrato; 1,523 respuestas reales del servicio (59 combinaciones de ruta, estado y código) cumplen su esquema |
+| `scripts/build-panel.sh` y `go test ./web/admin/` | Compila sin errores de TypeScript y la prueba pasa |
+| `scripts/e2e-local.sh` | Todo bien: 31 pasos en 56 segundos, con `adelcloud 1.1.0`. Las alertas son las mismas que en la etapa 3 |
+| Compilar para el VPS (Linux, sin cgo) | Compila |
+| Volver a la `1.1.0-rc.2` | Las pruebas de integración del commit `65f69d7`, corridas sobre una base con la `0004`, pasan todas (D-145) |
+| Sin secretos ni datos personales | Ninguna llave privada, contraseña, correo ni IP en lo que cambia o entra, incluidos el prompt y la respuesta de AD-EL POS |
+| Sin enlaces rotos | 77 enlaces entre los documentos que cambiaron, con sus anclas: ninguno roto |
+
+### La revisión visual
+
+Capturas con Chrome sin ventana del detalle de una sucursal con una solicitud pendiente nueva (con sus tres datos)
+y otra anterior a la migración («sin dato»), a 375 px y a 1280 px, en tema claro y oscuro: cuatro capturas, 25
+comprobaciones de la página, todas bien, sin errores en la consola y con la política de seguridad de contenido
+activa. En el teléfono, los tres datos nuevos van uno debajo de otro y el `activation_id` se parte sin salirse de
+la pantalla. No hubo nada que corregir.
+
+### Cada archivo que cambió
+
+Contra la etiqueta `v1.1.0-rc.2` (`git status`): 39 archivos cambian, 4 entran y 1 sale.
+
+| Archivos | Por qué cambiaron |
+| --- | --- |
+| `contracts/v1/` (contrato, `CAMBIOS.md`, `README.md`, `openapi.yaml`, `schemas/responses.schema.json`, `schemas/record-types.json`, `reference/`, vectores) | Las correcciones 1, 2, 4 y 6, y la versión |
+| `migrations/0004_datos_de_las_solicitudes_de_reemplazo.sql` (nuevo), `internal/db/upgrade_test.go` | La migración y su prueba sobre datos de la `rc.2` |
+| `internal/linking/auto.go`, `internal/httpapi/public.go` y `server.go`, `internal/apierr/apierr.go`, `internal/wire/wire.go` | Las correcciones 1 y 2 y los datos de la solicitud |
+| `internal/admin/reports.go`, `internal/panel/data.go`, `web/admin/src/` | El panel |
+| `web/admin/dist/` (sale `index-Dprv-il4.js`, entra `index-BeHrvM-r.js`) | El panel compilado |
+| `internal/integration/autolink_test.go` y `panel_test.go` | Las pruebas |
+| `tools/pos-simulator/sim/commands.go`, `scripts/e2e-local.sh` | El simulador y la prueba de punta a punta |
+| `internal/cli/cli.go`, `web/admin/package.json`, `package-lock.json`, `tools/contract-schemas/main.go` | La versión |
+| `docs/INTEGRACION_ADEL_POS.md`, `docs/DEPLOY_TEST_UBUNTU_24_04.md`, `docs/SECURITY.md`, `docs/ARQUITECTURA.md`, `docs/DECISIONS.md` | Las guías, la seguridad (2.10), la arquitectura (6) y D-138 a D-145 |
+| `README.md`, `AVANCE.md`, `docs/REANUDAR.md` | El estado |
+| `docs/ETAPAS/ETAPA_3_CIERRE_CONTRATO_V1_1_0.md` y `docs/referencia/RESPUESTA_CONTRATO_NUBE_1_1_RC1.md` (nuevos) | El prompt de este cierre y la respuesta de AD-EL POS, que dejó el propietario |
+
+Fuera de lo que pide el prompt no se tocó nada.
+
+### Decisiones tomadas sin consultar
+
+Están en `docs/DECISIONS.md`, cada una con su motivo:
+
+| Decisión | Qué |
+| --- | --- |
+| D-142 | Cómo responde la consulta con `replacement_pending_approval`: `replacement` viene solo con ese código (objeto o `null`); cuál es la «última» solicitud; cómo se traducen los estados internos; `requested_at` es la primera petición; los dos textos van en la referencia |
+| D-143 | Con `account_suspended` en la conexión automática no se ofrece la clave: es la tercera excepción de 5 bis.5 |
+| D-144 | Los datos nuevos de la solicitud son los de su última petición; la bitácora y la alerta, los de la primera |
+| D-145 | El programa y el contrato vuelven a la misma versión, `1.1.0`, y para volver atrás en el VPS basta con regresar el programa |
+
+### Lo que conviene que el propietario sepa
+
+- **Dos precisiones del contrato que AD-EL POS no revisó** (el prompt pide anotarlas aquí). Salieron al aplicar
+  las correcciones 1 y 2, y no cambian nada de lo que envía el punto de venta. Van también en `CAMBIOS.md` 9.3, en
+  la guía 16.4 y en el mensaje para AD-EL POS, para que las confirme o pida otra cosa:
+  1. **Qué solicitud trae `replacement`** (contrato 5 bis.6, D-142): la que sigue abierta, si hay, y si no, la más
+     reciente. Una aprobación vencida sin usarse es `expired`, con la hora de la aprobación en `decided_at`. Una
+     solicitud que ya sirvió para vincular cuenta como si no existiera (`null`). La respuesta de AD-EL POS solo
+     pedía «la última» y los estados `pending`, `rejected` y `expired`.
+  2. **`account_suspended` no ofrece la clave** (contrato 5 bis.5, D-143): es lo que decidiste para la guía («el
+     `message` y nada que vincule»). Para que el contrato no dijera lo contrario, la viñeta de la corrección 4
+     quedó con tres excepciones en lugar de dos.
+- **No hizo falta ningún otro cambio del contrato** fuera de las seis correcciones y esas dos precisiones.
+- **El texto de `account_suspended` no cambió** (D-140): dice «Tu cuenta está suspendida…» también cuando la
+  suspendida es solo la sucursal.
+- **La consulta ahora le dice el destino** (cuenta y sucursal) a la computadora que pide entrar en lugar de otra.
+  Ya se lo decía con `ready`: requiere la misma licencia firmada para ese `license_id` (`docs/SECURITY.md`, 2.10).
+- **Las solicitudes de cambio de computadora que ya existan en el VPS** quedan con «sin dato» en los tres datos
+  nuevos. Si no hay ninguna pendiente o aprobada, el panel no muestra ninguna, como antes.
+- **No se pudo probar aquí** lo que solo existe en el VPS: el paso 17 completo. El programa, la migración y el
+  panel sí corrieron en la Mac, en las pruebas, en la prueba de punta a punta y en las capturas.
+- **El prompt y la respuesta de AD-EL POS entran al repositorio público** (`docs/ETAPAS/` y `docs/referencia/`),
+  como los anteriores. Se revisaron: no traen datos personales ni direcciones.
+
+### Lo que le toca al propietario
+
+1. **Revisar y subir el código,** con la etiqueta **anotada** `v1.1.0`. Entran también los cuatro archivos nuevos
+   (la migración `0004`, el prompt, la respuesta de AD-EL POS y el JavaScript nuevo del panel), y sale
+   `web/admin/dist/assets/index-Dprv-il4.js`. El mensaje de commit está abajo. Por ejemplo:
+
+   ```bash
+   git add -A
+   git status
+   git commit -F mensaje.txt
+   git tag -a v1.1.0 -m "Contrato v1 y programa 1.1.0"
+   git push origin main v1.1.0
+   ```
+
+   (`mensaje.txt` es el mensaje de abajo, guardado fuera del proyecto o borrado antes del `git add`.)
+2. **Sacar el commit de la etiqueta** y ponerlo en el mensaje para AD-EL POS. Como la etiqueta es anotada, el
+   comando es:
+
+   ```bash
+   git rev-parse v1.1.0^{commit}
+   ```
+
+   (Sin `^{commit}` da el identificador de la etiqueta, no el del commit.)
+3. **Actualizar el VPS** con el paso 17 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`, «Actualizar de 1.1.0-rc.2 a
+   1.1.0»: compilar y copiar, respaldo, instalar, migrar (`0004`) y reiniciar la API y el panel (17.1); comprobar
+   en el panel y con el simulador (17.2). Si algo sale mal, 17.3 dice cómo volver atrás. Si el VPS todavía tiene la
+   `1.0.0`, es el paso 16 con este programa (lo dice el inicio de la guía).
+4. **Llevar a la conversación de AD-EL POS** el mensaje de abajo, después de subir la etiqueta y, de preferencia,
+   de actualizar el VPS.
+5. **Sigue pendiente de la etapa 1,** antes de recibir restaurantes reales: una copia de los respaldos fuera del
+   VPS, y el límite de 60 desafíos por minuto si se quiere una carga inicial más rápida.
+
+### Textos de la entrega
+
+**El SHA-256 del contrato** (`shasum -a 256 contracts/v1/CONTRATO_NUBE_ADEL_POS.md`):
+
+```text
+2404c17374c9f78f48757bbb4b6e88a7f77b4723b27e86688fa3c2d7fb502dfe
+```
+
+**El mensaje de commit propuesto** (la etiqueta es `v1.1.0`, anotada):
+
+```text
+Etapa 3, cierre: contrato v1 definitivo y programa 1.1.0
+
+- Contrato v1, versión 1.1.0: la candidata 1.1.0-rc.1 con las seis correcciones de la
+  revisión de AD-EL POS. Los mensajes firmados y auto_link_proofs no cambian. El detalle
+  está en contracts/v1/CAMBIOS.md, sección 9.
+- La consulta de conexión automática con replacement_pending_approval trae el destino
+  (link, con replaces_installation true), el campo replacement con la última solicitud de
+  reemplazo del par y un texto propio, distinto con una solicitud pendiente.
+- Una sucursal suspendida, o su cuenta, da 403 account_suspended en la conexión
+  automática; 404 branch_not_ready queda para la sucursal que no existe.
+- Con installation_linked_elsewhere, license_invalid y account_suspended no se ofrece la
+  clave de conexión. Guía de integración: 1 bis, 9, 15.3 y 16.4 con las respuestas de
+  AD-EL POS.
+- Panel: la revisión y el activation_id de la licencia presentada y la IP de cada
+  solicitud de reemplazo («sin dato» en las anteriores). La IP también va en la bitácora y
+  en la alerta link_replacement_requested. Migración 0004.
+- Simulador y prueba de punta a punta: el destino y el estado de la solicitud.
+- Guía de instalación: el paso 17, para actualizar el VPS de la 1.1.0-rc.2 a la 1.1.0.
+- Decisiones D-138 a D-145.
+```
+
+**El mensaje para la conversación de AD-EL POS,** listo para pegar (falta poner el commit):
+
+```text
+La nube publicó la versión definitiva 1.1.0 del contrato v1: `1.1.0`, etiqueta `v1.1.0` del
+repositorio de ADEL POS Cloud, carpeta `contracts/v1/`. No hubo otra candidata: tus seis
+correcciones a la `1.1.0-rc.1` entraron todas.
+
+- Commit de la etiqueta: <pegar aquí el resultado de `git rev-parse v1.1.0^{commit}`>
+- SHA-256 de `contracts/v1/CONTRATO_NUBE_ADEL_POS.md`:
+  2404c17374c9f78f48757bbb4b6e88a7f77b4723b27e86688fa3c2d7fb502dfe
+
+Los mensajes firmados no cambian: `auto_link_proofs` es idéntica, byte por byte. En
+`vectors.json` solo cambian `fixture_version` y `contract`.
+
+Cómo quedó cada corrección:
+
+1. La consulta con `replacement_pending_approval` trae el destino (`link`, con
+   `replaces_installation: true`), el campo nuevo `replacement` con la última solicitud de
+   este par (`status` `pending`, `rejected` o `expired`, `requested_at` y `decided_at`, o
+   `null` si nunca la pidió) y un texto propio: uno sin solicitud pendiente y otro con una
+   pendiente. Contrato 5 bis.6 y 5 bis.8; guía 1 bis.3 a 1 bis.5.
+2. Con la segunda opción: la sucursal que no existe da `404 branch_not_ready`; la que existe,
+   pero está suspendida (ella o su cuenta), da `403 account_suspended`, con su texto de
+   siempre. Igual en la consulta y en la vinculación. Contrato 5 bis.5 y 7.2.
+3. `cloud_inactive`: buscar una actualización de la licencia y volver a revisar. Guía 1 bis.3.
+4. Con `installation_linked_elsewhere`, recuperar la vinculación con `GET /api/v1/status` y
+   ofrecer «Desconectar»; con `license_invalid`, buscar actualización de la licencia. Sin la
+   clave. Contrato 5 bis.5; guía 1 bis.3, 1 bis.5 y 9.
+5. No se consulta al arrancar; el límite de consultas se comparte con cualquier instalación
+   que salga por la misma dirección; el aviso de la pantalla principal, solo a quien tiene
+   «Administrar Reportes en línea». Guía 1 bis.1.
+6. La errata: `reference/messages.go` dice «secciones 5, 5 bis y 6».
+
+Tus respuestas a las cuatro preguntas quedaron en la guía 16.4.
+
+Dos precisiones de la nube que no revisaste (no cambian nada de lo que envías); si alguna
+no te sirve, dilo y se cambia en una `1.1.x`:
+
+- `replacement` trae la solicitud que sigue abierta, si hay; si no, la más reciente. Una
+  aprobación que venció sin usarse es `expired`, con la hora de la aprobación en
+  `decided_at`. Una solicitud que ya sirvió para vincular cuenta como si nunca la hubieras
+  pedido: `null`.
+- `account_suspended` en la conexión automática tampoco ofrece la clave (con la sucursal
+  suspendida, la clave da `link_code_invalid`): es la tercera excepción de 5 bis.5, junto a
+  las dos de tu corrección 4. Se muestra el `message` y nada que vincule.
+
+Dónde leerlo (aquí no se repite):
+
+1. Qué cambió desde la candidata, pieza por pieza: `contracts/v1/CAMBIOS.md`, sección 9 (9.1
+   en corto, 9.2 cada cambio y dónde está, 9.3 las dos precisiones, 9.4 qué te toca).
+2. En el contrato: 5 bis.5, 5 bis.6, 5 bis.8, 7.2 y 17.4.
+3. En la guía de integración (`docs/INTEGRACION_ADEL_POS.md`): 1 bis.1, 1 bis.3, 1 bis.4,
+   1 bis.5, 9, 15.3 y 16.4.
+
+Ya puedes hacer tu etapa N3, la conexión automática, contra la `1.1.0`:
+
+1. Copiar `contracts/v1/` sin cambios, en la etiqueta `v1.1.0`. El cambio exacto desde la
+   candidata se ve con `git diff v1.1.0-rc.1 v1.1.0 -- contracts/v1/`.
+2. Correr `cd contracts/v1/reference && go test ./...`.
+3. Hacer la conexión automática con la guía 1 bis y probarla con la lista de 15.3.
+
+Para probar contra la nube de prueba (`cloud.sicrat.com`), pide al propietario que cree la
+sucursal con el `license_id` de tu instalación de prueba.
+```
+
+---
+
 ## Lo que sigue
 
 | Etapa | Qué |
 | --- | --- |
-| En AD-EL POS | Su etapa N3: la conexión automática con la guía 1 bis, y la revisión de la `1.1.0-rc.1` contra su código. Además, lo que ya tenía en curso: la tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea» (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
-| Contrato `1.1.0` | Con la revisión de AD-EL POS, la versión definitiva `1.1.0`, como pasó con la `1.0.0` |
+| En AD-EL POS | Su etapa N3: la conexión automática contra la `1.1.0`, con la guía 1 bis y la lista de 15.3, y su prueba contra `cloud.sicrat.com`. Además, lo que ya tenía en curso: la tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea» (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
 | Portal | Cuentas con contraseña; que el dueño vincule y desvincule sus sucursales; avisos por correo |
 | Reportes | Los reportes en línea, con el día comercial de cada restaurante |
 | Producción | Otro entorno, con las llaves de licencias de producción y respaldos fuera del servidor |

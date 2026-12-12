@@ -38,6 +38,24 @@ import { useAction, useResource, useWide } from "../hooks";
 import { Link } from "../router";
 import type { BranchDetail, LinkCode, Replacement } from "../types";
 
+// noData es lo que se muestra cuando una solicitud de reemplazo no tiene un dato: las que se
+// guardaron antes de la migración 0004 no tienen revisión, activación ni IP.
+const noData = "sin dato";
+
+// replacementLicense describe la licencia que presentó la computadora que pide el reemplazo.
+// Si se conoce la revisión de la computadora vinculada, la pone al lado: una revisión mayor
+// delata una transferencia de la licencia.
+function replacementLicense(item: Replacement, currentRevision: number | null | undefined): string {
+  if (item.license_revision === null) {
+    return noData;
+  }
+  let text = "revisión " + formatNumber(item.license_revision);
+  if (currentRevision !== null && currentRevision !== undefined) {
+    text += " (la vinculada tiene la " + formatNumber(currentRevision) + ")";
+  }
+  return text;
+}
+
 // Las acciones peligrosas que piden el nombre de la sucursal.
 type Danger =
   | { kind: "unlink" }
@@ -117,6 +135,9 @@ export function BranchDetailScreen(props: { id: string }) {
                 items={[
                   ["Computadora nueva", <Mono>{item.server_id}</Mono>],
                   ["Versión de AD-EL POS", item.app_version || "—"],
+                  ["Licencia presentada", replacementLicense(item, data.cloud?.license_revision)],
+                  ["Activación", item.activation_id === null ? noData : <Mono>{item.activation_id}</Mono>],
+                  ["Dirección IP", item.ip === null ? noData : <Mono>{item.ip}</Mono>],
                   ["Lo pidió", `${when(item.requested_at)} (${item.requests} ${item.requests === 1 ? "vez" : "veces"})`],
                   ["Última vez", when(item.last_requested_at)],
                 ]}
@@ -140,7 +161,10 @@ export function BranchDetailScreen(props: { id: string }) {
       {approved.length > 0 ? (
         <Message kind="info">
           Reemplazo aprobado para la computadora <Mono>{approved[0].server_id}</Mono>, vigente hasta{" "}
-          {when(approved[0].approval_expires_at)}. Se usará cuando esa computadora se conecte.
+          {when(approved[0].approval_expires_at)}. Se usará cuando esa computadora se conecte. Licencia presentada:{" "}
+          {replacementLicense(approved[0], data.cloud?.license_revision)}; activación:{" "}
+          {approved[0].activation_id === null ? noData : <Mono>{approved[0].activation_id}</Mono>}; dirección IP:{" "}
+          {approved[0].ip === null ? noData : <Mono>{approved[0].ip}</Mono>}.
         </Message>
       ) : null}
 

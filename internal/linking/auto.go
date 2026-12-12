@@ -61,18 +61,25 @@ type AutoRequest struct {
 	ChallengeID string
 	// Proof es la firma Ed25519 del mensaje de la ruta, en base64url.
 	Proof string
+	// ClientIP es la dirección de la petición, la misma que usa el límite de intentos. Solo
+	// se guarda en las solicitudes de reemplazo (D-141).
+	ClientIP string
 }
 
 // AutoCheckResult es lo que respondería la vinculación automática, para la consulta.
 type AutoCheckResult struct {
 	// Result es cloudcontract.AutoLinkReady, AutoLinkAlreadyLinked o AutoLinkRejected.
 	Result string
-	// Target es la sucursal, con «ready» y «already_linked».
+	// Target es la sucursal, con «ready» y «already_linked», y también con «rejected» por
+	// «replacement_pending_approval» (D-142).
 	Target *wire.AutoLinkTarget
 	// Rejection es el error que respondería la vinculación, con «rejected».
 	Rejection *apierr.Error
 	// Cloud es el estado de «cloud» con la licencia presentada, o nil si no es válida.
 	Cloud *wire.Cloud
+	// Replacement es el campo «replacement»: solo con «replacement_pending_approval», con la
+	// última solicitud de reemplazo del par o con Request nulo si nunca la pidió.
+	Replacement *wire.ReplacementField
 }
 
 // autoMode dice si se consulta o se vincula.
@@ -100,6 +107,9 @@ type autoOutcome struct {
 	// keep dice si la transacción se confirma aunque haya un rechazo: pasa cuando se guardó
 	// una solicitud de reemplazo.
 	keep bool
+	// replacement es la última solicitud de reemplazo del par en la sucursal (solo en
+	// modeCheck, con «replacement_pending_approval»); nil si nunca la pidió.
+	replacement *wire.AutoLinkReplacement
 }
 
 // AutoCheck atiende la consulta de conexión automática. Las comprobaciones 2 y 3 (desafío y
@@ -118,6 +128,17 @@ func (service *Service) AutoCheck(ctx context.Context, request AutoRequest, now 
 	case rejection != nil:
 		result.Result = cloudcontract.AutoLinkRejected
 		result.Rejection = rejection
+		if rejection.Code == cloudcontract.CodeReplacementPendingApproval && outcome != nil {
+			// El destino, en qué va la solicitud de este par y un texto que no dice que ya se
+			// pidió: la consulta no guarda la solicitud (D-142).
+			result.Target = outcome.target
+			result.Replacement = &wire.ReplacementField{Request: outcome.replacement}
+			status := ""
+			if outcome.replacement != nil {
+				status = outcome.replacement.Status
+			}
+			rejection.Message = cloudcontract.ReplacementCheckText(status)
+		}
 	case outcome.alreadyLinked:
 		result.Result = cloudcontract.AutoLinkAlreadyLinked
 		result.Target = outcome.target
@@ -273,10 +294,15 @@ func (service *Service) autoInAccount(ctx context.Context, tx pgx.Tx, request Au
 		return outcome, &cloud, state.CloudInactive(cloud), nil
 	}
 
-	// 6. La sucursal existe (y no cambió de licencia mientras tanto), y ella y su cuenta están
-	//    activas.
-	if !found || link.LicenseID != license.LicenseID || link.Suspended() {
+	// 6. La sucursal existe con ese license_id (y no cambió de licencia mientras tanto): si no,
+	//    «branch_not_ready». Si existe pero ella o su cuenta están suspendidas, el
+	//    «account_suspended» de siempre (D-139): quien llega aquí ya probó que tiene una licencia
+	//    de ese license_id para su par, así que decírselo no expone nada.
+	if !found || link.LicenseID != license.LicenseID {
 		return outcome, &cloud, apierr.New(cloudcontract.CodeBranchNotReady), nil
+	}
+	if link.Suspended() {
+		return outcome, &cloud, apierr.New(cloudcontract.CodeAccountSuspended), nil
 	}
 
 	// La vinculación activa de la sucursal, si tiene.
@@ -312,10 +338,23 @@ func (service *Service) autoInAccount(ctx context.Context, tx pgx.Tx, request Au
 		}
 		if open == nil || !open.approvedAt(now) {
 			if mode == modeLink {
-				if err := recordReplacement(ctx, tx, link, branch, open, request, now); err != nil {
+				if err := recordReplacement(ctx, tx, link, branch, open, request, license, now); err != nil {
 					return nil, nil, nil, err
 				}
 				outcome.keep = true
+			} else {
+				// La consulta dice a dónde iría la computadora y en qué va su solicitud (D-142):
+				// «Pedir el cambio» también puede vincular, si la otra computadora se desconecta
+				// antes, así que la persona debe ver el destino antes de presionarlo.
+				outcome.target = &wire.AutoLinkTarget{
+					AccountName:          link.AccountName,
+					BranchName:           link.BranchName,
+					ReplacesInstallation: true,
+				}
+				outcome.replacement, err = lastReplacement(ctx, tx, branchID, request.ServerID, request.PublicKey)
+				if err != nil {
+					return nil, nil, nil, err
+				}
 			}
 			return outcome, &cloud, apierr.New(cloudcontract.CodeReplacementPendingApproval), nil
 		}
@@ -382,18 +421,69 @@ func findOpenReplacement(ctx context.Context, tx pgx.Tx, branchID string, server
 	return open, nil
 }
 
+// lastReplacement devuelve la última solicitud de reemplazo de un par en una sucursal, con los
+// estados del contrato (D-142). Primero la abierta, si hay (es siempre la más reciente):
+//
+//   - «pending» sigue pendiente;
+//   - «approved» llega aquí solo con la aprobación vencida (con una vigente la consulta
+//     responde «ready»): es «expired», aunque la base todavía no la haya cerrado, porque la
+//     consulta no escribe;
+//   - «rejected» y «expired» quedan igual;
+//   - «used» ya sirvió para vincular: es como si nunca la hubiera pedido, y devuelve nil.
+//
+// Devuelve nil si el par nunca la pidió.
+func lastReplacement(ctx context.Context, tx pgx.Tx, branchID string, serverID string, publicKey string) (*wire.AutoLinkReplacement, error) {
+	var status string
+	var requestedAt time.Time
+	var decidedAt *time.Time
+	err := tx.QueryRow(ctx, `
+		SELECT status, requested_at, decided_at
+		FROM core.link_replacements
+		WHERE branch_id = $1 AND server_id = $2 AND installation_public_key = $3
+		ORDER BY (status IN ('pending', 'approved')) DESC, requested_at DESC, id DESC
+		LIMIT 1`, branchID, serverID, publicKey).Scan(&status, &requestedAt, &decidedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("no se pudo consultar la última solicitud de reemplazo: %w", err)
+	}
+	switch status {
+	case ReplacementPending:
+		status = cloudcontract.ReplacementStatusPending
+	case ReplacementApproved, ReplacementExpired:
+		status = cloudcontract.ReplacementStatusExpired
+	case ReplacementRejected:
+		status = cloudcontract.ReplacementStatusRejected
+	default:
+		return nil, nil
+	}
+	replacement := &wire.AutoLinkReplacement{
+		Status:      status,
+		RequestedAt: cloudcontract.FormatInstant(requestedAt),
+	}
+	if decidedAt != nil && status != cloudcontract.ReplacementStatusPending {
+		decided := cloudcontract.FormatInstant(*decidedAt)
+		replacement.DecidedAt = &decided
+	}
+	return replacement, nil
+}
+
 // recordReplacement guarda que un par pidió reemplazar a la instalación vinculada de una
 // sucursal, y deja la alerta «link_replacement_requested»:
 //
 //   - una aprobación vencida queda «expired» y se crea una solicitud nueva;
-//   - una solicitud pendiente del mismo par solo suma una llamada (última vez, contador y
-//     versión de AD-EL POS);
+//   - una solicitud pendiente del mismo par solo suma una llamada (última vez, contador,
+//     versión de AD-EL POS, revisión y activation_id de la licencia, e IP);
 //   - si no hay, se crea una pendiente.
+//
+// La revisión, el activation_id y la IP (D-141) son los de la última petición, como la
+// versión. La bitácora y la alerta guardan los de la petición que creó la solicitud.
 //
 // La alerta usa la llave de la solicitud: es una por par y por sucursal mientras siga
 // pendiente, y cuenta sus ocurrencias.
 func recordReplacement(ctx context.Context, tx pgx.Tx, link *state.Link, branch *autoBranch, open *openReplacement,
-	request AutoRequest, now time.Time) error {
+	request AutoRequest, license *licensing.License, now time.Time) error {
 	actor := audit.InstallationActor(request.ServerID)
 	if open != nil && open.status == ReplacementApproved {
 		_, err := tx.Exec(ctx,
@@ -419,8 +509,10 @@ func recordReplacement(ctx context.Context, tx pgx.Tx, link *state.Link, branch 
 		requestID = open.id
 		_, err := tx.Exec(ctx, `
 			UPDATE core.link_replacements
-			SET last_requested_at = $2, requests = requests + 1, app_version = $3
-			WHERE id = $1`, requestID, now, request.AppVersion)
+			SET last_requested_at = $2, requests = requests + 1, app_version = $3,
+			    license_revision = $4, activation_id = $5, ip = $6
+			WHERE id = $1`, requestID, now, request.AppVersion,
+			license.LicenseRevision, license.ActivationID, db.Nullable(request.ClientIP))
 		if err != nil {
 			return fmt.Errorf("no se pudo actualizar la solicitud de reemplazo: %w", err)
 		}
@@ -429,10 +521,10 @@ func recordReplacement(ctx context.Context, tx pgx.Tx, link *state.Link, branch 
 		_, err := tx.Exec(ctx, `
 			INSERT INTO core.link_replacements
 				(id, account_id, branch_id, server_id, installation_public_key, app_version, replaced_link_id,
-				 status, requested_at, last_requested_at, requests)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $8, 1)`,
+				 status, requested_at, last_requested_at, requests, license_revision, activation_id, ip)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $8, 1, $9, $10, $11)`,
 			requestID, link.AccountID, link.BranchID, request.ServerID, request.PublicKey, request.AppVersion,
-			branch.currentID, now)
+			branch.currentID, now, license.LicenseRevision, license.ActivationID, db.Nullable(request.ClientIP))
 		if err != nil {
 			return fmt.Errorf("no se pudo guardar la solicitud de reemplazo: %w", err)
 		}
@@ -446,6 +538,9 @@ func recordReplacement(ctx context.Context, tx pgx.Tx, link *state.Link, branch 
 				"server_id":        request.ServerID,
 				"app_version":      request.AppVersion,
 				"replaced_link_id": branch.currentID,
+				"license_revision": license.LicenseRevision,
+				"activation_id":    license.ActivationID,
+				"ip":               request.ClientIP,
 			},
 		}, now)
 		if err != nil {
@@ -459,9 +554,12 @@ func recordReplacement(ctx context.Context, tx pgx.Tx, link *state.Link, branch 
 		Type:      alerts.TypeLinkReplacementRequested,
 		DedupeKey: ReplacementAlertKey(requestID),
 		Detail: map[string]any{
-			"replacement_id": requestID,
-			"server_id":      request.ServerID,
-			"app_version":    request.AppVersion,
+			"replacement_id":   requestID,
+			"server_id":        request.ServerID,
+			"app_version":      request.AppVersion,
+			"license_revision": license.LicenseRevision,
+			"activation_id":    license.ActivationID,
+			"ip":               request.ClientIP,
 		},
 	}, now)
 }

@@ -292,7 +292,7 @@
     },
     "AutoLinkTarget": {
       "title": "Sucursal de la conexión automática",
-      "description": "El objeto «link» de la consulta de conexión automática: la sucursal a la que quedaría (o ya está) vinculada la instalación (contrato, sección 5 bis.6).",
+      "description": "El objeto «link» de la consulta de conexión automática: la sucursal a la que quedaría (o ya está) vinculada la instalación (contrato, sección 5 bis.6). Viene con «ready», con «already_linked» y con «rejected» por «replacement_pending_approval».",
       "type": "object",
       "required": ["account_name", "branch_name", "replaces_installation"],
       "properties": {
@@ -305,15 +305,73 @@
           "type": "string"
         },
         "replaces_installation": {
-          "description": "true si vincular cerraría la vinculación de otra computadora. Solo pasa con un reemplazo aprobado por el propietario para este par (contrato, sección 5 bis.8).",
+          "description": "true si vincular cerraría la vinculación de otra computadora. Con «ready», solo pasa con un reemplazo aprobado por el propietario para este par; con «replacement_pending_approval», siempre (contrato, secciones 5 bis.6 y 5 bis.8).",
           "type": "boolean"
         }
       },
       "additionalProperties": true
     },
+    "AutoLinkReplacement": {
+      "title": "Solicitud de reemplazo en la consulta",
+      "description": "El objeto «replacement» de la consulta de conexión automática con «replacement_pending_approval»: la última solicitud de reemplazo de este par en esa sucursal (contrato, sección 5 bis.6). La última es la que sigue abierta, si hay; si no, la más reciente. Una solicitud que ya sirvió para vincular no cuenta. Desde la versión 1.1.0.",
+      "type": "object",
+      "required": ["status", "requested_at", "decided_at"],
+      "properties": {
+        "status": {
+          "description": "«pending»: espera la decisión del propietario. «rejected»: el propietario la rechazó. «expired»: el propietario la aprobó, pero la aprobación venció sin usarse.",
+          "type": "string",
+          "enum": ["pending", "rejected", "expired"]
+        },
+        "requested_at": {
+          "description": "Cuándo la pidió: la vinculación que guardó la solicitud.",
+          "$ref": "#/$defs/instant"
+        },
+        "decided_at": {
+          "description": "Cuándo la aprobó o la rechazó el propietario. null con «pending».",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "required": ["status"],
+            "properties": {
+              "status": {
+                "const": "pending"
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "decided_at": {
+                "type": "null"
+              }
+            },
+            "additionalProperties": true
+          },
+          "else": {
+            "properties": {
+              "decided_at": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
     "AutoLinkCheckResponse": {
       "title": "Respuesta de la consulta de conexión automática",
-      "description": "La respuesta 200 de POST /api/v1/links/auto/check (contrato, sección 5 bis.6): qué pasaría al vincular con POST /api/v1/links/auto. La consulta no escribe nada; solo consume su desafío.",
+      "description": "La respuesta 200 de POST /api/v1/links/auto/check (contrato, sección 5 bis.6): qué pasaría al vincular con POST /api/v1/links/auto. La consulta no escribe nada; solo consume su desafío. «replacement» es opcional: solo viene con «replacement_pending_approval», y con ese código la nube 1.1.0 siempre lo manda.",
       "type": "object",
       "required": ["result", "link", "error", "cloud", "server_time"],
       "properties": {
@@ -323,7 +381,7 @@
           "enum": ["ready", "already_linked", "rejected"]
         },
         "link": {
-          "description": "La sucursal, con «ready» y «already_linked». null con «rejected».",
+          "description": "La sucursal, con «ready», con «already_linked» y con «rejected» por «replacement_pending_approval» (en ese caso, con replaces_installation en true). null con los demás «rejected».",
           "oneOf": [
             {
               "$ref": "#/$defs/AutoLinkTarget"
@@ -334,7 +392,7 @@
           ]
         },
         "error": {
-          "description": "Con «rejected», el mismo objeto «error» que respondería la vinculación (contrato, sección 7.1). null en los demás casos.",
+          "description": "Con «rejected», el mismo objeto «error» que respondería la vinculación (contrato, sección 7.1), salvo el «message» de «replacement_pending_approval», que en la consulta es otro porque la consulta no guarda la solicitud. null en los demás casos.",
           "oneOf": [
             {
               "$ref": "error.schema.json#/properties/error"
@@ -349,6 +407,17 @@
           "oneOf": [
             {
               "$ref": "#/$defs/Cloud"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replacement": {
+          "description": "Solo con «rejected» por «replacement_pending_approval»: la última solicitud de reemplazo de este par en esa sucursal, o null si nunca la pidió. Con cualquier otro resultado o código, no viene. Desde la versión 1.1.0.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AutoLinkReplacement"
             },
             {
               "type": "null"
@@ -374,9 +443,6 @@
           },
           "then": {
             "properties": {
-              "link": {
-                "type": "null"
-              },
               "error": {
                 "type": "object"
               }
@@ -393,7 +459,74 @@
               },
               "cloud": {
                 "type": "object"
+              },
+              "replacement": false
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["result", "error"],
+            "properties": {
+              "result": {
+                "const": "rejected"
+              },
+              "error": {
+                "required": ["code"],
+                "properties": {
+                  "code": {
+                    "const": "replacement_pending_approval"
+                  }
+                },
+                "additionalProperties": true
               }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "link": {
+                "type": "object",
+                "required": ["replaces_installation"],
+                "properties": {
+                  "replaces_installation": {
+                    "const": true
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "required": ["result", "error"],
+            "properties": {
+              "result": {
+                "const": "rejected"
+              },
+              "error": {
+                "required": ["code"],
+                "properties": {
+                  "code": {
+                    "not": {
+                      "const": "replacement_pending_approval"
+                    }
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          },
+          "then": {
+            "properties": {
+              "link": {
+                "type": "null"
+              },
+              "replacement": false
             },
             "additionalProperties": true
           }

@@ -631,9 +631,17 @@ step "reemplazo de computadora: otra pide conectarse y el propietario lo aprueba
 sim identidad crear --carpeta "$SIM_E"
 SERVER_E="$(field "server_id")" || fail "No se pudo leer el server_id de la computadora nueva de Sur."
 sim licencia-dev --carpeta "$SIM_E" --licencia "$LICENSE_D" --revision 2 --cloud-dias 30
+note "La consulta ya trae el destino, para mostrarlo con el aviso antes de «Pedir el cambio» (contrato 1.1.0)."
+run_must_fail "$SIMULATOR" vincular-auto --carpeta "$SIM_E" --url "$API_URL" --solo-consultar
+expect "replacement_pending_approval"
+expect "Destino: la sucursal «Sur» de la cuenta «Restaurante del panel»"
+expect "no tiene una solicitud de reemplazo en curso"
 run_must_fail "$SIMULATOR" vincular-auto --carpeta "$SIM_E" --url "$API_URL"
 expect "replacement_pending_approval"
 expect "La nube guardó la solicitud de reemplazo"
+run_must_fail "$SIMULATOR" vincular-auto --carpeta "$SIM_E" --url "$API_URL" --solo-consultar
+expect "Ya pediste conectar esta computadora en lugar de la otra"
+expect "Ya pidió el cambio el"
 panel --campo status GET "/api/admin/branches/$PANEL_BRANCH"
 expect "trouble"
 panel --campo replacements.0.id GET "/api/admin/branches/$PANEL_BRANCH"

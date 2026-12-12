@@ -197,8 +197,19 @@ func autoLink(ctx context.Context, environment *Environment, arguments []string)
 			return fmt.Errorf("la consulta respondió «rejected» sin el objeto «error»")
 		}
 		session.printf("La nube no puede vincular en automático (%s): %s", rejection.Code, rejection.Message)
+		// Con un reemplazo pendiente, la consulta trae el destino y en qué va la solicitud de
+		// esta computadora (contrato 1.1.0, sección 5 bis.6): AD-EL POS los muestra, con el
+		// aviso, antes de «Pedir el cambio», porque ese botón también puede vincular.
+		if rejection.Code == cloudcontract.CodeReplacementPendingApproval {
+			if check.Link != nil {
+				session.printf("Destino: la sucursal «%s» de la cuenta «%s», en lugar de la computadora conectada ahora.",
+					check.Link.BranchName, check.Link.AccountName)
+			}
+			session.printReplacement(check.Replacement)
+		}
 		// Con un reemplazo pendiente, AD-EL POS deja pedir la aprobación: es la vinculación
-		// la que guarda la solicitud. Con cualquier otro motivo, ofrece la clave.
+		// la que guarda la solicitud. Con cualquier otro motivo, ofrece la clave (o nada, con
+		// los que la clave no resuelve).
 		if rejection.Code != cloudcontract.CodeReplacementPendingApproval || *checkOnly {
 			return explainAutoRejection(rejection.Code, *checkOnly)
 		}
@@ -226,6 +237,29 @@ func autoLink(ctx context.Context, environment *Environment, arguments []string)
 		return explainAutoLink(err)
 	}
 	return session.linked(response)
+}
+
+// printReplacement muestra en qué va la última solicitud de reemplazo de esta computadora,
+// con el campo «replacement» de la consulta.
+func (session *Session) printReplacement(replacement *cloudcontract.AutoLinkReplacement) {
+	if replacement == nil {
+		session.printf("Esta computadora no tiene una solicitud de reemplazo en curso.")
+		return
+	}
+	decided := ""
+	if replacement.DecidedAt != nil {
+		decided = *replacement.DecidedAt
+	}
+	switch replacement.Status {
+	case cloudcontract.ReplacementStatusPending:
+		session.printf("Ya pidió el cambio el %s: espera la aprobación del propietario.", replacement.RequestedAt)
+	case cloudcontract.ReplacementStatusRejected:
+		session.printf("El propietario rechazó el %s la solicitud del %s. Se puede pedir otra vez.", decided, replacement.RequestedAt)
+	case cloudcontract.ReplacementStatusExpired:
+		session.printf("La aprobación del %s venció sin usarse (solicitud del %s). Se puede pedir otra vez.", decided, replacement.RequestedAt)
+	default:
+		session.printf("La última solicitud de reemplazo está «%s» (del %s).", replacement.Status, replacement.RequestedAt)
+	}
 }
 
 // explainAutoLink agrega a un error de la conexión automática lo que hay que hacer.
@@ -257,12 +291,16 @@ func explainAutoRejection(code string, checkOnly bool) error {
 	return fmt.Errorf("no se vinculó en automático (%s).\n%s", code, hint)
 }
 
-// autoRejectionHint dice qué hacer con cada rechazo propio de la conexión automática. En
-// todos, AD-EL POS ofrece la clave de conexión (contrato, sección 5 bis.5).
+// autoRejectionHint dice qué hacer con cada rechazo propio de la conexión automática. Casi
+// siempre, AD-EL POS ofrece la clave de conexión; con installation_linked_elsewhere,
+// license_invalid y account_suspended, no, porque la clave lleva al mismo error (contrato,
+// sección 5 bis.5).
 func autoRejectionHint(code string, checkOnly bool) string {
 	switch code {
 	case cloudcontract.CodeBranchNotReady:
-		return "Ninguna sucursal activa tiene registrado el license_id de esta licencia: créala con «adelcloud admin sucursal-crear» (o en el panel), o usa «vincular --clave»"
+		return "Ninguna sucursal tiene registrado el license_id de esta licencia: créala con «adelcloud admin sucursal-crear» (o en el panel), o usa «vincular --clave»"
+	case cloudcontract.CodeAccountSuspended:
+		return "La sucursal de esta licencia, o su cuenta, está suspendida: reactívala en el panel. Una clave de conexión tampoco sirve mientras esté suspendida"
 	case cloudcontract.CodeAutoLinkDisabled:
 		return "La sucursal tiene apagada la conexión automática: enciéndela con «adelcloud admin sucursal-auto --estado encendida» (o en el panel), o usa «vincular --clave»"
 	case cloudcontract.CodeReplacementPendingApproval:
@@ -273,7 +311,9 @@ func autoRejectionHint(code string, checkOnly bool) string {
 	case cloudcontract.CodeCloudInactive:
 		return "La licencia no trae la función «cloud» activa: la conexión automática la exige. Con una clave de conexión sí se puede vincular sin ella"
 	case cloudcontract.CodeInstallationLinkedElsewhere:
-		return "Esta computadora ya está vinculada con otra sucursal: desvincúlala primero"
+		return "Esta computadora ya está vinculada con otra sucursal: «pos-simulator estado» la recupera, y «desvincular» la desconecta"
+	case cloudcontract.CodeLicenseInvalid:
+		return "La nube no aceptó la licencia: busca una actualización de la licencia (con «licencia-dev», en una nube local). Una clave de conexión lleva al mismo error"
 	}
 	return ""
 }

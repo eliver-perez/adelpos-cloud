@@ -5,6 +5,8 @@
 // Un puntero nulo viaja como null.
 package wire
 
+import "encoding/json"
+
 // Health es la respuesta de GET /api/health.
 type Health struct {
 	Status      string `json:"status"`
@@ -99,23 +101,50 @@ type LinkResponse struct {
 type AutoLinkTarget struct {
 	AccountName string `json:"account_name"`
 	BranchName  string `json:"branch_name"`
-	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora: solo
-	// pasa con una aprobación vigente del propietario para este par.
+	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora: con
+	// «ready», solo con una aprobación vigente del propietario para este par; con
+	// «replacement_pending_approval», siempre.
 	ReplacesInstallation bool `json:"replaces_installation"`
+}
+
+// AutoLinkReplacement es la última solicitud de reemplazo de un par en una sucursal, en la
+// consulta con «replacement_pending_approval» (contrato 1.1.0, sección 5 bis.6; D-142).
+type AutoLinkReplacement struct {
+	// Status es «pending», «rejected» o «expired».
+	Status string `json:"status"`
+	// RequestedAt es cuándo la pidió (la primera llamada de esa solicitud).
+	RequestedAt string `json:"requested_at"`
+	// DecidedAt es cuándo la aprobó o la rechazó el propietario; null si sigue pendiente.
+	DecidedAt *string `json:"decided_at"`
+}
+
+// ReplacementField es el campo «replacement» de la consulta. Un puntero nulo a este tipo hace
+// que el campo no viaje (con cualquier resultado que no sea «replacement_pending_approval»);
+// con Request nulo viaja como null: el par nunca pidió el cambio.
+type ReplacementField struct {
+	Request *AutoLinkReplacement
+}
+
+// MarshalJSON escribe la solicitud, o null si no hay.
+func (field ReplacementField) MarshalJSON() ([]byte, error) {
+	return json.Marshal(field.Request)
 }
 
 // AutoLinkCheckResponse es la respuesta de POST /api/v1/links/auto/check.
 type AutoLinkCheckResponse struct {
 	// Result es «ready», «already_linked» o «rejected».
 	Result string `json:"result"`
-	// Link viene con «ready» y «already_linked»; null con «rejected».
+	// Link viene con «ready» y «already_linked», y también con «rejected» por
+	// «replacement_pending_approval»; null con los demás «rejected».
 	Link *AutoLinkTarget `json:"link"`
 	// Error es el error que respondería POST /api/v1/links/auto; null si no es «rejected».
 	Error *ErrorDetail `json:"error"`
 	// Cloud es el estado de «cloud» con la licencia presentada; null si la licencia no es
 	// válida para el par.
-	Cloud      *Cloud `json:"cloud"`
-	ServerTime string `json:"server_time"`
+	Cloud *Cloud `json:"cloud"`
+	// Replacement solo viaja con «replacement_pending_approval» (contrato 1.1.0).
+	Replacement *ReplacementField `json:"replacement,omitempty"`
+	ServerTime  string            `json:"server_time"`
 }
 
 // StatusResponse es la respuesta de GET /api/v1/status.

@@ -15,6 +15,9 @@ const (
 	initialMigration = "0001_esquema_inicial.sql"
 	legacyMigration  = "0002_historial_reemplazado.sql"
 	panelMigration   = "0003_panel_y_conexion_automatica.sql"
+	// replacementDataMigration agrega la revisión, el activation_id y la IP a las solicitudes
+	// de reemplazo (cierre de la etapa 3).
+	replacementDataMigration = "0004_datos_de_las_solicitudes_de_reemplazo.sql"
 )
 
 // TestLegacyMigrationOverCandidateOneData aplica la migración 0002 sobre una base que tiene
@@ -172,7 +175,7 @@ func TestLegacyMigrationOverCandidateOneData(t *testing.T) {
 	// La migración 0003 (etapa 3) sobre estos mismos datos, como al actualizar el servidor de
 	// prueba de la 1.0.0: la sucursal que ya existía queda con la conexión automática
 	// encendida, y quedan el esquema del panel y las solicitudes de reemplazo.
-	applied, err = db.Migrate(ctx, database.OwnerURL, database.AppRole)
+	applied, err = db.MigrateUpTo(ctx, database.OwnerURL, database.AppRole, panelMigration)
 	if err != nil {
 		t.Fatalf("la migración del panel falló sobre datos de la 1.0.0: %v", err)
 	}
@@ -190,5 +193,44 @@ func TestLegacyMigrationOverCandidateOneData(t *testing.T) {
 	if !autoLink || !panelReady || !replacementsReady {
 		t.Errorf("después de la 0003: conexión automática=%t, panel=%t, solicitudes de reemplazo=%t; se esperaban las tres",
 			autoLink, panelReady, replacementsReady)
+	}
+
+	// La migración 0004 (cierre de la etapa 3) con una solicitud de reemplazo de la
+	// 1.1.0-rc.2: queda sin revisión, sin activation_id y sin IP (el panel muestra «sin dato»),
+	// y la aplicación puede guardar los tres en las nuevas.
+	const replacement = "ffffffff-0000-4000-8000-000000000001"
+	exec(`INSERT INTO core.link_replacements
+		(id, account_id, branch_id, server_id, installation_public_key, app_version, replaced_link_id, status,
+		 requested_at, last_requested_at)
+		VALUES ($1, $2, $3, '44444444-4444-4444-8444-444444444441', 'QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw',
+		        '0.20.0', $4, 'pending', now(), now())`, replacement, account, branch, link)
+	applied, err = db.Migrate(ctx, database.OwnerURL, database.AppRole)
+	if err != nil {
+		t.Fatalf("la migración 0004 falló sobre datos de la 1.1.0-rc.2: %v", err)
+	}
+	if !reflect.DeepEqual(applied, []string{replacementDataMigration}) {
+		t.Fatalf("se aplicaron %v, se esperaba solo %s", applied, replacementDataMigration)
+	}
+	var empty bool
+	err = database.Owner.QueryRow(ctx, `
+		SELECT license_revision IS NULL AND activation_id IS NULL AND ip IS NULL
+		FROM core.link_replacements WHERE id = $1`, replacement).Scan(&empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !empty {
+		t.Error("la solicitud que ya existía debía quedar sin revisión, sin activation_id y sin IP")
+	}
+	for _, column := range []string{"license_revision", "activation_id", "ip"} {
+		var canWrite bool
+		err = database.Owner.QueryRow(ctx,
+			"SELECT has_column_privilege($1, 'core.link_replacements', $2, 'INSERT') AND has_column_privilege($1, 'core.link_replacements', $2, 'UPDATE')",
+			database.AppRole, column).Scan(&canWrite)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !canWrite {
+			t.Errorf("el usuario de la aplicación debía poder guardar core.link_replacements.%s", column)
+		}
 	}
 }

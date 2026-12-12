@@ -96,7 +96,7 @@ var errorCodes = []ErrorCode{
 	{
 		Code: CodeBranchNotReady, Status: 404, Retryable: false,
 		Message: "Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión.",
-		Action:  "Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión.",
+		Action:  "Solo en la conexión automática, cuando no existe una sucursal con ese license_id. Muestra el motivo y ofrece la clave de conexión.",
 	},
 	{
 		Code: CodeMethodNotAllowed, Status: 405, Retryable: false,
@@ -141,7 +141,7 @@ var errorCodes = []ErrorCode{
 	{
 		Code: CodeReplacementPendingApproval, Status: 409, Retryable: false,
 		Message: "Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión.",
-		Action:  "Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar.",
+		Action:  "Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar. En la consulta trae otro texto, porque la consulta no guarda la solicitud (sección 5 bis.6).",
 	},
 	{
 		Code: CodePayloadTooLarge, Status: 413, Retryable: false,
@@ -233,6 +233,40 @@ const (
 	// AutoLinkRejected: vincular respondería un error; viene en el campo «error».
 	AutoLinkRejected = "rejected"
 )
+
+// Estados de la última solicitud de reemplazo de un par, en el campo «replacement» de la
+// consulta de conexión automática (sección 5 bis.6). Desde la versión 1.1.0.
+const (
+	// ReplacementStatusPending: la solicitud espera la decisión del propietario.
+	ReplacementStatusPending = "pending"
+	// ReplacementStatusRejected: el propietario la rechazó.
+	ReplacementStatusRejected = "rejected"
+	// ReplacementStatusExpired: el propietario la aprobó, pero la aprobación venció sin usarse.
+	ReplacementStatusExpired = "expired"
+)
+
+// Textos de «replacement_pending_approval» en la consulta de conexión automática (sección
+// 5 bis.6). La consulta no guarda la solicitud, así que no usa el texto de la tabla de
+// errores, que dice que ya se pidió la aprobación: ese lo responde la vinculación. Desde la
+// versión 1.1.0.
+const (
+	// ReplacementCheckMessage es el texto cuando este par no tiene una solicitud pendiente en
+	// la sucursal: nunca la pidió, o la última se rechazó o venció.
+	ReplacementCheckMessage = "Esta sucursal ya está conectada desde otra computadora. Puedes pedirle al administrador que conecte esta en su lugar, o usar una clave de conexión."
+	// ReplacementCheckPendingMessage es el texto cuando este par ya tiene una solicitud
+	// pendiente en la sucursal.
+	ReplacementCheckPendingMessage = "Ya pediste conectar esta computadora en lugar de la otra. Espera la aprobación del administrador o usa una clave de conexión."
+)
+
+// ReplacementCheckText devuelve el texto de «replacement_pending_approval» en la consulta,
+// según el estado de la última solicitud de reemplazo del par («pending», «rejected»,
+// «expired» o vacío si no hay).
+func ReplacementCheckText(status string) string {
+	if status == ReplacementStatusPending {
+		return ReplacementCheckPendingMessage
+	}
+	return ReplacementCheckMessage
+}
 
 // CloudReasonLicenseMissing es el motivo de «cloud.reason» cuando la sucursal no tiene
 // ninguna licencia aceptada para el par vinculado. Los demás motivos son los de la regla de

@@ -309,7 +309,7 @@ func TestPanelLoginAndSecondFactor(t *testing.T) {
 	session := site.call(http.MethodGet, "/api/admin/session", nil)
 	site.expect("sesión vacía", session, 200, "")
 	if session.step() != "login" || session.body["timezone"] != "America/Monterrey" || session.body["csrf_token"] != nil ||
-		session.body["version"] != "pruebas" || session.body["contract_version"] != "1.1.0-rc.1" {
+		session.body["version"] != "pruebas" || session.body["contract_version"] != "1.1.0" {
 		t.Errorf("sesión vacía: %s", session.raw)
 	}
 
@@ -852,6 +852,12 @@ func TestPanelActions(t *testing.T) {
 	if replacement["server_id"] != clientA.ServerID || replacement["status"] != "pending" {
 		t.Errorf("el reemplazo pendiente: %s", detail.raw)
 	}
+	// La revisión y el activation_id de la licencia presentada, y la IP de la petición (D-141).
+	wantActivation := "30000000-0000-4000-8000-" + autoLicenseMain[len(autoLicenseMain)-12:]
+	if replacement["license_revision"] != float64(2) || replacement["activation_id"] != wantActivation ||
+		replacement["ip"] != "127.0.0.1" {
+		t.Errorf("el reemplazo debía traer la revisión, la activación y la IP: %s", detail.raw)
+	}
 	replacementPath := branchPath + "/replacements/" + replacement["id"].(string)
 	site.expect("aprobar sin el nombre", site.call(http.MethodPost, replacementPath+"/approve", map[string]any{"confirm_name": "centro"}), 400, "confirm_mismatch")
 	approved := site.call(http.MethodPost, replacementPath+"/approve", map[string]any{"confirm_name": "Centro"})
@@ -910,12 +916,14 @@ func TestPanelActions(t *testing.T) {
 	foundReplacement := false
 	for _, item := range alertsList.body["alerts"].([]any) {
 		entry := item.(map[string]any)
-		if entry["type"] == "link_replacement_requested" && entry["source"] == "cloud" && entry["branch_name"] == "Centro" {
+		detail, _ := entry["detail"].(map[string]any)
+		if entry["type"] == "link_replacement_requested" && entry["source"] == "cloud" && entry["branch_name"] == "Centro" &&
+			detail["ip"] == "127.0.0.1" {
 			foundReplacement = true
 		}
 	}
 	if !foundReplacement {
-		t.Errorf("las alertas debían mostrar la solicitud de reemplazo: %s", alertsList.raw)
+		t.Errorf("las alertas debían mostrar la solicitud de reemplazo, con la IP en su detalle: %s", alertsList.raw)
 	}
 
 	// Las dos bitácoras: el panel con la IP, y ops.audit con el autor «panel:<correo>» y la IP.

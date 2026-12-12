@@ -14,10 +14,10 @@ openapi: 3.1.0
 
 info:
   title: ADEL POS Cloud. Contrato v1 con AD-EL POS
-  version: 1.1.0-rc.1
+  version: 1.1.0
   summary: Lo que AD-EL POS envía a ADEL POS Cloud y lo que la nube responde.
   description: |
-    API del contrato v1, **versión `1.1.0-rc.1`**: la `1.0.0` más la conexión automática (contrato, secciones 5 bis
+    API del contrato v1, **versión `1.1.0`**: la `1.0.0` más la conexión automática (contrato, secciones 5 bis
     y 17.4). Un punto de venta hecho para la `1.0.0` sigue funcionando igual.
 
     El contrato completo es `CONTRATO_NUBE_ADEL_POS.md`, en esta misma carpeta. Este archivo describe las rutas,
@@ -294,8 +294,17 @@ paths:
           antes de vincular, y `replaces_installation`;
         - `already_linked`: este par ya está vinculado a esa sucursal;
         - `rejected`: vincular respondería el error que trae `error` (`license_invalid`, `cloud_inactive`,
-          `branch_not_ready`, `auto_link_disabled`, `installation_linked_elsewhere` o
-          `replacement_pending_approval`). El punto de venta ofrece la clave de conexión.
+          `branch_not_ready`, `account_suspended`, `auto_link_disabled`, `installation_linked_elsewhere` o
+          `replacement_pending_approval`). El punto de venta ofrece la clave de conexión, salvo con
+          `installation_linked_elsewhere` (recupera la vinculación con `GET /api/v1/status` y ofrece
+          «Desconectar»), `license_invalid` (buscar actualización de la licencia) y `account_suspended` (el
+          `message` y nada que vincule).
+
+        Con `replacement_pending_approval`, la consulta trae además el destino en `link` (con
+        `replaces_installation: true`), para mostrarlo con el aviso antes de «Pedir el cambio», y en `replacement`
+        la última solicitud de reemplazo de este par (`pending`, `rejected` o `expired`), o `null` si nunca la
+        pidió. Su `message` es otro que el de la vinculación, porque la consulta no guarda la solicitud: uno sin
+        solicitud pendiente y otro con una pendiente (contrato, sección 5 bis.6).
 
         La consulta no escribe nada: su único efecto es consumir el desafío. Tiene su propio límite por
         dirección IP, y un `rejected` no cuenta como vinculación rechazada (contrato, sección 16.2).
@@ -326,6 +335,12 @@ paths:
                   $ref: '#/components/examples/autoLinkCheckBranchNotReady'
                 replacementPending:
                   $ref: '#/components/examples/autoLinkCheckReplacementPending'
+                replacementRequested:
+                  $ref: '#/components/examples/autoLinkCheckReplacementRequested'
+                replacementRejected:
+                  $ref: '#/components/examples/autoLinkCheckReplacementRejected'
+                accountSuspended:
+                  $ref: '#/components/examples/autoLinkCheckAccountSuspended'
                 licenseInvalid:
                   $ref: '#/components/examples/autoLinkCheckLicenseInvalid'
         '400':
@@ -364,18 +379,20 @@ paths:
 
         La nube comprueba, en este orden: el formato de los campos (`400`), el desafío (`401`), la prueba de
         posesión (`401`), la licencia (`422 license_invalid`), que su función `cloud` esté activa
-        (`403 cloud_inactive`), que haya una sucursal activa con ese `license_id` (`404 branch_not_ready`), que
-        la sucursal admita la conexión automática (`409 auto_link_disabled`), que el par no esté vinculado a
-        otra sucursal (`409 installation_linked_elsewhere`) y que la sucursal no tenga otra instalación, salvo
-        que el propietario haya aprobado el reemplazo por este par (`409 replacement_pending_approval`). La
-        primera que falla decide el error.
+        (`403 cloud_inactive`), que haya una sucursal con ese `license_id` (`404 branch_not_ready`) y que ella y
+        su cuenta estén activas (`403 account_suspended`), que la sucursal admita la conexión automática
+        (`409 auto_link_disabled`), que el par no esté vinculado a otra sucursal
+        (`409 installation_linked_elsewhere`) y que la sucursal no tenga otra instalación, salvo que el
+        propietario haya aprobado el reemplazo por este par (`409 replacement_pending_approval`). La primera que
+        falla decide el error.
 
         - Si todo cuadra, hace lo mismo que `POST /api/v1/links` y responde igual.
         - El mismo par, ya vinculado a esa sucursal, conserva su vinculación.
         - `replacement_pending_approval` deja guardada una solicitud de reemplazo, que el propietario aprueba o
           rechaza. Aprobada, vale 7 días para este par.
         - Con `branch_not_ready`, `auto_link_disabled`, `replacement_pending_approval` y cualquier otro error, el
-          punto de venta ofrece la clave de conexión.
+          punto de venta ofrece la clave de conexión, salvo con `installation_linked_elsewhere`,
+          `license_invalid` y `account_suspended`, con los que la clave lleva al mismo rechazo.
         - Comparte los límites de vinculaciones con `POST /api/v1/links`, y cada rechazo cuenta como vinculación
           rechazada.
       requestBody:
@@ -409,7 +426,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: La licencia es válida, pero su función `cloud` no está activa.
+          description: La licencia es válida, pero su función `cloud` no está activa; o la sucursal de su `license_id` existe, pero ella o su cuenta están suspendidas.
           content:
             application/json:
               schema:
@@ -419,8 +436,10 @@ paths:
                   $ref: '#/components/examples/errorCloudInactiveNotInFeatures'
                 licenseExpired:
                   $ref: '#/components/examples/errorCloudInactiveLicenseExpired'
+                accountSuspended:
+                  $ref: '#/components/examples/errorAccountSuspended'
         '404':
-          description: Ninguna sucursal activa tiene registrado el `license_id` de la licencia, o su cuenta está suspendida.
+          description: Ninguna sucursal tiene registrado el `license_id` de la licencia.
           content:
             application/json:
               schema:
@@ -1218,13 +1237,88 @@ components:
           evaluated_at: "2026-12-01T18:00:00.000000Z"
         server_time: "2026-12-01T18:00:00.000000Z"
     autoLinkCheckReplacementPending:
-      summary: "La sucursal ya está conectada desde otra computadora y el propietario no ha aprobado el reemplazo"
+      summary: "La sucursal ya está conectada desde otra computadora y este par nunca pidió el cambio: trae el destino, para mostrarlo con el aviso antes de «Pedir el cambio»"
+      value:
+        result: "rejected"
+        link:
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          branch_name: "Centro"
+          replaces_installation: true
+        error:
+          code: "replacement_pending_approval"
+          message: "Esta sucursal ya está conectada desde otra computadora. Puedes pedirle al administrador que conecte esta en su lugar, o usar una clave de conexión."
+          retryable: false
+          details: {}
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 2
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        replacement: null
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckReplacementRequested:
+      summary: "Este par ya pidió el cambio y el propietario todavía no decide"
+      value:
+        result: "rejected"
+        link:
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          branch_name: "Centro"
+          replaces_installation: true
+        error:
+          code: "replacement_pending_approval"
+          message: "Ya pediste conectar esta computadora en lugar de la otra. Espera la aprobación del administrador o usa una clave de conexión."
+          retryable: false
+          details: {}
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 2
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        replacement:
+          status: "pending"
+          requested_at: "2026-12-01T17:40:00.000000Z"
+          decided_at: null
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckReplacementRejected:
+      summary: "El propietario rechazó la solicitud de este par: se puede pedir otra vez"
+      value:
+        result: "rejected"
+        link:
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          branch_name: "Centro"
+          replaces_installation: true
+        error:
+          code: "replacement_pending_approval"
+          message: "Esta sucursal ya está conectada desde otra computadora. Puedes pedirle al administrador que conecte esta en su lugar, o usar una clave de conexión."
+          retryable: false
+          details: {}
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 2
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:00:00.000000Z"
+        replacement:
+          status: "rejected"
+          requested_at: "2026-12-01T17:40:00.000000Z"
+          decided_at: "2026-12-01T17:55:00.000000Z"
+        server_time: "2026-12-01T18:00:00.000000Z"
+    autoLinkCheckAccountSuspended:
+      summary: "La sucursal del license_id existe, pero ella o su cuenta están suspendidas"
       value:
         result: "rejected"
         link: null
         error:
-          code: "replacement_pending_approval"
-          message: "Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión."
+          code: "account_suspended"
+          message: "Tu cuenta de ADEL POS Cloud está suspendida. Los datos se guardan en el restaurante y se enviarán cuando se reactive."
           retryable: false
           details: {}
         cloud:
@@ -1561,7 +1655,7 @@ components:
             until: "2026-12-16T06:30:00.000000Z"
         server_time: "2026-12-21T06:30:00.000000Z"
     errorAccountSuspended:
-      summary: "La cuenta o la sucursal están suspendidas"
+      summary: "La cuenta o la sucursal están suspendidas (en las peticiones firmadas y en la conexión automática)"
       value:
         error:
           code: "account_suspended"
@@ -1634,7 +1728,7 @@ components:
             retry_after: 3600
         server_time: "2026-12-01T18:00:00.000000Z"
     errorBranchNotReady:
-      summary: "Ninguna sucursal activa tiene registrado el license_id de la licencia"
+      summary: "Ninguna sucursal tiene registrado el license_id de la licencia"
       value:
         error:
           code: "branch_not_ready"

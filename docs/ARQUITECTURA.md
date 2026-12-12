@@ -228,16 +228,18 @@ esa forma de enviar, y por eso su comparación no cambió (D-100).
 
 ## 6. La base de datos
 
-Tres migraciones: [`0001_esquema_inicial.sql`](../migrations/0001_esquema_inicial.sql), con los cuatro esquemas;
-[`0002_historial_reemplazado.sql`](../migrations/0002_historial_reemplazado.sql), que cambia
-`ingest.legacy_batches` (sección 6.3); y
+Cuatro migraciones: [`0001_esquema_inicial.sql`](../migrations/0001_esquema_inicial.sql), con los cuatro
+esquemas; [`0002_historial_reemplazado.sql`](../migrations/0002_historial_reemplazado.sql), que cambia
+`ingest.legacy_batches` (sección 6.3);
 [`0003_panel_y_conexion_automatica.sql`](../migrations/0003_panel_y_conexion_automatica.sql), con la bandera
-«Conexión automática», las solicitudes de reemplazo y el esquema `panel`:
+«Conexión automática», las solicitudes de reemplazo y el esquema `panel`; y
+[`0004_datos_de_las_solicitudes_de_reemplazo.sql`](../migrations/0004_datos_de_las_solicitudes_de_reemplazo.sql),
+que agrega a las solicitudes de reemplazo la revisión, el `activation_id` y la IP (D-141):
 
 | Esquema | Tabla | Qué guarda |
 | --- | --- | --- |
 | `core` | `accounts`, `branches` | Las cuentas (un cliente) y sus sucursales, con el `license_id` de cada una y su bandera «Conexión automática» (`auto_link`) |
-| | `link_replacements` | Las solicitudes de reemplazo de computadora de la conexión automática (D-128) |
+| | `link_replacements` | Las solicitudes de reemplazo de computadora de la conexión automática (D-128), con la revisión y el `activation_id` de la licencia presentada y la IP de la última petición (D-141, D-144) |
 | | `link_codes` | Las claves de conexión: solo su SHA-256 |
 | | `challenges` | Los desafíos de un solo uso |
 | | `links` | Las vinculaciones: qué par está en qué sucursal, su última comunicación y su época vigente |
@@ -329,7 +331,8 @@ Los esquemas de los 55 tipos de registro y su descripción en Go (`recordtypes_g
 del modelo de datos de AD-EL POS, con `tools/contract-schemas`. Para cambiar el contrato hay que seguir
 [`contracts/v1/README.md`](../contracts/v1/README.md), «Cómo se cambia».
 
-El contrato es la versión `1.1.0-rc.1`: la `1.0.0` más la conexión automática, que solo agrega. Lo que cambió de
+El contrato es la versión `1.1.0`: la `1.0.0` más la conexión automática, que solo agrega. Salió de la candidata
+`1.1.0-rc.1` con las seis correcciones de AD-EL POS, sin otra candidata (D-138). Lo que cambió de
 una versión a otra, pieza por pieza, está en [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md). La `1.0.0`
 salió con dos correcciones de texto y con la regla de las columnas excluidas, sin candidata 3 (D-109).
 
@@ -338,7 +341,7 @@ salió con dos correcciones de texto y con la regla de las columnas excluidas, s
 | Qué | Dónde | Qué comprueba |
 | --- | --- | --- |
 | De cada paquete | `internal/*/…_test.go` | Las reglas sueltas, sin base de datos |
-| De las migraciones | `internal/db` | Que la migración `0002` se aplica bien sobre datos con la forma de la candidata 1, como los del VPS |
+| De las migraciones | `internal/db` | Que las migraciones `0002`, `0003` y `0004` se aplican bien, una tras otra, sobre datos con la forma de las versiones anteriores, como los del VPS (las solicitudes que ya existían quedan sin los datos nuevos) |
 | Del panel compilado | `web/admin` | Que `dist/` trae su página y sus archivos, sin scripts ni estilos en línea y sin minimizar; que `theme.js` carga antes de los estilos y que los íconos y el manifest están, con sus medidas; y que los colores de `styles.css` tienen contraste AA en los dos temas (D-134) |
 | De la referencia | `contracts/v1/reference` | Firmas, claves, decimales, sobres y registros contra los vectores |
 | De integración | `internal/integration` | La API completa contra PostgreSQL, hablándole por HTTP con el cliente de referencia: los 38 escenarios, los 100 casos de registros y los 42 sobres de los vectores; el aislamiento entre cuentas; la concurrencia; los límites; la administración; la conexión automática (sus nueve comprobaciones, la consulta, los reemplazos y la bandera); y el panel (acceso, segundo factor, códigos, dispositivos, sesiones, límite de intentos, CSRF, acciones, bitácoras y que cada escucha tenga solo sus rutas) |

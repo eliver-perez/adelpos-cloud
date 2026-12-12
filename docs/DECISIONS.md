@@ -12,7 +12,9 @@ dicen.
 | D-106 a D-110 | El propietario, al cerrar la etapa 2 (sección 2 del prompt del cierre), con la respuesta de AD-EL POS a la candidata 2 | 7 de diciembre de 2026 |
 | D-111 a D-115 | Claude Code, durante el cierre de la etapa 2, con el mismo criterio | 7 de diciembre de 2026 |
 | D-116 a D-132 | Claude Code, durante la etapa 3 (panel y conexión automática), con el mismo criterio | 11 de diciembre de 2026 |
-| D-133 en adelante | Claude Code, durante el cambio de logos, colores y tema del panel (programa `1.1.0-rc.2`), con el mismo criterio | 11 de diciembre de 2026 |
+| D-133 a D-137 | Claude Code, durante el cambio de logos, colores y tema del panel (programa `1.1.0-rc.2`), con el mismo criterio | 11 de diciembre de 2026 |
+| D-138 a D-141 | El propietario, al cerrar la etapa 3 (sección 3 del prompt del cierre), con la respuesta de AD-EL POS a la candidata `1.1.0-rc.1` | 12 de diciembre de 2026 |
+| D-142 en adelante | Claude Code, durante el cierre de la etapa 3 (versión `1.1.0`), con el mismo criterio | 12 de diciembre de 2026 |
 
 ---
 
@@ -1490,3 +1492,145 @@ según el tema en uso.
   `git diff v1.1.0-rc.1 v1.1.0-rc.2 -- contracts/`, que sale vacío.
 
 **Motivo:** un cambio que solo toca el panel no debe obligar a AD-EL POS a revisar un contrato que no cambió.
+
+## Cierre de la etapa 3: decisiones del propietario
+
+Las tomó el propietario el 12 de diciembre de 2026, después de que AD-EL POS revisó la candidata `1.1.0-rc.1`
+contra su código (`docs/referencia/RESPUESTA_CONTRATO_NUBE_1_1_RC1.md`, «la respuesta» en lo que sigue). La revisión
+vale igual para la `1.1.0-rc.2`, que no cambió el contrato ni la guía. Ninguna corrección cambia los mensajes
+firmados ni los vectores. Este cierre deja el programa y el contrato en **`1.1.0`**, sin otra candidata.
+
+### D-138 — Correcciones 1, 3, 4, 5 y 6: como las propone AD-EL POS
+
+Se aplican **tal como las propone la respuesta**, con sus textos:
+
+- **1.** La consulta con `replacement_pending_approval` trae el destino (`link`, con `replaces_installation: true`),
+  un campo nuevo y opcional `replacement` con la última solicitud de ese par en esa sucursal, y un texto que no habla
+  en pasado (dos textos: sin solicitud pendiente y con una pendiente). En la guía, los tres botones que llaman a
+  `POST /api/v1/links/auto` («Aceptar y conectar», «Recuperar la conexión» y «Pedir el cambio») llevan el aviso con
+  *Cuenta — Sucursal*.
+- **3.** Guía 1 bis.3, `cloud_inactive`: la consulta ya presenta la licencia vigente; la acción es buscar
+  actualización de la licencia, no «entregarla».
+- **4.** Con `installation_linked_elsewhere` y con `license_invalid` no se ofrece la clave de conexión: con el
+  primero, el punto de venta recupera la vinculación con `GET /api/v1/status` y ofrece «Desconectar»; con el segundo,
+  buscar actualización de la licencia.
+- **5.** Guía 1 bis.1 y 16.4: no se consulta al arrancar; las «demás computadoras» son cualquier otra instalación que
+  salga por la misma dirección; el aviso de la pantalla principal solo a quien puede conectar.
+- **6.** Errata de `reference/messages.go`: «secciones 5, 5 bis y 6».
+
+**Motivo:** la corrección 1 cierra un hueco real que AD-EL POS comprobó contra la nube local: «Pedir el cambio»
+podía vincular sin que la persona viera *Cuenta — Sucursal*, si la otra computadora se desconectaba entre la consulta
+y el botón. Las demás corrigen textos que llevaban al punto de venta a pasos imposibles o inútiles.
+
+### D-139 — Corrección 2: la sucursal suspendida responde `403 account_suspended`
+
+Se aplica la **segunda opción** de la respuesta. La comprobación 6 de la conexión automática (contrato 5 bis.5) se
+separa en dos:
+
+- **no existe** una sucursal con ese `license_id` → `404 branch_not_ready`, con su texto de hoy;
+- **existe**, pero ella o su cuenta están suspendidas → **`403 account_suspended`**, el código que ya existe, con su
+  texto de hoy.
+
+Va igual en la consulta (`rejected` con ese error) y en la vinculación. `branch_not_ready` pasa a decir en el
+contrato solo «no existe».
+
+**Motivo:** con un solo código, la pantalla diría «tu cuenta aún se está preparando» a una cuenta suspendida y
+ofrecería «Volver a revisar», que nunca cambiaría nada. Quien llega a esa comprobación ya probó que tiene una
+licencia firmada de ese `license_id` para su par (comprobaciones 4 y 5), así que decirle que la cuenta está
+suspendida no expone nada a un desconocido. Con clave, la nube sigue escondiendo la suspensión con
+`link_code_invalid` (`internal/linking/linking.go`): quien presenta una clave no ha probado nada.
+
+### D-140 — El texto de `account_suspended` no cambia
+
+El texto de `account_suspended` sigue siendo **el de hoy** en la tabla 7.2 del contrato, en `reference/errors.go`,
+en `openapi.yaml` y en el servicio. La conexión automática lo usa tal cual.
+
+**Motivo:** el código ya existe desde la `1.0.0` y AD-EL POS ya lo muestra; cambiar su texto sería un cambio que
+AD-EL POS no revisó.
+
+### D-141 — El panel guarda y muestra la revisión, el `activation_id` y la IP de cada solicitud de reemplazo
+
+Se adopta la sugerencia de la respuesta (5.1): cada solicitud de reemplazo guarda la **revisión** y el
+**`activation_id`** de la licencia presentada y la **dirección IP** de la petición (la misma que usa el límite de
+intentos). Migración nueva para las columnas; las solicitudes que ya existían quedan con esos datos vacíos y el panel
+muestra «sin dato». Se ven en el detalle de la sucursal, junto a lo que ya mostraba. La IP también va en la bitácora
+y en el detalle de la alerta `link_replacement_requested`.
+
+**Motivo:** una revisión mayor que la de la computadora vinculada delata una transferencia de la licencia, y la IP
+ayuda al propietario a reconocer de dónde viene la solicitud antes de aprobarla. No es parte del contrato: AD-EL POS
+no manda nada nuevo.
+
+## Decisiones tomadas durante el cierre de la etapa 3
+
+### D-142 — Cómo responde la consulta con `replacement_pending_approval` (corrección 1)
+
+- **`link`** trae la cuenta y la sucursal con `replaces_installation: true`, solo con ese código. Con los demás
+  `rejected`, `null`.
+- **`replacement`** solo viaja con ese código: con cualquier otro resultado o código, **no viaja**. Con ese código
+  la nube `1.1.0` siempre lo manda: el objeto o `null`. En el esquema es opcional (como lo propuso AD-EL POS) y
+  está prohibido en los demás casos.
+- **«La última solicitud de este par en esa sucursal»:** primero la abierta (pendiente o aprobada), que siempre es
+  la más reciente; si no hay, la de `requested_at` mayor. Los estados internos (`core.link_replacements`) se
+  traducen así:
+  - `pending` → `pending`, con `decided_at: null`;
+  - `rejected` → `rejected`, con la hora del rechazo;
+  - `expired`, y también `approved` con la aprobación vencida (la consulta no escribe, así que la base todavía no
+    la cerró) → `expired`, con la hora de la **aprobación**;
+  - `used` (ya sirvió para vincular) → `null`, como si nunca la hubiera pedido: la solicitud ya no dice nada de la
+    situación actual.
+- **`requested_at`** es la primera llamada de esa solicitud (las siguientes solo suben su contador).
+- **El texto:** con `pending`, «Ya pediste conectar esta computadora en lugar de la otra…»; con `null`,
+  `rejected` o `expired`, «Esta sucursal ya está conectada desde otra computadora. Puedes pedirle al
+  administrador…». Están en la referencia (`ReplacementCheckMessage`, `ReplacementCheckPendingMessage` y
+  `ReplacementCheckText`). La vinculación conserva el texto de la tabla 7.2. En el servicio, `apierr.Error` lleva un
+  `Message` opcional que solo usa la consulta con este código.
+
+**Motivo:** son los detalles que la corrección 1 no fija y que el servicio necesita para responder siempre lo
+mismo. Llevar `used` a `null` y `approved` vencida a `expired` evita que la pantalla diga algo falso: una
+solicitud usada ya no está en curso, y una aprobación vencida ya no sirve para vincular. Estas precisiones van en
+el contrato (5 bis.6) y en el mensaje para AD-EL POS.
+
+### D-143 — Con `account_suspended` en la conexión automática no se ofrece la clave
+
+En el contrato 5 bis.5, la viñeta de la corrección 4 («ofrece la clave de conexión, salvo con dos códigos») queda
+con **tres** excepciones: `installation_linked_elsewhere`, `license_invalid` y `account_suspended`. Con este
+último, el punto de venta muestra el `message` y nada que vincule, ni la clave.
+
+**Motivo:** es lo que decidió el propietario para la guía 1 bis.3 (prompt del cierre, sección 3: «el `message` y
+nada que vincule»). Si el contrato dijera «con cualquier otro error, la clave», contradiría a la guía. Además, con
+la cuenta o la sucursal suspendidas la clave tampoco vincula: la nube responde `link_code_invalid`
+(`internal/linking/linking.go`). AD-EL POS no revisó esta tercera excepción: va señalada en `AVANCE.md` y en el
+mensaje para AD-EL POS.
+
+### D-144 — Los datos nuevos de la solicitud son los de su última petición
+
+- En `core.link_replacements` (migración `0004`), `license_revision`, `activation_id` e `ip` son los de la
+  **última** petición del par, igual que `app_version`: cada llamada mientras la solicitud sigue pendiente los
+  actualiza. Las solicitudes anteriores a la migración quedan en `NULL` («sin dato» en el panel).
+- La bitácora (`ops.audit`, acción `link_replacement.request`) y el detalle de la alerta
+  `link_replacement_requested` llevan la IP, la revisión y el `activation_id` de la petición que **creó** la
+  solicitud: las dos se escriben una vez (la alerta solo suma ocurrencias).
+- El panel muestra los tres en el detalle de la sucursal, en cada solicitud pendiente y en la aprobada. Junto a la
+  revisión pone la de la computadora vinculada («revisión 3 (la vinculada tiene la 2)»), para que se note una
+  transferencia.
+- La bitácora del panel (`panel.audit`) no cambia: registra lo que hace el propietario, y la solicitud la hace la
+  instalación.
+
+**Motivo:** al aprobar, lo que importa es la computadora que está pidiendo ahora, como ya pasaba con la versión.
+La bitácora y la alerta son el registro de cuándo y desde dónde se pidió por primera vez.
+
+### D-145 — La `1.1.0`: el programa y el contrato vuelven a la misma versión
+
+- El programa (`internal/cli/cli.go`, `web/admin/package.json`) y el contrato (`reference/doc.go`,
+  `record-types.json`, `openapi.yaml`, los vectores) quedan los dos en **`1.1.0`**. D-137 sigue valiendo: pueden
+  volver a separarse en un cambio que no toque el contrato.
+- La etiqueta es `v1.1.0` y sirve para las dos cosas. El cambio del contrato desde la candidata se ve con
+  `git diff v1.1.0-rc.1 v1.1.0 -- contracts/v1/`; desde la `1.1.0-rc.2` es el mismo, porque la `rc.2` no cambió
+  el contrato.
+- **Para volver atrás en el VPS basta con regresar el programa** (paso 17.3 de `DEPLOY_TEST_UBUNTU_24_04.md`): la
+  `0004` solo agrega columnas que aceptan vacío. Se comprobó en la Mac corriendo todas las pruebas de integración
+  del commit de la `1.1.0-rc.2` sobre una base con la `0004`: pasan todas. Solo falla la prueba de migraciones que
+  espera la lista exacta de la `rc.2`, que no tiene que ver con el programa en marcha.
+
+**Motivo:** el prompt pide dejar «el programa y el contrato» en `1.1.0`, sin otra candidata. Con una sola versión
+para los dos, la etiqueta no necesita explicación.

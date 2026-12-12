@@ -679,6 +679,12 @@ type Replacement struct {
 	Requests int
 	// ApprovalExpiresAt es hasta cuándo vale la aprobación, si está aprobada.
 	ApprovalExpiresAt *time.Time
+	// LicenseRevision y ActivationID son los de la licencia que presentó en su última
+	// petición, e IP la dirección de esa petición (D-141). Nil en las solicitudes anteriores
+	// a la migración 0004.
+	LicenseRevision *int64
+	ActivationID    *string
+	IP              *string
 }
 
 // Replacements devuelve las solicitudes de reemplazo abiertas de una sucursal: las pendientes
@@ -689,7 +695,7 @@ func (admin *Admin) Replacements(ctx context.Context, branchID string) ([]Replac
 	err := admin.inBranch(ctx, branchID, func(tx pgx.Tx, branchID string, accountID string) error {
 		const query = `
 			SELECT id::text, server_id::text, app_version, status, requested_at, last_requested_at, requests,
-			       approval_expires_at
+			       approval_expires_at, license_revision, activation_id::text, ip
 			FROM core.link_replacements
 			WHERE branch_id = $1
 			  AND (status = 'pending' OR (status = 'approved' AND approval_expires_at > $2))
@@ -702,7 +708,8 @@ func (admin *Admin) Replacements(ctx context.Context, branchID string) ([]Replac
 		for rows.Next() {
 			var item Replacement
 			if err := rows.Scan(&item.ID, &item.ServerID, &item.AppVersion, &item.Status, &item.RequestedAt,
-				&item.LastRequestedAt, &item.Requests, &item.ApprovalExpiresAt); err != nil {
+				&item.LastRequestedAt, &item.Requests, &item.ApprovalExpiresAt, &item.LicenseRevision,
+				&item.ActivationID, &item.IP); err != nil {
 				return fmt.Errorf("no se pudo leer una solicitud de reemplazo: %w", err)
 			}
 			list = append(list, item)

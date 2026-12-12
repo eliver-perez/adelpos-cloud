@@ -163,10 +163,56 @@ func (cloud *testCloud) expectCheck(client *installationClient, licenseJWS strin
 	if response.Result != result || gotCode != code {
 		cloud.t.Errorf("la consulta dio %s/%s y se esperaba %s/%s", response.Result, gotCode, result, code)
 	}
-	if (response.Result == cloudcontract.AutoLinkRejected) != (response.Link == nil) {
-		cloud.t.Errorf("«link» debe venir solo con ready o already_linked: %+v", response)
+	// «link» viene con ready y already_linked, y también con replacement_pending_approval
+	// (D-142); «replacement», solo con replacement_pending_approval.
+	replacementCode := gotCode == cloudcontract.CodeReplacementPendingApproval
+	if (response.Result != cloudcontract.AutoLinkRejected || replacementCode) != (response.Link != nil) {
+		cloud.t.Errorf("«link» debe venir con ready, already_linked o replacement_pending_approval: %+v", response)
+	}
+	if !replacementCode && response.Replacement != nil {
+		cloud.t.Errorf("«replacement» debe venir solo con replacement_pending_approval: %+v", response)
 	}
 	return response
+}
+
+// expectReplacementCheck consulta con un par que pediría reemplazar a otra computadora y
+// comprueba lo que agrega la corrección 1 de la 1.1.0 (D-142): el destino con
+// replaces_installation, la última solicitud del par («» si nunca la pidió) y el texto de la
+// consulta, que depende de si hay una pendiente.
+func (cloud *testCloud) expectReplacementCheck(client *installationClient, licenseJWS string, status string) *cloudcontract.AutoLinkReplacement {
+	cloud.t.Helper()
+	response := cloud.expectCheck(client, licenseJWS, cloudcontract.AutoLinkRejected, cloudcontract.CodeReplacementPendingApproval)
+	if response.Link == nil || response.Link.AccountName != "Restaurante de Pruebas, S.A. de C.V." ||
+		response.Link.BranchName != "Centro" || !response.Link.ReplacesInstallation {
+		cloud.t.Errorf("con replacement_pending_approval la consulta debía traer el destino con replaces_installation: %+v", response.Link)
+	}
+	if response.Error == nil || response.Error.Message != cloudcontract.ReplacementCheckText(status) {
+		cloud.t.Errorf("texto de la consulta inesperado (estado %q): %+v", status, response.Error)
+	}
+	replacement := response.Replacement
+	switch {
+	case status == "" && replacement != nil:
+		cloud.t.Errorf("sin solicitud, «replacement» debía ser null: %+v", replacement)
+	case status == "":
+	case replacement == nil:
+		cloud.t.Errorf("«replacement» debía traer la solicitud %q y vino null", status)
+	case replacement.Status != status || replacement.RequestedAt == "":
+		cloud.t.Errorf("«replacement» debía ser %q con su hora: %+v", status, replacement)
+	case (replacement.DecidedAt == nil) != (status == cloudcontract.ReplacementStatusPending):
+		cloud.t.Errorf("«decided_at» debe ser null solo si está pendiente: %+v", replacement)
+	}
+	return replacement
+}
+
+// checkFields consulta a mano y devuelve el cuerpo tal como viajó, para ver si un campo vino
+// como null o no vino (el cliente de referencia no distingue).
+func (cloud *testCloud) checkFields(client *installationClient, licenseJWS string) map[string]any {
+	cloud.t.Helper()
+	status, body := cloud.autoCall(client, routeCheck, routeCheck, licenseJWS, nil)
+	if status != 200 {
+		cloud.t.Fatalf("la consulta debía responder 200: %d %v", status, body)
+	}
+	return body
 }
 
 // expectAutoError vincula en automático con el cliente de referencia y espera un error.
@@ -260,16 +306,27 @@ func TestAutoLinkChecks(t *testing.T) {
 		t.Errorf("branch_not_ready debía traer su texto y no ser reintentable: %+v", rejected)
 	}
 
-	// 6. La sucursal está suspendida, o su cuenta.
+	// 6. La sucursal existe pero está suspendida, o lo está su cuenta: «account_suspended» con
+	//    su texto de siempre, en la consulta y en la vinculación (D-139), no «branch_not_ready».
+	suspendedText, _ := cloudcontract.LookupErrorCode(cloudcontract.CodeAccountSuspended)
+	expectSuspended := func(what string) {
+		t.Helper()
+		check := cloud.expectCheck(clientA, licenseA, cloudcontract.AutoLinkRejected, cloudcontract.CodeAccountSuspended)
+		if check.Error == nil || check.Error.Message != suspendedText.Message || check.Link != nil || check.Replacement != nil {
+			t.Errorf("%s: la consulta debía traer el texto de account_suspended, sin destino: %+v", what, check)
+		}
+		rejected := cloud.expectAutoError(clientA, licenseA, 403, cloudcontract.CodeAccountSuspended)
+		if rejected.Message != suspendedText.Message || len(rejected.Details) != 0 {
+			t.Errorf("%s: account_suspended debía traer su texto y details vacío: %+v", what, rejected)
+		}
+	}
 	cloud.exec("UPDATE core.branches SET status = 'suspended' WHERE id = $1", owner.BranchID)
-	cloud.expectCheck(clientA, licenseA, cloudcontract.AutoLinkRejected, cloudcontract.CodeBranchNotReady)
-	cloud.expectAutoError(clientA, licenseA, 404, cloudcontract.CodeBranchNotReady)
+	expectSuspended("con la sucursal suspendida")
 	cloud.exec("UPDATE core.branches SET status = 'active' WHERE id = $1", owner.BranchID)
 	if _, _, err := cloud.admin.SetAccountStatus(ctx, owner.AccountID, true); err != nil {
 		t.Fatal(err)
 	}
-	cloud.expectCheck(clientA, licenseA, cloudcontract.AutoLinkRejected, cloudcontract.CodeBranchNotReady)
-	cloud.expectAutoError(clientA, licenseA, 404, cloudcontract.CodeBranchNotReady)
+	expectSuspended("con la cuenta suspendida")
 	if _, _, err := cloud.admin.SetAccountStatus(ctx, owner.AccountID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +337,12 @@ func TestAutoLinkChecks(t *testing.T) {
 	}
 	cloud.expectCheck(clientA, licenseA, cloudcontract.AutoLinkRejected, cloudcontract.CodeAutoLinkDisabled)
 	cloud.expectAutoError(clientA, licenseA, 409, cloudcontract.CodeAutoLinkDisabled)
+	// Con cualquier otro rechazo, «link» es null y «replacement» no viaja.
+	if fields := cloud.checkFields(clientA, licenseA); fields["link"] != nil {
+		t.Errorf("con auto_link_disabled, «link» debía ser null: %v", fields)
+	} else if _, present := fields["replacement"]; present {
+		t.Errorf("con auto_link_disabled, «replacement» no debía viajar: %v", fields)
+	}
 	if _, err := cloud.admin.SetAutoLink(ctx, owner.BranchID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -299,10 +362,28 @@ func TestAutoLinkChecks(t *testing.T) {
 	licenseB := cloud.devLicense(clientB, autoLicenseMain, true, 1)
 	cloud.link(clientB, owner.BranchID, licenseB)
 	licenseA2 := cloud.devLicense(clientA, autoLicenseMain, true, 2)
-	cloud.expectCheck(clientA, licenseA2, cloudcontract.AutoLinkRejected, cloudcontract.CodeReplacementPendingApproval)
-	cloud.expectAutoError(clientA, licenseA2, 409, cloudcontract.CodeReplacementPendingApproval)
+	cloud.expectReplacementCheck(clientA, licenseA2, "")
+	if fields := cloud.checkFields(clientA, licenseA2); fields["replacement"] != nil {
+		t.Errorf("sin solicitud, «replacement» debía viajar como null: %v", fields)
+	} else if _, present := fields["replacement"]; !present {
+		t.Errorf("con replacement_pending_approval, «replacement» debía viajar (null): %v", fields)
+	}
+	if written := cloud.count("SELECT count(*) FROM core.link_replacements"); written != 0 {
+		t.Fatalf("la consulta no debía guardar la solicitud (%d)", written)
+	}
+	// La vinculación sí la guarda, y responde con el texto de siempre.
+	rejected = cloud.expectAutoError(clientA, licenseA2, 409, cloudcontract.CodeReplacementPendingApproval)
+	catalogue, _ := cloudcontract.LookupErrorCode(cloudcontract.CodeReplacementPendingApproval)
+	if rejected.Message != catalogue.Message {
+		t.Errorf("la vinculación debía conservar el texto de la tabla 7.2: %q", rejected.Message)
+	}
+	cloud.expectReplacementCheck(clientA, licenseA2, cloudcontract.ReplacementStatusPending)
 
-	// Todo cuadra para B, que ya está vinculado: already_linked, y vincular conserva.
+	// Todo cuadra para B, que ya está vinculado: already_linked, y vincular conserva. Sin
+	// «replacement».
+	if _, present := cloud.checkFields(clientB, licenseB)["replacement"]; present {
+		t.Error("con already_linked, «replacement» no debía viajar")
+	}
 	check := cloud.expectCheck(clientB, licenseB, cloudcontract.AutoLinkAlreadyLinked, "")
 	if check.Link.BranchName != "Centro" || check.Link.AccountName != "Restaurante de Pruebas, S.A. de C.V." || check.Link.ReplacesInstallation {
 		t.Errorf("already_linked debía traer la sucursal sin reemplazo: %+v", check.Link)
@@ -372,7 +453,8 @@ func TestAutoLinkSuccess(t *testing.T) {
 }
 
 // TestAutoLinkReplacement recorre el reemplazo de computadora: sin aprobación, aprobado,
-// rechazado, con la aprobación vencida y con la aprobación de otro par.
+// rechazado, con la aprobación vencida y con la aprobación de otro par. En cada paso, lo que
+// dice la consulta: el destino, «replacement» y su texto (D-142).
 func TestAutoLinkReplacement(t *testing.T) {
 	cloud, owner, clientA, licenseA := autoCloud(t, httpapi.Limits{})
 	ctx := testContext(t)
@@ -385,8 +467,13 @@ func TestAutoLinkReplacement(t *testing.T) {
 	linkB := cloud.link(clientB, owner.BranchID, licenseB)
 	licenseA = cloud.devLicense(clientA, autoLicenseMain, true, 2)
 
+	// Nunca pedida: la consulta trae el destino, «replacement» null y el texto sin solicitud.
+	cloud.expectReplacementCheck(clientA, licenseA, "")
+
 	// Sin aprobación: 409, una solicitud pendiente y una sola alerta aunque llame dos veces.
+	firstRequest := cloud.clock.Now()
 	cloud.expectAutoError(clientA, licenseA, 409, cloudcontract.CodeReplacementPendingApproval)
+	cloud.clock.Advance(time.Minute)
 	cloud.expectAutoError(clientA, licenseA, 409, cloudcontract.CodeReplacementPendingApproval)
 	var requestID string
 	var requests int64
@@ -402,18 +489,53 @@ func TestAutoLinkReplacement(t *testing.T) {
 	if err != nil || occurrences != 2 {
 		t.Fatalf("debía haber una sola alerta con dos ocurrencias: %v (%d)", err, occurrences)
 	}
+	// La solicitud guarda la revisión y el activation_id de la licencia presentada y la IP de
+	// la petición (D-141); la bitácora y la alerta llevan la IP.
+	var revision int64
+	var activationID, ip string
+	err = cloud.database.Owner.QueryRow(ctx,
+		"SELECT license_revision, activation_id::text, ip FROM core.link_replacements WHERE id = $1",
+		requestID).Scan(&revision, &activationID, &ip)
+	wantActivation := "30000000-0000-4000-8000-" + autoLicenseMain[len(autoLicenseMain)-12:]
+	if err != nil || revision != 2 || activationID != wantActivation || ip != "127.0.0.1" {
+		t.Errorf("la solicitud debía guardar la revisión 2, la activación %s y la IP 127.0.0.1: %v (%d, %s, %s)",
+			wantActivation, err, revision, activationID, ip)
+	}
+	if audited := cloud.count(`SELECT count(*) FROM ops.audit WHERE action = 'link_replacement.request'
+		AND detail->>'ip' = '127.0.0.1' AND detail->>'license_revision' = '2' AND detail->>'activation_id' = $1`, wantActivation); audited != 1 {
+		t.Errorf("la bitácora debía anotar la solicitud con su IP, su revisión y su activación (%d)", audited)
+	}
+	if alerted := cloud.count(`SELECT count(*) FROM ops.alerts WHERE type = 'link_replacement_requested'
+		AND detail->>'ip' = '127.0.0.1'`); alerted != 1 {
+		t.Errorf("el detalle de la alerta debía traer la IP (%d)", alerted)
+	}
 	// B sigue vinculado: la conexión automática nunca reemplaza sola.
 	if _, err := clientB.Status(ctx); err != nil {
 		t.Fatalf("B debía seguir vinculado: %v", err)
 	}
 
-	// Rechazada: la alerta queda atendida, y si A vuelve a llamar es una solicitud nueva.
+	// Pendiente: la consulta trae la hora de la primera llamada y el texto de «ya pediste».
+	pending := cloud.expectReplacementCheck(clientA, licenseA, cloudcontract.ReplacementStatusPending)
+	if pending != nil && pending.RequestedAt != cloudcontract.FormatInstant(firstRequest) {
+		t.Errorf("requested_at debía ser la primera llamada (%s): %s", cloudcontract.FormatInstant(firstRequest), pending.RequestedAt)
+	}
+
+	// Rechazada: la alerta queda atendida, la consulta dice «rejected» con la hora de la
+	// decisión, y si A vuelve a llamar es una solicitud nueva.
+	cloud.clock.Advance(time.Hour)
+	decidedAt := cloud.clock.Now()
 	if _, err := cloud.admin.DecideReplacement(ctx, owner.BranchID, requestID, false); err != nil {
 		t.Fatal(err)
 	}
 	if open := cloud.count("SELECT count(*) FROM ops.alerts WHERE type = 'link_replacement_requested' AND attended_at IS NULL"); open != 0 {
 		t.Errorf("rechazar debía atender la alerta")
 	}
+	rejectedRequest := cloud.expectReplacementCheck(clientA, licenseA, cloudcontract.ReplacementStatusRejected)
+	if rejectedRequest != nil && (rejectedRequest.DecidedAt == nil || *rejectedRequest.DecidedAt != cloudcontract.FormatInstant(decidedAt)) {
+		t.Errorf("decided_at debía ser la hora del rechazo: %+v", rejectedRequest)
+	}
+	cloud.clock.Advance(time.Minute)
+	secondRequest := cloud.clock.Now()
 	cloud.expectAutoError(clientA, licenseA, 409, cloudcontract.CodeReplacementPendingApproval)
 	if pending := cloud.count("SELECT count(*) FROM core.link_replacements WHERE status = 'pending'"); pending != 1 {
 		t.Fatalf("después del rechazo, una llamada nueva debía crear otra solicitud (%d pendientes)", pending)
@@ -426,6 +548,11 @@ func TestAutoLinkReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// La pendiente nueva es la última, aunque exista la rechazada.
+	pending = cloud.expectReplacementCheck(clientA, licenseA, cloudcontract.ReplacementStatusPending)
+	if pending != nil && pending.RequestedAt != cloudcontract.FormatInstant(secondRequest) {
+		t.Errorf("la última solicitud debía ser la nueva: %+v", pending)
+	}
 
 	// La aprobación de otro par no sirve: una tercera instalación pide su propio reemplazo.
 	clientC := cloud.thirdInstallation()
@@ -433,13 +560,18 @@ func TestAutoLinkReplacement(t *testing.T) {
 	if _, err := cloud.admin.DecideReplacement(ctx, owner.BranchID, requestID, true); err != nil {
 		t.Fatal(err)
 	}
-	cloud.expectCheck(clientC, licenseC, cloudcontract.AutoLinkRejected, cloudcontract.CodeReplacementPendingApproval)
+	cloud.expectReplacementCheck(clientC, licenseC, "")
 	cloud.expectAutoError(clientC, licenseC, 409, cloudcontract.CodeReplacementPendingApproval)
+	cloud.expectReplacementCheck(clientC, licenseC, cloudcontract.ReplacementStatusPending)
 
-	// Aprobada para A: la consulta lo dice, y vincular hace el reemplazo.
+	// Aprobada para A: la consulta responde «ready» como siempre, sin «replacement», y vincular
+	// hace el reemplazo.
 	check := cloud.expectCheck(clientA, licenseA, cloudcontract.AutoLinkReady, "")
 	if !check.Link.ReplacesInstallation {
 		t.Errorf("con la aprobación vigente, la consulta debía decir que reemplaza a otra computadora")
+	}
+	if _, present := cloud.checkFields(clientA, licenseA)["replacement"]; present {
+		t.Error("con ready, «replacement» no debía viajar")
 	}
 	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0")
 	if err != nil {
@@ -468,11 +600,17 @@ func TestAutoLinkReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	approvedAt := cloud.clock.Now()
 	if _, err := cloud.admin.DecideReplacement(ctx, owner.BranchID, requestID, true); err != nil {
 		t.Fatal(err)
 	}
 	cloud.clock.Advance(8 * 24 * time.Hour)
-	cloud.expectCheck(clientB, licenseB, cloudcontract.AutoLinkRejected, cloudcontract.CodeReplacementPendingApproval)
+	// Vencida: la base todavía la tiene «approved» (la consulta no escribe), pero la consulta ya
+	// dice «expired», con la hora de la aprobación, y el texto sin solicitud pendiente.
+	expired := cloud.expectReplacementCheck(clientB, licenseB, cloudcontract.ReplacementStatusExpired)
+	if expired != nil && (expired.DecidedAt == nil || *expired.DecidedAt != cloudcontract.FormatInstant(approvedAt)) {
+		t.Errorf("decided_at de la vencida debía ser la hora de la aprobación: %+v", expired)
+	}
 	cloud.expectAutoError(clientB, licenseB, 409, cloudcontract.CodeReplacementPendingApproval)
 	if expired := cloud.count("SELECT count(*) FROM core.link_replacements WHERE id = $1 AND status = 'expired'", requestID); expired != 1 {
 		t.Errorf("la aprobación vencida debía quedar «expired»")
@@ -486,11 +624,44 @@ func TestAutoLinkReplacement(t *testing.T) {
 		t.Error("aprobar una solicitud vencida debía fallar")
 	}
 
+	cloud.expectReplacementCheck(clientB, licenseB, cloudcontract.ReplacementStatusPending)
+
 	// Con la clave manual el reemplazo sigue funcionando sin aprobación, y la solicitud
 	// pendiente de B queda usada.
 	cloud.link(clientB, owner.BranchID, licenseB)
 	if pending := cloud.count("SELECT count(*) FROM core.link_replacements WHERE status = 'pending' AND server_id = $1", clientB.ServerID); pending != 0 {
 		t.Errorf("al vincularse con clave, la solicitud pendiente de B debía cerrarse")
+	}
+
+	// A quedó reemplazada. Su última solicitud ya se usó para vincular: es como si nunca la
+	// hubiera pedido, y «replacement» es null. Trae la revisión 5, porque la nube ya guardó la
+	// 4 de B.
+	cloud.expectReplacementCheck(clientA, cloud.devLicense(clientA, autoLicenseMain, true, 5), "")
+}
+
+// TestAutoLinkReplacementCheckShowsTarget repite lo que comprobó AD-EL POS (respuesta a la
+// 1.1.0-rc.1, corrección 1): si la otra computadora se desconecta entre la consulta y «Pedir
+// el cambio», ese botón vincula en el acto. Por eso la consulta ya trae el destino.
+func TestAutoLinkReplacementCheckShowsTarget(t *testing.T) {
+	cloud, owner, clientA, _ := autoCloud(t, httpapi.Limits{})
+	ctx := testContext(t)
+	clientB := cloud.client("installation-fixture-b")
+	cloud.link(clientB, owner.BranchID, cloud.devLicense(clientB, autoLicenseMain, true, 1))
+	licenseA := cloud.devLicense(clientA, autoLicenseMain, true, 2)
+
+	cloud.expectReplacementCheck(clientA, licenseA, "")
+	if _, err := clientB.Unlink(ctx); err != nil {
+		t.Fatal(err)
+	}
+	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0")
+	if err != nil {
+		t.Fatalf("sin la otra computadora, «Pedir el cambio» debía vincular: %v", err)
+	}
+	if response.Link.AccountName != "Restaurante de Pruebas, S.A. de C.V." || response.Link.BranchName != "Centro" {
+		t.Errorf("debía quedar vinculada al destino que mostró la consulta: %+v", response.Link)
+	}
+	if requests := cloud.count("SELECT count(*) FROM core.link_replacements"); requests != 0 {
+		t.Errorf("sin otra computadora no hay solicitud que guardar (%d)", requests)
 	}
 }
 

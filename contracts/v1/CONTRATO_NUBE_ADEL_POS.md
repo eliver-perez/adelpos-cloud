@@ -1,11 +1,11 @@
 # Contrato v1 entre AD-EL POS y ADEL POS Cloud
 
-**Versión `1.1.0-rc.1`.** Etiqueta del repositorio: `v1.1.0-rc.1`.
+**Versión `1.1.0`.** Etiqueta del repositorio: `v1.1.0`.
 
-Es la candidata 1 de la versión 1.1.0. A la versión definitiva `1.0.0` solo le **agrega** la conexión automática
-(sección 5 bis), con las reglas de la sección 17.1: nada de lo que ya existía cambia, y un punto de venta hecho para
-la `1.0.0` sigue funcionando igual sin tocar nada (sección 17.4). Lo que cambió de una versión a otra está, cambio
-por cambio, en [`CAMBIOS.md`](CAMBIOS.md).
+Es la versión definitiva 1.1.0. A la `1.0.0` solo le **agrega** la conexión automática (sección 5 bis), con las
+reglas de la sección 17.1: nada de lo que ya existía cambia, y un punto de venta hecho para la `1.0.0` sigue
+funcionando igual sin tocar nada. Tuvo una candidata, que AD-EL POS revisó contra su código (sección 17.4). Lo que
+cambió de una versión a otra está, cambio por cambio, en [`CAMBIOS.md`](CAMBIOS.md).
 
 Este documento es el contrato. Si otro archivo de esta carpeta (el OpenAPI, un esquema, el código de referencia o
 un vector de prueba) dice algo distinto, **manda este documento**.
@@ -596,7 +596,7 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
 | 3 | La prueba de posesión es una firma válida del mensaje **de esa ruta**, hecha con la llave enviada | `401 signature_invalid` |
 | 4 | La licencia es válida para este par, con las reglas de la sección 15.2 | `422 license_invalid`, con `details.reason` |
 | 5 | La función `cloud` de esa licencia está activa: `cloud.reason` es `active` o `grace` (sección 15.3) | `403 cloud_inactive`, con los campos del objeto `cloud` en `details` (sección 7.3) |
-| 6 | Hay una sucursal con ese `license_id`, y ella y su cuenta están activas | `404 branch_not_ready` |
+| 6 | Hay una sucursal con ese `license_id`, y ella y su cuenta están activas | Si no existe: `404 branch_not_ready`. Si existe, pero ella o su cuenta están suspendidas: `403 account_suspended` |
 | 7 | La conexión automática está permitida en esa sucursal (sección 5 bis.9) | `409 auto_link_disabled` |
 | 8 | El par no tiene una vinculación activa en **otra** sucursal | `409 installation_linked_elsewhere` |
 | 9 | La sucursal no tiene vinculada **otra** instalación, o el propietario ya aprobó el reemplazo por **este** par (sección 5 bis.8) | `409 replacement_pending_approval` |
@@ -609,8 +609,14 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
   `reason: "stale_revision"`. Si ninguna sucursal tiene registrado ese `license_id`, no hay revisión guardada con
   qué compararla. Después de una transferencia, el servidor de licencias entrega una revisión mayor, y esa pasa.
 - `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval` traen `details` vacío, y solo los
-  responde la conexión automática. Con esos tres, y con cualquier otro error, el punto de venta ofrece la clave de
-  conexión (sección 5).
+  responde la conexión automática. `account_suspended` es el mismo de las peticiones firmadas (sección 6.3), con su
+  texto y con `details` vacío.
+- Con esos tres, y con cualquier otro error, el punto de venta ofrece la clave de conexión (sección 5), salvo con
+  tres códigos, porque con clave la nube haría las mismas comprobaciones y respondería otra vez un rechazo:
+  - con `installation_linked_elsewhere`, el punto de venta recupera esa vinculación con `GET /api/v1/status`, que
+    va firmado y responde a cualquier par vinculado, y ofrece «Desconectar»;
+  - con `license_invalid`, ofrece buscar actualización de la licencia;
+  - con `account_suspended`, muestra el `message` y nada que vincule.
 - En la vinculación, cada rechazo cuenta para el límite de vinculaciones rechazadas por dirección IP, igual que en
   `POST /api/v1/links`. La consulta no cuenta (sección 16.2).
 - Un rechazo no deja nada escrito, salvo la solicitud de reemplazo de la comprobación 9 (sección 5 bis.8).
@@ -645,10 +651,24 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
 | Campo | Qué es |
 | --- | --- |
 | `result` | `ready`: se puede vincular. `already_linked`: este par ya está vinculado a esa sucursal, y vincular conserva la vinculación. `rejected`: vincular respondería el error que trae `error` |
-| `link` | Con `ready` y `already_linked`: el nombre de la cuenta y el de la sucursal, para mostrarlos antes de vincular. `replaces_installation` es `true` cuando vincular cerraría la vinculación de otra computadora (solo pasa con un reemplazo aprobado para este par, sección 5 bis.8). Con `rejected`, `null` |
-| `error` | Con `rejected`: el mismo objeto `error` que respondería la vinculación (sección 7.1), con su `code`, su `message`, su `retryable` y sus `details`. Si no, `null` |
+| `link` | Con `ready` y `already_linked`, y también con `rejected` por `replacement_pending_approval`: el nombre de la cuenta y el de la sucursal, para mostrarlos antes de vincular. En ese último caso, `replaces_installation` es `true`. Con `ready`, `replaces_installation` es `true` cuando vincular cerraría la vinculación de otra computadora (solo pasa con un reemplazo aprobado para este par, sección 5 bis.8). Con los demás `rejected`, `null` |
+| `error` | Con `rejected`: el mismo objeto `error` que respondería la vinculación (sección 7.1), con su `code`, su `message`, su `retryable` y sus `details`, salvo el `message` de `replacement_pending_approval` (abajo). Si no, `null` |
 | `cloud` | El estado de la función `cloud` con la licencia presentada (sección 15.3). `null` si la licencia no es válida para el par |
+| `replacement` | Solo con `rejected` por `replacement_pending_approval`; con cualquier otro resultado o código, no viene. La última solicitud de reemplazo de **este** par en esa sucursal (sección 5 bis.8), o `null` si nunca la pidió. Agregado en la versión `1.1.0` |
 | `server_time` | La hora de la nube |
+
+`replacement`, cuando no es `null`:
+
+| Campo | Qué es |
+| --- | --- |
+| `status` | `pending`: espera la decisión del propietario. `rejected`: el propietario la rechazó. `expired`: el propietario la aprobó, pero la aprobación venció sin usarse |
+| `requested_at` | Cuándo la pidió: la vinculación que guardó la solicitud |
+| `decided_at` | Cuándo la aprobó o la rechazó el propietario. `null` con `pending` |
+
+- **La última** es la solicitud que sigue abierta, si hay; si no, la más reciente.
+- Una solicitud que ya sirvió para vincular (el par quedó vinculado a la sucursal con ella, o con una clave de
+  conexión) ya no dice nada de lo que pasa ahora: si es la última, `replacement` es `null`, como si nunca la hubiera
+  pedido.
 
 Un rechazo, por ejemplo, cuando la licencia trae `cloud` pero la sucursal todavía no existe:
 
@@ -675,8 +695,51 @@ Un rechazo, por ejemplo, cuando la licencia trae `cloud` pero la sucursal todav�
 }
 ```
 
+Con `replacement_pending_approval`, la consulta trae el destino y en qué va la solicitud de este par; en este
+ejemplo, una que sigue pendiente:
+
+```json
+{
+  "result": "rejected",
+  "link": {
+    "account_name": "Restaurante de Pruebas, S.A. de C.V.",
+    "branch_name": "Centro",
+    "replaces_installation": true
+  },
+  "error": {
+    "code": "replacement_pending_approval",
+    "message": "Ya pediste conectar esta computadora en lugar de la otra. Espera la aprobación del administrador o usa una clave de conexión.",
+    "retryable": false,
+    "details": {}
+  },
+  "cloud": {
+    "active": true,
+    "reason": "active",
+    "license_id": "10000000-0000-4000-8000-000000000101",
+    "license_revision": 2,
+    "until": "2026-12-16T06:30:00.000000Z",
+    "grace_ends_at": "2026-12-21T06:30:00.000000Z",
+    "evaluated_at": "2026-12-01T18:00:00.000000Z"
+  },
+  "replacement": {
+    "status": "pending",
+    "requested_at": "2026-12-01T17:40:00.000000Z",
+    "decided_at": null
+  },
+  "server_time": "2026-12-01T18:00:00.000000Z"
+}
+```
+
 - La consulta **no escribe nada**: no guarda la licencia ni crea solicitudes. Su único efecto es consumir el
   desafío.
+- **En la consulta, `replacement_pending_approval` trae este otro texto en `message`, porque la consulta no guarda
+  la solicitud.** La vinculación conserva el de la tabla 7.2.
+
+  | `replacement` | `message` de `replacement_pending_approval` en la consulta |
+  | --- | --- |
+  | `null`, o con `status` `rejected` o `expired` (sin solicitud pendiente) | Esta sucursal ya está conectada desde otra computadora. Puedes pedirle al administrador que conecte esta en su lugar, o usar una clave de conexión. |
+  | Con `status` `pending` | Ya pediste conectar esta computadora en lugar de la otra. Espera la aprobación del administrador o usa una clave de conexión. |
+
 - Dice lo que pasaría **en ese momento**. La vinculación hace otra vez todas las comprobaciones, porque entre una y
   otra el propietario pudo cambiar algo.
 
@@ -708,8 +771,11 @@ Si la sucursal ya está vinculada con **otra** instalación, la conexión autom�
    guarda una solicitud nueva y responde otra vez `replacement_pending_approval`.
 
 - La aprobación es para un par en una sucursal: no le sirve a otra computadora.
-- La consulta nunca guarda una solicitud: solo responde `rejected` con `replacement_pending_approval`. La guarda la
-  vinculación, que el punto de venta llama cuando la persona acepta el aviso y pide el cambio.
+- La consulta nunca guarda una solicitud: responde `rejected` con `replacement_pending_approval`, el destino y, en
+  `replacement`, en qué va la última solicitud de este par (sección 5 bis.6). La guarda la vinculación, que el
+  punto de venta llama cuando la persona acepta el aviso y pide el cambio.
+- Si la otra computadora se desvincula antes, la vinculación ya no tiene a quién reemplazar: pasa la comprobación 9
+  y vincula en ese momento. Por eso el punto de venta muestra el destino y el aviso antes de pedir el cambio.
 - Si el par se vincula a la sucursal por otro camino (con una clave de conexión), su solicitud se cierra.
 - Mientras el propietario decide, la otra computadora sigue vinculada y enviando como siempre.
 
@@ -898,7 +964,7 @@ Toda respuesta que no es `200` tiene esta forma:
 | 403 | `cloud_inactive` | `false` | Pausa sin perder nada. Reintenta cada hora y entrega su licencia cuando cambie. | Tu licencia no incluye ADEL POS Cloud o ya venció. Los datos se guardan en el restaurante y se enviarán cuando se active. |
 | 403 | `account_suspended` | `false` | Pausa; reintenta cada hora. | Tu cuenta de ADEL POS Cloud está suspendida. Los datos se guardan en el restaurante y se enviarán cuando se reactive. |
 | 404 | `not_found` | `false` | No reintenta: la dirección o la ruta están mal. Lo registra. | La dirección de ADEL POS Cloud no es correcta. Revísala en Configuración. |
-| 404 | `branch_not_ready` | `false` | Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión. | Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión. |
+| 404 | `branch_not_ready` | `false` | Solo en la conexión automática, cuando no existe una sucursal con ese license_id. Muestra el motivo y ofrece la clave de conexión. | Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión. |
 | 405 | `method_not_allowed` | `false` | No reintenta: es un error del programa. Lo registra. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
 | 409 | `sequence_gap` | `false` | Reenvía desde details.expected_sequence. | ADEL POS Cloud espera un envío anterior. Se reenviará en orden. |
 | 409 | `sequence_conflict` | `false` | Detiene ese flujo y muestra «Contacta a soporte». | ADEL POS Cloud ya recibió un envío distinto con este número. Puede haber una copia de esta computadora enviando datos. Contacta a soporte. |
@@ -907,7 +973,7 @@ Toda respuesta que no es `200` tiene esta forma:
 | 409 | `installation_linked_elsewhere` | `false` | Muestra el motivo. | Esta computadora ya está conectada a otra sucursal de ADEL POS Cloud. Desconéctala primero. |
 | 409 | `relink_too_soon` | `false` | Muestra el motivo y cuándo puede intentarlo otra vez (details.retry_after, en segundos). | Esta sucursal cambió de computadora hace poco. Intenta más tarde o contacta a soporte. |
 | 409 | `auto_link_disabled` | `false` | Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión. | Esta sucursal no admite la conexión automática. Pide una clave de conexión. |
-| 409 | `replacement_pending_approval` | `false` | Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar. | Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión. |
+| 409 | `replacement_pending_approval` | `false` | Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar. En la consulta trae otro texto, porque la consulta no guarda la solicitud (sección 5 bis.6). | Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión. |
 | 413 | `payload_too_large` | `false` | Divide el lote. | El envío a ADEL POS Cloud es demasiado grande. Se dividirá y se enviará de nuevo. |
 | 415 | `unsupported_media_type` | `false` | No reintenta. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
 | 422 | `invalid_batch` | `false` | No reintenta: es un error del programa. | ADEL POS Cloud no pudo leer el envío. Actualiza AD-EL POS o contacta a soporte. |
@@ -2110,19 +2176,35 @@ de venta.
 
 De ahí en adelante este contrato cambia solo con las reglas de la sección 17.1.
 
-### 17.4 La versión `1.1.0-rc.1`: la conexión automática
+### 17.4 La versión `1.1.0`: la conexión automática
 
-Esta candidata agrega, sin cambiar nada de la `1.0.0`:
+La **versión `1.1.0`** agrega, sin cambiar nada de la `1.0.0`:
 
 | Qué agrega | Dónde |
 | --- | --- |
 | Las rutas `POST /api/v1/links/auto/check` y `POST /api/v1/links/auto` | Sección 5 bis |
 | Los mensajes firmados `ADELPOS-CLOUD-V1-AUTOLINK-CHECK` y `ADELPOS-CLOUD-V1-AUTOLINK` | Secciones 3.4 y 5 bis.4 |
-| Los códigos `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval` | Sección 7.2 |
+| Los códigos `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval`, y `account_suspended` también en la conexión automática | Secciones 5 bis.5 y 7.2 |
+| El destino y el estado de la última solicitud de reemplazo en la consulta (`replacement`) | Sección 5 bis.6 |
 | El reemplazo con aprobación del propietario y la bandera «Conexión automática» de cada sucursal | Secciones 5 bis.8 y 5 bis.9 |
 | El límite de consultas de conexión automática | Sección 16.2 |
 | La sección `auto_link_proofs` de los vectores | Sección 18 |
 | La alerta `link_replacement_requested` | Anexo A |
+
+Tuvo **una candidata** (`1.1.0-rc.1`). AD-EL POS la revisó contra su código: su código reproduce los 8 casos de
+`auto_link_proofs` byte por byte, y propuso seis correcciones. Las seis entraron a esta versión, sin otra
+candidata:
+
+| # | Corrección | Cómo quedó |
+| --- | --- | --- |
+| 1 | La consulta con `replacement_pending_approval` no decía a qué sucursal se conectaría ni si ya se había pedido el cambio, y su texto hablaba como si ya se hubiera pedido | La consulta trae el destino en `link` (con `replaces_installation: true`) y el campo nuevo `replacement`, con la última solicitud de reemplazo de este par. El texto es otro en la consulta: uno sin solicitud pendiente y otro con una pendiente (sección 5 bis.6) |
+| 2 | `branch_not_ready` salía también con la sucursal o su cuenta suspendidas | La sucursal que no existe da `404 branch_not_ready`; la que existe, pero está suspendida (ella o su cuenta), da `403 account_suspended`, con su texto de siempre. Igual en la consulta y en la vinculación (sección 5 bis.5) |
+| 3 | Con `cloud_inactive`, la guía pedía entregar la licencia antes de estar vinculada | Texto de la guía de integración: la consulta ya presenta la licencia vigente; se busca una actualización de la licencia y se vuelve a revisar |
+| 4 | Con `installation_linked_elsewhere` y `license_invalid`, la clave de conexión no sirve | No se ofrece la clave: con el primero se recupera la vinculación con `GET /api/v1/status` y se ofrece «Desconectar»; con el segundo, buscar una actualización de la licencia (sección 5 bis.5) |
+| 5 | Cuándo consultar y quién ve el aviso de la pantalla principal | Texto de la guía de integración: no se consulta al arrancar, el límite de consultas se comparte con cualquier instalación que salga por la misma dirección, y el aviso lo ve solo quien puede conectar |
+| 6 | Una errata en `reference/messages.go` | «secciones 5, 5 bis y 6» |
+
+Ninguna corrección cambia los mensajes firmados ni los vectores. `CAMBIOS.md` dice dónde quedó cada una.
 
 Compatibilidad:
 
@@ -2130,8 +2212,11 @@ Compatibilidad:
   clave de conexión sigue siendo el camino de siempre, y ninguna respuesta que ya conocía cambió.
 - **Un punto de venta hecho para la `1.1.0` ante una nube `1.0.0`** recibe `404 not_found` en las rutas nuevas. Lo
   toma como «esta nube no tiene conexión automática» y ofrece la clave de conexión.
-- La versión definitiva `1.1.0` saldrá de esta candidata cuando AD-EL POS la revise contra su código, como pasó
-  con la `1.0.0`.
+- **Un punto de venta hecho con la candidata** sigue funcionando: lo que cambió son respuestas de la conexión
+  automática (un campo más en la consulta, y `account_suspended` en lugar de `branch_not_ready` con la sucursal
+  suspendida), que ya trata como cualquier error con su `retryable` (sección 17.1).
+
+De ahí en adelante este contrato cambia solo con las reglas de la sección 17.1.
 
 ---
 

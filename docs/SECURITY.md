@@ -3,7 +3,7 @@
 Este documento explica qué puede salir mal, qué hace el servicio para evitarlo y qué riesgos se aceptan a
 sabiendas en esta etapa. Cada medida lleva su motivo.
 
-**Alcance.** Son las etapas 1 a 3 (contrato `1.1.0-rc.1`): la nube **recibe** datos de los puntos de venta, que
+**Alcance.** Son las etapas 1 a 3 (contrato `1.1.0`): la nube **recibe** datos de los puntos de venta, que
 se conectan con una clave o con la **conexión automática** (2.10), y el propietario de AD-EL POS la administra
 desde la terminal o desde el **panel de administración** (2.11). Todavía no hay portal ni usuarios que consulten
 reportes. `cloud.sicrat.com` es el entorno `test`, y su panel, `cloud-admin.sicrat.com`.
@@ -337,26 +337,35 @@ estrechos para quien quiere probar claves: con 5 rechazos por hora y 60 bits de 
 **Qué podría pasar.** Una computadora se conecta, sin clave de conexión, a una sucursal que no es la suya; o
 reemplaza a la computadora que ya envía los datos de una sucursal.
 
-**Qué lo detiene** (contrato, sección 5 bis; D-126 a D-129).
+**Qué lo detiene** (contrato, sección 5 bis; D-126 a D-129 y D-138 a D-144).
 
 1. **Dos candados, que pone gente distinta.** La conexión automática exige las dos cosas a la vez:
    - **la licencia**, que firma el servidor de licencias: vigente, hecha para **el par que la presenta**, con la
      función `cloud` activa o en su gracia. Quien la presenta prueba, con una firma sobre un desafío nuevo, que
      tiene la llave privada de ese par. Una licencia copiada de otra computadora no sirve: nombra a su par;
    - **la sucursal**, que crea el propietario de AD-EL POS con **ese** `license_id`. Sin esa sucursal, la nube
-     responde `branch_not_ready` y no vincula.
+     responde `branch_not_ready` y no vincula. Si existe, pero ella o su cuenta están suspendidas, responde
+     `account_suspended` (D-139): quien llega a esa comprobación ya probó que tiene una licencia de ese
+     `license_id` para su par, así que decírselo no le enseña nada a un desconocido. Con clave, la suspensión se
+     sigue escondiendo detrás de `link_code_invalid`.
 
    Es la misma prueba que pide la vinculación con clave (2.1, punto 1), sin la clave. La clave solo decía a qué
    sucursal se quería entrar; aquí lo dice el `license_id`, que el propietario registró.
 2. **Nunca reemplaza sola a otra computadora.** Si la sucursal ya está conectada desde otra instalación, la nube
    responde `replacement_pending_approval`, guarda una solicitud y crea la alerta `link_replacement_requested`. El
    propietario la aprueba o la rechaza en el panel; la aprobación vale solo para **ese** par y por 7 días. Mientras
-   tanto, la computadora conectada sigue enviando.
+   tanto, la computadora conectada sigue enviando. Para decidir, el panel muestra en cada solicitud el `server_id`,
+   la versión, la revisión y el `activation_id` de la licencia presentada (junto a la revisión de la computadora
+   vinculada: una mayor delata una transferencia) y la dirección IP de la petición (D-141 y D-144).
 3. **Se apaga por sucursal.** Cada sucursal tiene la bandera «Conexión automática». Desvincular desde la nube la
    apaga: una computadora que el propietario desconectó a propósito no vuelve a entrar sola. Con la bandera
    apagada solo sirve la clave.
 4. **Una persona acepta en el punto de venta.** La consulta no vincula ni escribe nada; muestra la cuenta y la
-   sucursal, y el punto de venta vincula solo cuando alguien acepta el aviso (contrato, sección 5 bis.1).
+   sucursal, y el punto de venta vincula solo cuando alguien acepta el aviso (contrato, sección 5 bis.1). Con
+   `replacement_pending_approval` la consulta también trae el destino (D-142): «Pedir el cambio» vincula en el
+   acto si la otra computadora se desconectó antes, así que la persona debe ver a dónde irán sus datos. No expone
+   nada nuevo: la consulta solo llega ahí con una licencia de ese `license_id` para su par, la misma información
+   que ya da `ready`.
 5. **Firmas que no se mezclan.** La consulta y la vinculación firman mensajes con su propio primer renglón,
    distinto del de la vinculación con clave: una firma de una no sirve para otra (2.3).
 6. **Límites.** La consulta, 60 por hora por dirección IP; la vinculación comparte los de la vinculación con clave

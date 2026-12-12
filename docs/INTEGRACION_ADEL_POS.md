@@ -16,17 +16,20 @@ de tres documentos:
 - [`docs/referencia/RESPUESTA_CONTRATO_NUBE_RC2.md`](referencia/RESPUESTA_CONTRATO_NUBE_RC2.md): la revisión que
   hizo de la candidata 2, con sus dos correcciones y su decisión sobre cada sugerencia de esta guía. Se cita como
   «RESPUESTA RC2 §N».
+- [`docs/referencia/RESPUESTA_CONTRATO_NUBE_1_1_RC1.md`](referencia/RESPUESTA_CONTRATO_NUBE_1_1_RC1.md): la
+  revisión que hizo de la candidata `1.1.0-rc.1` (la conexión automática), con sus seis correcciones y sus
+  respuestas a las preguntas de esta guía. Se cita como «RESPUESTA 1.1 §N».
 
 **Qué se le entrega a AD-EL POS:** la carpeta [`contracts/v1/`](../contracts/v1/README.md) completa, que se copia
 sin cambios. Trae el contrato, `openapi.yaml`, los esquemas, los vectores de prueba y una implementación de
 referencia en Go, con un cliente que ya hace todo el recorrido.
 
-**El contrato es la versión `1.1.0-rc.1`:** la `1.0.0` más la **conexión automática** (sección 1 bis de esta
-guía), que solo agrega y es opcional. AD-EL POS revisó las dos candidatas de la `1.0.0` contra su código, y esta
-guía ya trae lo que salió de ahí. Lo más importante: **la tabla de salida no usa ningún candado** (4.2) y, en la carga inicial,
+**El contrato es la versión `1.1.0`:** la `1.0.0` más la **conexión automática** (sección 1 bis de esta guía), que
+solo agrega y es opcional. AD-EL POS revisó las dos candidatas de la `1.0.0` y la candidata de la `1.1.0` contra su
+código, y esta guía ya trae lo que salió de ahí. Lo más importante: **la tabla de salida no usa ningún candado** (4.2) y, en la carga inicial,
 **las tablas que cambian se leen por su llave primaria** (sección 5 de esta guía). La sección 16 de esta guía dice
 cómo quedó cada punto y qué falta por comprobar al programar. El resumen de lo que cambió de una candidata a otra,
-de la candidata 2 a la `1.0.0` y de la `1.0.0` a la `1.1.0-rc.1`, está en
+de la candidata 2 a la `1.0.0`, de la `1.0.0` a la `1.1.0-rc.1` y de ahí a la `1.1.0`, está en
 [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md).
 
 Donde esta guía agregó un cuidado que no venía de las respuestas de AD-EL POS, lo marca como **«Sugerencia de la
@@ -154,7 +157,8 @@ aceptación. Con la conexión automática, el aviso lleva una frase más y el bo
 
 ## 1 bis. La conexión automática
 
-Agregada en el contrato **`1.1.0-rc.1`** (sección 5 bis). Es **opcional**: un punto de venta que solo usa la clave
+Agregada en el contrato **`1.1.0`** (sección 5 bis), con las seis correcciones de la revisión de su candidata
+(16.4). Es **opcional**: un punto de venta que solo usa la clave
 de conexión sigue funcionando igual. Lo que cambia para el dueño: si su licencia trae la función `cloud` y el
 propietario ya creó su sucursal en la nube, la pantalla «Reportes en línea» le ofrece conectarse **sin pegar
 ninguna clave**. Solo tiene que leer el aviso y aceptar.
@@ -167,7 +171,8 @@ Se conecta sola solo cuando se cumplen **dos candados**, y cada uno lo pone algu
 2. **La sucursal**, que pone el propietario: la sucursal ya existe en la nube con el `license_id` de esa licencia.
 
 Si falta cualquiera de los dos, o la nube responde cualquier error, el punto de venta **ofrece la clave de
-conexión**: el camino de 1.2, que no cambia.
+conexión**: el camino de 1.2, que no cambia. Salvo con tres códigos, con los que la clave lleva al mismo rechazo:
+`installation_linked_elsewhere`, `license_invalid` y `account_suspended` (1 bis.3).
 
 ### 1 bis.1 Cuándo consultar
 
@@ -184,13 +189,13 @@ Y la llama en estos momentos:
 
 | Momento | Por qué |
 | --- | --- |
-| **Al detectar `cloud` en su licencia:** cuando el gestor de la licencia recibe una licencia nueva (activación, renovación, cambio de plan o transferencia) que la trae, y antes no la traía o la instalación no estaba vinculada | Es cuando el dueño acaba de contratar el servicio. Con `ready`, conviene avisar en la pantalla principal: «Tu sucursal ya puede conectarse a Reportes en línea» (el aviso lleva a la pantalla; **no** vincula) |
+| **Al detectar `cloud` en su licencia:** cuando el gestor de la licencia recibe una licencia nueva (activación, renovación, cambio de plan o transferencia) que la trae, y antes no la traía o la instalación no estaba vinculada | Es cuando el dueño acaba de contratar el servicio. Con `ready`, conviene avisar en la pantalla principal, solo a quien puede conectar (en AD-EL POS, el permiso «Administrar Reportes en línea»): «Tu sucursal ya puede conectarse a Reportes en línea» (el aviso lleva a la pantalla; **no** vincula) |
 | **Al abrir la pantalla «Reportes en línea»** sin estar vinculada | Lo que muestra la pantalla sale de esa respuesta (1 bis.3) |
 | **Con el botón «Volver a revisar»** | Después de `branch_not_ready` o de pedir un cambio de computadora (1 bis.5): el propietario pudo haber creado la sucursal o aprobado el cambio |
 
 **No se consulta en un ciclo.** Cada consulta pide su propio desafío, y la nube admite **60 consultas por hora
-por dirección IP** (sección 16.2), compartidas con las demás computadoras del restaurante. Fuera de esos tres
-momentos, a lo más una vez por hora, y solo mientras la pantalla esté abierta.
+por dirección IP** (sección 16.2), compartidas con cualquier otra instalación que salga a internet por la misma
+dirección. Fuera de esos tres momentos, a lo más una vez por hora, y solo mientras la pantalla esté abierta.
 
 ### 1 bis.2 Los pasos
 
@@ -201,7 +206,8 @@ momentos, a lo más una vez por hora, y solo mientras la pantalla esté abierta.
    de `POST /api/v1/links` **sin** `link_code`: el par, la licencia vigente del gestor de la licencia, la versión
    de AD-EL POS, la hora, el desafío y la prueba (sección 5 bis.3). En la referencia: `Client.AutoLinkCheck`.
 3. **Mostrar lo que diga la consulta** (1 bis.3). Con `ready` o `already_linked`, la pantalla muestra a qué cuenta y
-   a qué sucursal quedaría conectada, el aviso de 1.4 y el botón **«Aceptar y conectar»** (1 bis.4).
+   a qué sucursal quedaría conectada, el aviso de 1.4 y el botón **«Aceptar y conectar»** (1 bis.4). Con
+   `replacement_pending_approval`, también el destino y el aviso, con **«Pedir el cambio»**.
 4. **Vincular, solo cuando la persona presiona el botón:** pedir **otro** desafío `link` (el de la consulta ya se
    usó), firmar `ADELPOS-CLOUD-V1-AUTOLINK` y llamar a `POST /api/v1/links/auto`, con el mismo cuerpo. En la
    referencia: `Client.AutoLink`.
@@ -225,14 +231,18 @@ Los textos son **sugeridos**: la redacción final es de AD-EL POS. *Cuenta* y *S
 | --- | --- | --- |
 | `ready`, con `replaces_installation: false` | «Tu sucursal está lista para conectarse a Reportes en línea: ***Cuenta — Sucursal***.» Y debajo, el aviso de 1.4 | **«Aceptar y conectar»** y **«Usar una clave de conexión»** |
 | `ready`, con `replaces_installation: true` | «El administrador aprobó conectar esta computadora a ***Cuenta — Sucursal*** en lugar de la que estaba conectada. Esa computadora dejará de enviar datos.» Y el aviso | **«Aceptar y conectar»** y **«Usar una clave de conexión»** |
-| `already_linked` | «Esta computadora ya está conectada a ***Cuenta — Sucursal*** en la nube.» Pasa, por ejemplo, después de restaurar un respaldo anterior a la vinculación. El aviso solo si no está aceptado en esta base | **«Recuperar la conexión»**: llama a `POST /api/v1/links/auto`, que responde `200` y **conserva** la vinculación, con su época y sus secuencias |
-| `rejected`, con `branch_not_ready` | `error.message`: «Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión.» | **«Volver a revisar»** y **«Usar una clave de conexión»** |
+| `already_linked` | «Esta computadora ya está conectada a ***Cuenta — Sucursal*** en la nube.» Pasa, por ejemplo, después de restaurar un respaldo anterior a la vinculación. Y el aviso (1 bis.4) | **«Recuperar la conexión»**: llama a `POST /api/v1/links/auto`, que responde `200` y **conserva** la vinculación, con su época y sus secuencias |
+| `rejected`, con `branch_not_ready` | `error.message`: «Tu servicio está contratado; tu cuenta aún se está preparando. Intenta más tarde o usa una clave de conexión.» No existe todavía una sucursal con ese `license_id` | **«Volver a revisar»** y **«Usar una clave de conexión»** |
+| `rejected`, con `account_suspended` | `error.message`: «Tu cuenta de ADEL POS Cloud está suspendida. Los datos se guardan en el restaurante y se enviarán cuando se reactive.» La sucursal existe, pero ella o su cuenta están suspendidas | **Ninguno que vincule**, ni la clave: con la sucursal suspendida, la clave tampoco vincula (sección 5 bis.5) |
 | `rejected`, con `auto_link_disabled` | `error.message`: «Esta sucursal no admite la conexión automática. Pide una clave de conexión.» | **«Usar una clave de conexión»** |
-| `rejected`, con `replacement_pending_approval` | «Esta sucursal ya está conectada desde otra computadora. Puedes pedirle al administrador que conecte esta en su lugar, o usar una clave de conexión.» | **«Pedir el cambio»** (1 bis.5) y **«Usar una clave de conexión»** |
-| `rejected`, con `cloud_inactive` | `error.message`. La nube no ve `cloud` activa en la licencia presentada: casi siempre es la hora o una revisión vieja. Entregar la licencia más reciente del gestor y volver a revisar | **«Usar una clave de conexión»**: se puede vincular sin `cloud`, y los lotes esperan (sección 5.4) |
-| `rejected`, con cualquier otro código (`license_invalid`, `installation_linked_elsewhere` u otro que no conozca) | `error.message`, tal como viene. Con `license_invalid`, registrar `details.reason` | **«Usar una clave de conexión»** |
+| `rejected`, con `replacement_pending_approval` | `error.message`, que en la consulta no habla en pasado (sección 5 bis.6): sin solicitud pendiente, «Esta sucursal ya está conectada desde otra computadora. Puedes pedirle al administrador que conecte esta en su lugar, o usar una clave de conexión.»; con una pendiente, «Ya pediste conectar esta computadora en lugar de la otra. Espera la aprobación del administrador o usa una clave de conexión.» Y el destino, ***Cuenta — Sucursal***, con el aviso (1 bis.4). Con `replacement`: `pending`, «Pediste el cambio el *fecha*» (`requested_at`); `rejected`, que el administrador lo rechazó (`decided_at`); `expired`, que la aprobación venció. Conviene mostrar el `server_id` de esta computadora: el panel lo muestra completo, y así el propietario aprueba la correcta | Sin solicitud pendiente: **«Pedir el cambio»** (1 bis.5) y **«Usar una clave de conexión»**. Con una pendiente: **«Volver a revisar»** y **«Usar una clave de conexión»** |
+| `rejected`, con `cloud_inactive` | `error.message`. La consulta ya presenta la licencia vigente del gestor. Si AD-EL POS ve `cloud` activa y la nube no, la diferencia está en la hora de una de las dos, o en una revisión que el gestor todavía no recibe: buscar actualización de la licencia en el servidor de licencias y volver a revisar | **«Usar una clave de conexión»**: se puede vincular sin `cloud`, y los lotes esperan (sección 5.4) |
+| `rejected`, con `installation_linked_elsewhere` | `error.message`. Esta computadora ya está vinculada a otra sucursal: recuperar esa vinculación con `GET /api/v1/status`, que va firmado y responde a cualquier par vinculado, y mostrarla | **«Desconectar»**. No la clave: con clave, la nube hace la misma comprobación |
+| `rejected`, con `license_invalid` | `error.message`. Registrar `details.reason` | Buscar actualización de la licencia. No la clave: con clave, la nube hace la misma comprobación |
+| `rejected`, con cualquier otro código (uno que no conozca) | `error.message`, tal como viene | **«Usar una clave de conexión»** |
 
-Con `rejected`, `link` es `null`: el texto no puede nombrar la cuenta ni la sucursal.
+Con `rejected`, `link` es `null`, salvo con `replacement_pending_approval`: en los demás casos, el texto no puede
+nombrar la cuenta ni la sucursal.
 
 **Si la consulta misma falla** (no llega a responder `200`):
 
@@ -244,8 +254,10 @@ Con `rejected`, `link` es `null`: el texto no puede nombrar la cuenta ni la sucu
 | Sin conexión, `unavailable`, `internal_error` o un 5xx | «No se pudo consultar la nube. Revisa la conexión a internet.» Con **«Volver a revisar»** y **«Usar una clave de conexión»** |
 | Cualquier otro error (`invalid_request`, `not_found`…) | Es un error del programa, o una nube anterior a la `1.1.0` (`404 not_found`): registrarlo y mostrar solo la clave |
 
-**La clave siempre está a la mano.** En todos los casos, la pantalla deja ir al camino de 1.2 con **«Usar una
-clave de conexión»**. Con la clave, el cambio de computadora funciona como siempre: tener la clave ya es la
+**La clave casi siempre está a la mano.** La pantalla deja ir al camino de 1.2 con **«Usar una clave de
+conexión»**, salvo con `installation_linked_elsewhere`, `license_invalid` y `account_suspended`: con esos tres, la
+vinculación con clave hace las mismas comprobaciones, termina en un rechazo y gasta uno de los 5 intentos rechazados
+por hora (sección 16.2). Con la clave, el cambio de computadora funciona como siempre: tener la clave ya es la
 autorización del propietario.
 
 ### 1 bis.4 El botón y el aviso
@@ -253,10 +265,14 @@ autorización del propietario.
 - **Nunca se vincula sin que una persona lo acepte** (sección 5 bis.1). `POST /api/v1/links/auto` se llama solo al
   presionar «Aceptar y conectar», «Recuperar la conexión» o «Pedir el cambio». Nunca en segundo plano, ni al
   arrancar, ni porque llegó una licencia nueva.
+- **Todo botón que llama a `POST /api/v1/links/auto`** («Aceptar y conectar», «Recuperar la conexión» y «Pedir el
+  cambio») **lleva el aviso con *Cuenta — Sucursal***, porque cualquiera de los tres puede vincular. «Pedir el
+  cambio» también: si la otra computadora se desconectó entre la consulta y el botón, la vinculación ya no tiene a
+  quién reemplazar y vincula en el acto (sección 5 bis.8).
 - **El aviso es el de 1.4**, con una frase más arriba: «Vas a conectar esta computadora a ***Cuenta — Sucursal***.»
   Así el dueño ve a dónde irán sus datos antes de aceptar.
-- **Aceptar el aviso y conectar es un solo botón.** Si la vinculación falla, el aviso queda aceptado y no se vuelve
-  a pedir, salvo que se desconecte (1 bis.6).
+- **Aceptar el aviso y conectar es un solo botón.** AD-EL POS pide el aviso **en cada intento**: los tres botones
+  mandan la aceptación con su versión, y se audita (RESPUESTA 1.1 §4, pregunta 2).
 - Mientras la vinculación está en curso, el botón se apaga y dice «Conectando…».
 
 ### 1 bis.5 Qué hacer con la respuesta de vincular
@@ -264,15 +280,17 @@ autorización del propietario.
 | Respuesta de `POST /api/v1/links/auto` | Qué hacer y qué mostrar |
 | --- | --- |
 | `200` | Igual que con la clave (1.2, paso 6). La pantalla pasa a «Conectado a *Cuenta — Sucursal*» (1.3) |
-| `409 replacement_pending_approval` | La nube **guardó la solicitud** y avisó al propietario (sección 5 bis.8). Mostrar `error.message`: «Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión.» Anotar la hora en la base, para mostrar «Pediste el cambio el *fecha*». Botones: **«Volver a revisar»** y **«Usar una clave de conexión»** |
+| `409 replacement_pending_approval` | La nube **guardó la solicitud** y avisó al propietario (sección 5 bis.8). Mostrar `error.message`: «Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión.» No hace falta anotar nada: la siguiente consulta trae la solicitud en `replacement` (`pending`, con `requested_at`), y de ahí sale «Pediste el cambio el *fecha*». «Pedir el cambio» se apaga: cada intento cuenta para los 5 rechazos por hora. Botones: **«Volver a revisar»** y **«Usar una clave de conexión»** |
 | `challenge_invalid` | Pedir otro desafío y repetir una vez. La persona no vuelve a presionar |
 | `rate_limited` | Esperar `Retry-After` y decirlo: «Demasiados intentos. Espera unos minutos.» |
-| Cualquier otro error (`branch_not_ready`, `auto_link_disabled`, `cloud_inactive`, `license_invalid`, `installation_linked_elsewhere`, uno desconocido…) | Mostrar `error.message` y **«Usar una clave de conexión»**. Si es de los que la consulta conoce, la pantalla vuelve al renglón que le toca de 1 bis.3 |
+| Cualquier otro error (`branch_not_ready`, `account_suspended`, `auto_link_disabled`, `cloud_inactive`, `license_invalid`, `installation_linked_elsewhere`, uno desconocido…) | Mostrar `error.message` y **«Usar una clave de conexión»**, salvo con `installation_linked_elsewhere`, `license_invalid` y `account_suspended`, que no ofrecen la clave (1 bis.3). Si es de los que la consulta conoce, la pantalla vuelve al renglón que le toca de 1 bis.3 |
 
 **El cambio de computadora, completo:**
 
-1. La consulta responde `rejected` con `replacement_pending_approval`. La consulta **no guarda** la solicitud.
-2. La persona presiona «Pedir el cambio» (con el aviso). La vinculación responde `409 replacement_pending_approval`:
+1. La consulta responde `rejected` con `replacement_pending_approval`, el destino en `link` y `replacement: null`.
+   La consulta **no guarda** la solicitud.
+2. La persona presiona «Pedir el cambio» (con el destino y el aviso). La vinculación responde
+   `409 replacement_pending_approval`:
    ahora sí queda la solicitud, y el propietario la ve en su panel. Presionar otra vez no crea otra: solo anota el
    intento.
 3. El propietario la aprueba. Desde ese momento, y durante **7 días**, la consulta de **esta** computadora
@@ -280,7 +298,7 @@ autorización del propietario.
 4. «Volver a revisar» muestra el segundo renglón de 1 bis.3, y «Aceptar y conectar» hace el cambio. La otra
    computadora recibe `403 installation_unlinked` en su siguiente petición (sección 9 de esta guía).
 5. Si el propietario la rechaza, o pasan los 7 días sin conectar, la consulta vuelve a responder
-   `replacement_pending_approval`, y se puede pedir otra vez.
+   `replacement_pending_approval`, con `replacement.status` en `rejected` o `expired`, y se puede pedir otra vez.
 
 Mientras el propietario decide, la otra computadora sigue conectada y enviando como siempre.
 
@@ -899,7 +917,7 @@ hacer:
 | **Dejar de enviar** y mostrar «Esta sucursal ya no está conectada» | `installation_not_linked`, `installation_unlinked`. Para volver hace falta una clave nueva, o la conexión automática si la sucursal la admite (1 bis.6) |
 | **No reintentar: es un error del programa.** Registrarlo | `invalid_request`, `invalid_batch`, `unsupported_media_type`, `method_not_allowed`, `not_found`, `signature_invalid` |
 | **Al vincular: mostrar el motivo** | `link_code_invalid`, `license_invalid`, `license_not_assigned`, `installation_linked_elsewhere`, `relink_too_soon` |
-| **En la conexión automática: mostrar el motivo y ofrecer la clave** | `branch_not_ready`, `auto_link_disabled`, `replacement_pending_approval` (solo los responde la conexión automática), y cualquier otro error de esas dos rutas. Qué mostrar con cada uno: 1 bis.3 y 1 bis.5 |
+| **En la conexión automática: mostrar el motivo y ofrecer la clave** | `branch_not_ready`, `auto_link_disabled`, `replacement_pending_approval` (solo los responde la conexión automática), y cualquier otro error de esas dos rutas, salvo tres: con `installation_linked_elsewhere`, recuperar la vinculación con `GET /api/v1/status` y ofrecer «Desconectar»; con `license_invalid`, buscar actualización de la licencia; con `account_suspended`, el `message` y nada que vincule. Qué mostrar con cada uno: 1 bis.3 y 1 bis.5 |
 | **Conservar la licencia y registrarlo** | `license_rejected` |
 
 Reglas generales:
@@ -1275,10 +1293,13 @@ un respaldo, empezar una época nueva a propósito, importar el historial con la
 nube.
 
 De la conexión automática: una licencia con `cloud` antes de que exista la sucursal (`branch_not_ready`, y
-«Volver a revisar» después de crearla), la conexión automática apagada en el panel (`auto_link_disabled`), una
-segunda computadora con la misma licencia (pedir el cambio, aprobarlo en el panel y conectar; la primera recibe
-`installation_unlinked`), desvincular desde el panel y comprobar que ya no entra sola, «Desconectar» desde el punto
-de venta y volver a conectar, y una licencia sin `cloud` (no se consulta).
+«Volver a revisar» después de crearla), la cuenta suspendida en el panel (`account_suspended`, sin nada que
+vincule), la conexión automática apagada en el panel (`auto_link_disabled`), una segunda computadora con la misma
+licencia (pedir el cambio, ver «Pediste el cambio el…», aprobarlo en el panel y conectar; la primera recibe
+`installation_unlinked`), un cambio rechazado en el panel (`replacement.status` en `rejected`), pedir el cambio
+después de que la otra computadora se desconectó (vincula en el acto, al destino que mostró la consulta),
+desvincular desde el panel y comprobar que ya no entra sola, «Desconectar» desde el punto de venta y volver a
+conectar, y una licencia sin `cloud` (no se consulta).
 
 ---
 
@@ -1374,19 +1395,55 @@ probar en una instalación real:
 
 El trabajo que le toca a AD-EL POS, en orden y con su tamaño, está en RESPUESTAS §5.
 
-### 16.4 La `1.1.0-rc.1`: lo que AD-EL POS debe revisar
+### 16.4 La `1.1.0-rc.1`: revisada, y la `1.1.0`
 
-La conexión automática (sección 1 bis de esta guía) **solo se ha probado con el simulador**, contra una nube local
-y con `scripts/e2e-local.sh`. Al revisarla contra su código, conviene que AD-EL POS conteste cuatro preguntas:
+AD-EL POS revisó la candidata `1.1.0-rc.1` contra su código (RESPUESTA 1.1), con seis correcciones. Todas entraron
+a la **`1.1.0`**, sin otra candidata. Ninguna cambia los mensajes firmados ni los vectores: el código de AD-EL POS
+ya reproduce los 8 casos de `auto_link_proofs` byte por byte (RESPUESTA 1.1 §3).
+[`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md) lista cada cambio y dónde quedó.
 
-1. **¿El gestor de la licencia avisa cuando llega una licencia nueva?** Es el momento de consultar (1 bis.1). Si no
-   avisa, basta con consultar al abrir la pantalla y al arrancar.
-2. **¿Dónde se guardan la aceptación del aviso y la hora de «Pedir el cambio»?** (1 bis.4 y 1 bis.5). Es interno
-   de AD-EL POS; la nube no los guarda.
-3. **¿Quién puede presionar «Aceptar y conectar»?** Lo decide AD-EL POS con sus permisos, igual que para pegar la
-   clave.
-4. **¿Alcanzan los datos de la consulta** para los textos de 1 bis.3 y 1 bis.5, o hace falta algo más? Por
-   ejemplo, cuándo envió por última vez la otra computadora. Lo que pida, la nube lo puede agregar sin romper nada
-   (sección 17.1).
+| # | Corrección | Cómo quedó | Dónde |
+| --- | --- | --- | --- |
+| 1 | La consulta con `replacement_pending_approval`: el destino, el texto y el estado de la solicitud | La consulta trae el destino (`link`, con `replaces_installation: true`), el campo nuevo `replacement` con la última solicitud de este par, y un texto que no habla en pasado (uno sin solicitud pendiente y otro con una pendiente). Los tres botones que llaman a `POST /api/v1/links/auto` llevan el aviso con *Cuenta — Sucursal* | Contrato, secciones 5 bis.6, 5 bis.8 y 7.2; 1 bis.3 a 1 bis.5 |
+| 2 | `branch_not_ready` también salía con la cuenta o la sucursal suspendidas | Con la **segunda opción** de la respuesta: la sucursal que no existe da `404 branch_not_ready`, con su texto; la que existe, pero está suspendida (ella o su cuenta), da `403 account_suspended`, con su texto de siempre. Igual en la consulta y en la vinculación | Contrato, secciones 5 bis.5 y 7.2; 1 bis.3 |
+| 3 | `cloud_inactive` pedía entregar la licencia antes de estar vinculada | La consulta ya presenta la licencia vigente: buscar actualización de la licencia y volver a revisar | 1 bis.3 |
+| 4 | Con `installation_linked_elsewhere` y `license_invalid`, la clave no sirve | Recuperar la vinculación con `GET /api/v1/status` y ofrecer «Desconectar», o buscar actualización de la licencia | Contrato, sección 5 bis.5; 1 bis.3, 1 bis.5 y sección 9 de esta guía |
+| 5 | Cuándo consultar y quién ve el aviso de la pantalla principal | No se consulta al arrancar; el límite de consultas se comparte con cualquier instalación que salga por la misma dirección; el aviso, solo a quien puede conectar | 1 bis.1 y la pregunta 1, abajo |
+| 6 | Errata en la referencia | `reference/messages.go`: «secciones 5, 5 bis y 6» | `contracts/v1/reference/` |
 
-De esa revisión saldrá la versión definitiva `1.1.0`, como pasó con la `1.0.0`.
+**Dos precisiones de la nube** al aplicar las correcciones 1 y 2. AD-EL POS no las revisó; no cambian nada de lo
+que envía:
+
+- **`replacement`** (contrato, sección 5 bis.6): la última solicitud es la que sigue abierta, si hay; si no, la más
+  reciente. Una aprobación que venció es `expired`, y su `decided_at` es la hora de la aprobación. Una solicitud que
+  ya sirvió para vincular cuenta como si nunca la hubiera pedido: `replacement` es `null`.
+- **`account_suspended` en la conexión automática no ofrece la clave**: es la tercera excepción de la sección
+  5 bis.5, junto a las dos de la corrección 4. Con la sucursal suspendida, la clave tampoco vincula: la nube
+  responde `link_code_invalid`.
+
+**Las cuatro preguntas** de esta guía para la candidata. AD-EL POS las contestó todas (RESPUESTA 1.1 §4):
+
+| # | Pregunta | Respuesta de AD-EL POS | Dónde quedó |
+| --- | --- | --- | --- |
+| 1 | **¿El gestor de la licencia avisa cuando llega una licencia nueva?** Es el momento de consultar (1 bis.1). Si no avisa, basta con consultar al abrir la pantalla | **Sí:** `OnLicenseAccepted` avisa de cada revisión nueva que el gestor acepta, en línea o con un archivo `.lic`. La consulta irá en el ciclo del trabajo de envío, nunca dentro de `Accept`, y solo si la instalación no está vinculada, `cloud` está activa o en gracia, hay dirección y el entorno coincide. **Una vez por revisión** (guarda el SHA-256 de la licencia que ya consultó). **No se consulta al arrancar** | 1 bis.1 |
+| 2 | **¿Dónde se guardan la aceptación del aviso y la hora de «Pedir el cambio»?** (1 bis.4 y 1 bis.5) | **El aviso no es un estado guardado:** se pide en cada intento. Go exige la aceptación y su versión en cada vinculación, y la audita; los tres botones la mandan. Con la frase del destino, la versión del aviso pasa a la 2. **La hora de «Pedir el cambio» no se guarda:** sale de `replacement` (corrección 1) | 1 bis.4 y 1 bis.5 |
+| 3 | **¿Quién puede presionar «Aceptar y conectar»?** | Quien tiene «Administrar Reportes en línea» (`cloud.manage`), igual que para pegar la clave; de fábrica, solo el rol Administrador. Una terminal solo llama a la ruta de Go: quien habla con la nube es siempre el servidor principal. El aviso de la pantalla principal también, solo a quien tiene el permiso | 1 bis.1 |
+| 4 | **¿Alcanzan los datos de la consulta** para los textos de 1 bis.3 y 1 bis.5? | Alcanzan para `ready`, `already_linked`, `branch_not_ready` y `auto_link_disabled`. Con `replacement_pending_approval` faltaban el destino y el estado de la solicitud: la corrección 1. **No** hace falta cuándo envió por última vez la otra computadora: le sirve al propietario en el panel, y no conviene darle a la computadora que pide entrar datos de la otra. AD-EL POS mostrará el `server_id` de esta computadora mientras espera la aprobación | Contrato, sección 5 bis.6; 1 bis.3 |
+
+**Cuándo consultará AD-EL POS** (RESPUESTA 1.1 §5.2): solo el servidor principal, y solo en tres momentos (la
+licencia nueva con `cloud`, una vez por revisión; al abrir la pantalla sin vincular; y «Volver a revisar»). Nunca
+en la relectura periódica de la pantalla ni al arrancar. Una consulta a la vez, reutilizada 2 minutos; en el peor
+caso, 30 consultas por hora, la mitad del límite.
+
+**Sigue abierto** (RESPUESTA 1.1, «No comprobado»). Saldrá al implementar la conexión automática en AD-EL POS:
+
+- **Nada se probó contra `cloud.sicrat.com` ni `licensing.sicrat.com`.** Es la prueba de esa etapa, con la lista de
+  15.3 y una sesión del propietario en el panel (crear la sucursal, apagar la bandera, aprobar el cambio y
+  desvincular).
+- **Los límites por dirección IP con una NAT compartida del proveedor:** si muchos restaurantes salen por la misma
+  dirección, compartirían las 60 consultas y los 5 rechazos por hora. `rate_limited` ya está tratado (1 bis.3).
+- **Una copia que la huella del equipo no detecta** tendría el mismo par. La detectan las reglas que ya existen:
+  `sequence_conflict` y `batch_id_conflict` (sección 8.4 del contrato) o `epoch_superseded` (sección 11.3 del
+  contrato). El riesgo ya existía con la clave.
+
+AD-EL POS ya puede hacer su etapa de la conexión automática contra la `1.1.0`.
