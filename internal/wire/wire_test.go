@@ -63,6 +63,11 @@ func TestResponsesMatchTheReferenceClient(t *testing.T) {
 	strictDecode(t, "vinculación",
 		LinkResponse{Link: sampleLink, Cloud: sampleCloud, Data: sampleData, Clock: sampleClock, ServerTime: serverTime},
 		&cloudcontract.LinkResponse{})
+	strictDecode(t, "vinculación automática",
+		AutoLinkResponseFrom(&LinkResponse{Link: sampleLink, Cloud: sampleCloud, Data: sampleData, Clock: sampleClock, ServerTime: serverTime}, "b"),
+		&cloudcontract.AutoLinkResponse{})
+	strictDecode(t, "destino de la consulta",
+		AutoLinkTarget{BranchID: "b", AccountName: "Restaurante X", BranchName: "Centro"}, &cloudcontract.AutoLinkTarget{})
 	strictDecode(t, "estado",
 		StatusResponse{Link: sampleLink, Cloud: sampleCloud, Data: sampleData, LastContactAt: text(serverTime), Clock: sampleClock, ServerTime: serverTime},
 		&cloudcontract.StatusResponse{})
@@ -89,6 +94,8 @@ func TestReferenceClientFieldsAreAllSent(t *testing.T) {
 	}{
 		{"desafío", Challenge{}, cloudcontract.Challenge{}},
 		{"vinculación", LinkResponse{}, cloudcontract.LinkResponse{}},
+		{"vinculación automática", AutoLinkResponse{}, cloudcontract.AutoLinkResponse{}},
+		{"destino de la consulta", AutoLinkTarget{}, cloudcontract.AutoLinkTarget{}},
 		{"estado", StatusResponse{}, cloudcontract.StatusResponse{}},
 		{"licencia", LicenseResponse{}, cloudcontract.LicenseResponse{}},
 		{"lote", BatchResponse{}, cloudcontract.BatchResponse{}},
@@ -274,6 +281,8 @@ func TestResponsesMatchTheSchemas(t *testing.T) {
 		{"Health", Health{}},
 		{"Challenge", Challenge{}},
 		{"LinkResponse", LinkResponse{}},
+		{"AutoLinkResponse", AutoLinkResponse{}},
+		{"AutoLinkTarget", AutoLinkTarget{}},
 		{"StatusResponse", StatusResponse{}},
 		{"LicenseResponse", LicenseResponse{}},
 		{"BatchResponse", BatchResponse{Checkpoints: []CheckpointResult{{}}}},

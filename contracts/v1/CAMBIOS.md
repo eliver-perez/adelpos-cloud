@@ -1,10 +1,10 @@
 # Cambios del contrato v1
 
-> **La versión vigente es la `1.1.0`** (etiqueta `v1.1.0`): la `1.0.0` más la conexión automática. AD-EL POS
-> revisó la candidata `1.1.0-rc.1` contra su código, con seis correcciones. Lo que cambió de la candidata a la
-> `1.1.0` está al final, en la [sección 9](#9-de-la-110-rc1-a-la-110): es lo único que hay que leer si ya se revisó
-> la candidata. Quien viene de la `1.0.0` lee las secciones 8 y 9. Las secciones 1 a 8 son el registro de los
-> cambios anteriores, y se quedan como se publicaron.
+> **La versión vigente es la `1.1.1`** (etiqueta `v1.1.1`): la `1.1.0` más el identificador de la sucursal en la
+> conexión automática, a petición de AD-EL POS. Lo que cambió de la `1.1.0` a la `1.1.1` está al final, en la
+> [sección 10](#10-de-la-110-a-la-111): es lo único que hay que leer si ya se trabaja con la `1.1.0`. Quien viene de
+> la `1.0.0` lee las secciones 8, 9 y 10. Las secciones 1 a 9 son el registro de los cambios anteriores, y se quedan
+> como se publicaron.
 
 **Secciones 1 a 6:** de `1.0.0-rc.1` (etiqueta `v1.0.0-rc.1`) a `1.0.0-rc.2` (etiqueta `v1.0.0-rc.2`).
 
@@ -338,3 +338,43 @@ Salieron al aplicar las correcciones 1 y 2. No cambian nada de lo que envía el 
     conexión;
   - los textos de la guía para `cloud_inactive`, cuándo consultar y quién ve el aviso.
 - **Si alguna de las dos precisiones de la sección 9.3 no le sirve,** decirlo: se cambia en una versión `1.1.x`.
+
+## 10. De la `1.1.0` a la `1.1.1`
+
+De `1.1.0` (etiqueta `v1.1.0`) a **`1.1.1`** (etiqueta `v1.1.1`), sin candidata. Es la petición de AD-EL POS:
+confirmar el destino de la conexión automática por el identificador de la sucursal, no por su nombre. Con el
+nombre, una sucursal renombrada entre la consulta y el botón cancelaría la conexión sin necesidad, y una licencia
+movida a otra sucursal no siempre se notaría.
+
+### 10.1 En corto
+
+- **Solo agrega.** Un punto de venta que no manda `expected_branch_id` funciona igual que con la `1.1.0`.
+- **La consulta trae `link.branch_id`** con `ready`, `already_linked` y `rejected` por
+  `replacement_pending_approval`. **La respuesta `200` de vincular, también.**
+- **Vincular acepta `expected_branch_id`, opcional:** el `branch_id` de la consulta. Si la sucursal de la licencia
+  ya es otra, `409 branch_mismatch` sin escribir nada (comprobación 6 bis, entre la 6 y la 7).
+- **No cambia ningún mensaje firmado:** `expected_branch_id` no entra en la firma. `auto_link_proofs` queda igual,
+  byte por byte.
+- `POST /api/v1/links` y `GET /api/v1/status` no cambian.
+
+### 10.2 Los cambios, uno por uno
+
+«—» quiere decir que esa pieza no cambió con ese cambio.
+
+| Cambio | Contrato | Guía | Esquemas y OpenAPI | Referencia (`reference/`) | Vectores |
+| --- | --- | --- | --- | --- | --- |
+| **`branch_id` en la consulta** | 5 bis.6: `link.branch_id` en la tabla, en los dos ejemplos con `link` y en una viñeta nueva (guardarlo, mandarlo, confirmar por él) | 1 bis.2 y 1 bis.3 | `responses.schema.json`: `branch_id` obligatorio en `AutoLinkTarget`. `openapi.yaml`: `branch_id` en los seis ejemplos de la consulta que traen `link` | `client.go`: `AutoLinkTarget.BranchID` | — |
+| **`branch_id` en la respuesta de vincular** | 5 bis.7: el campo y su ejemplo | 1 bis.2 y 1 bis.5 | `responses.schema.json`: `AutoLink` y `AutoLinkResponse`, nuevos; `POST /api/v1/links/auto` deja de usar `LinkResponse`, que sigue igual para `POST /api/v1/links`. `openapi.yaml`: el esquema `AutoLinkResponse` y el ejemplo `autoLinkResponse` | `client.go`: `AutoLinkInfo` y `AutoLinkResponse`, nuevos (con `LinkResponse()` para seguir como con la clave). **`Client.AutoLink` devuelve `*AutoLinkResponse`** en lugar de `*LinkResponse`: los campos de siempre se leen igual (`response.Link.BranchName`) | — |
+| **`expected_branch_id` y la comprobación 6 bis** | 5 bis.3: el campo, su formato, `null` y que no entra en la firma. 5 bis.5: la comprobación 6 bis en la tabla, la comparación por identificador, qué hace el punto de venta con `branch_mismatch` y que no deja nada escrito | 1 bis.2, 1 bis.4 y 1 bis.5 | `requests.schema.json`: `AutoLinkRequest` es ahora el cuerpo de `POST /api/v1/links/auto`, con `expected_branch_id` opcional; `AutoLinkCheckRequest`, nuevo, es el de la consulta (el de la `1.1.0`). `openapi.yaml`: cada ruta con su cuerpo, el ejemplo `autoLinkRequestExpectingBranch` y la comprobación en la descripción de la ruta | `client.go`: **`Client.AutoLink` recibe un cuarto parámetro, `expectedBranchID`** (vacío: no lo manda) | — |
+| **El código `branch_mismatch`** | 5 bis.5, 7.2 (renglón nuevo) y 7.3 (`details` vacío) | 1 bis.5 y 9 | `error.schema.json`: el código en la lista. `openapi.yaml`: el ejemplo `errorBranchMismatch` en el `409` de `POST /api/v1/links/auto` | `errors.go`: `CodeBranchMismatch` y su renglón de la tabla | — |
+| **La versión `1.1.1`** | El encabezado y 17.5, nueva: qué agrega y la compatibilidad | El encabezado y 16.5, nueva | `schemas/record-types.json` (`contract_version`) y `openapi.yaml` (`info.version` y el primer renglón de su descripción). Los esquemas por tipo no cambian | `doc.go` (`ContractVersion`) | `fixture_version` y `contract`. Las demás secciones, `auto_link_proofs` incluida, siguen idénticas |
+
+### 10.3 Qué tiene que hacer AD-EL POS
+
+- **Copiar la carpeta `contracts/v1/` otra vez**, sin cambios, en la etiqueta `v1.1.1`. El cambio exacto se ve, en
+  el repositorio de ADEL POS Cloud, con `git diff v1.1.0 v1.1.1 -- contracts/v1/`.
+- **Correr las pruebas de la carpeta:** `cd reference && go test ./...`. Los 8 casos de `auto_link_proofs` no
+  cambian.
+- **En su etapa N3:** guardar el `link.branch_id` de la consulta; mandarlo como `expected_branch_id` en los tres
+  botones que vinculan; confirmar el destino por el `branch_id` y no por el nombre; y, con `branch_mismatch`,
+  volver a consultar y pedir otra vez el aviso (guía 1 bis.2 a 1 bis.5).

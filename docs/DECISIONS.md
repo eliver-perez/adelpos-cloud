@@ -1634,3 +1634,60 @@ La bitácora y la alerta son el registro de cuándo y desde dónde se pidió por
 
 **Motivo:** el prompt pide dejar «el programa y el contrato» en `1.1.0`, sin otra candidata. Con una sola versión
 para los dos, la etiqueta no necesita explicación.
+
+## Contrato `1.1.1` — El identificador de la sucursal en la conexión automática
+
+Prompt: `docs/ETAPAS/CONTRATO_V1_1_1_BRANCH_ID.md`. Solo agrega: los mensajes firmados y `auto_link_proofs` no
+cambian.
+
+### D-146 — `branch_id` solo en la conexión automática, con su propio objeto `link`
+
+- En la consulta, `link` (`AutoLinkTarget`) trae `branch_id` siempre que viene: `ready`, `already_linked` y
+  `rejected` por `replacement_pending_approval`.
+- La respuesta `200` de `POST /api/v1/links/auto` deja de compartir esquema con la de `POST /api/v1/links`: es
+  `AutoLinkResponse`, igual a `LinkResponse` salvo que su `link` (`AutoLink`) trae además `branch_id`. Lo mismo en
+  el servicio (`wire.AutoLinkResponse`) y en la referencia (`cloudcontract.AutoLinkResponse`, cuyo `link` incluye
+  a `LinkInfo` y le suma `BranchID`).
+- `POST /api/v1/links` y `GET /api/v1/status` **no** cambian: el prompt solo pide la conexión automática. Si
+  AD-EL POS lo quiere también ahí, sería otra `1.1.x` que solo agrega.
+
+**Motivo:** las pruebas de esquemas exigen que cada objeto declare como obligatorias todas sus propiedades (el
+servicio siempre las manda). Un `branch_id` opcional en `Link` rompería esa regla y dejaría sin comprobar que
+la vinculación automática lo manda.
+
+### D-147 — `expected_branch_id`: formato, `null` y dónde se lee
+
+- Formato: el `uuid` del contrato (minúsculas, con guiones), igual que `challenge_id`. Cualquier otra cosa, un
+  texto vacío incluido, es `400 invalid_request` con `details.field: "expected_branch_id"`.
+- **`null` es lo mismo que no mandarlo**, como `history` en el flujo `live` (contrato 8.1) y las columnas que
+  admiten nulo (2.4). Así no se castiga a un punto de venta que escribe sus campos opcionales vacíos como `null`.
+- Solo lo lee `POST /api/v1/links/auto`. La consulta y `POST /api/v1/links` lo ignoran, como cualquier campo que no
+  esperan (sección 17.1; igual que la consulta con `link_code`): con cualquier valor, también uno mal formado.
+- En los esquemas, la consulta tiene su propio cuerpo (`AutoLinkCheckRequest`, el de la `1.1.0`) y
+  `AutoLinkRequest` queda como el de la vinculación, con `expected_branch_id` opcional.
+
+### D-148 — La comprobación nueva es la «6 bis»
+
+- En la tabla de 5 bis.5 la comprobación va entre la 6 y la 7 con el número **6 bis**: las demás conservan su
+  número, que citan la guía, el código y la respuesta de AD-EL POS.
+- Solo la hace la vinculación, y solo si llega `expected_branch_id`. La consulta nunca responde `branch_mismatch`.
+- Compara contra la sucursal que tiene registrado el `license_id` de la licencia, ya bloqueada en la transacción
+  de la cuenta: la misma que usa todo lo que sigue. Va también antes de saber si el par ya estaba vinculado, así
+  que un `already_linked` con otro `branch_id` también da `branch_mismatch`.
+- El rechazo revierte la transacción de la cuenta: no guarda la licencia, ni solicitud, ni alerta, ni bitácora.
+  Lo único que queda es el desafío consumido (comprobación 2, en su propia transacción) y la penalización por IP
+  que ya hace la ruta con cualquier rechazo.
+
+### D-149 — El cliente de referencia y el simulador
+
+- `Client.AutoLink` recibe un cuarto parámetro, `expectedBranchID` (vacío: no lo manda), y devuelve
+  `*AutoLinkResponse`. Es un cambio de la firma en Go, no del contrato: los campos de `LinkInfo` se siguen leyendo
+  igual (`response.Link.BranchName`). Va anotado en `CAMBIOS.md`.
+- El simulador guarda el `branch_id` de la consulta y lo manda en la vinculación. Con `branch_mismatch` explica que
+  la sucursal cambió y que hay que volver a ejecutar `vincular-auto` para revisar el destino nuevo.
+
+### D-150 — La `1.1.1`: programa y contrato juntos, sin migración
+
+- El programa y el contrato quedan en **`1.1.1`**, con la etiqueta `v1.1.1` para los dos (como D-145).
+- No hay migración: el `branch_id` ya existe y la comprobación no escribe. Actualizar en el VPS (paso 18) es solo
+  cambiar el programa y reiniciar la API y el panel; volver atrás es regresar el programa.

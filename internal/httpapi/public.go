@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -178,7 +179,8 @@ func (server *Server) handleAutoLinkCheck(writer *responseRecorder, request *htt
 
 // handleAutoLink atiende POST /api/v1/links/auto (contrato 1.1.0): vincula sin clave de
 // conexión, con la sucursal que tiene registrado el license_id de la licencia. Comparte los
-// límites de POST /api/v1/links, y cada rechazo cuenta como intento fallido.
+// límites de POST /api/v1/links, y cada rechazo cuenta como intento fallido. Desde la 1.1.1
+// acepta «expected_branch_id», que solo esta ruta lee (D-147).
 func (server *Server) handleAutoLink(writer *responseRecorder, request *http.Request, now time.Time) {
 	ip := clientIP(request, server.options.TrustedProxies)
 	if allowed, wait := server.linksByIP.Allow(ip); !allowed {
@@ -199,8 +201,14 @@ func (server *Server) handleAutoLink(writer *responseRecorder, request *http.Req
 		server.reject(writer, now, rejection)
 		return
 	}
+	expectedBranchID, rejection := expectedBranchField(fields)
+	if rejection != nil {
+		server.reject(writer, now, rejection)
+		return
+	}
 	writer.serverID = autoRequest.ServerID
 	autoRequest.ClientIP = ip
+	autoRequest.ExpectedBranchID = expectedBranchID
 
 	response, rejection, err := server.linking.AutoLink(request.Context(), *autoRequest, now)
 	if err != nil {
@@ -332,6 +340,25 @@ func parseAutoLinkRequest(fields map[string]json.RawMessage) (*linking.AutoReque
 		ChallengeID: challengeID,
 		Proof:       proof,
 	}, nil
+}
+
+// expectedBranchField lee «expected_branch_id», el campo opcional de la vinculación
+// automática (contrato 1.1.1, comprobación 1). Si no viene, o viene en null, devuelve un texto
+// vacío y la vinculación no lo comprueba (D-147). Si viene, debe ser un UUID en minúsculas: con
+// cualquier otra cosa, el «invalid_request» de siempre.
+func expectedBranchField(fields map[string]json.RawMessage) (string, *apierr.Error) {
+	raw, present := fields["expected_branch_id"]
+	if !present || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return "", nil
+	}
+	expected, rejection := textField(fields, "expected_branch_id")
+	if rejection != nil {
+		return "", rejection
+	}
+	if !cloudcontract.IsUUID(expected) {
+		return "", apierr.InvalidRequest("expected_branch_id", "debe ser el branch_id que dio la consulta: un UUID en minúsculas")
+	}
+	return expected, nil
 }
 
 // looksLikeJWS revisa solo la forma de una licencia: tres partes no vacías de base64url

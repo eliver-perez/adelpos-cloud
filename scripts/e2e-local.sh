@@ -613,7 +613,9 @@ note "La sucursal «Sur» está esperando conexión, con la conexión automátic
 step "conexión automática: la instalación se conecta sola, sin clave"
 sim vincular-auto --carpeta "$SIM_D" --url "$API_URL" --solo-consultar
 expect "La nube encontró la sucursal «Sur» de la cuenta «Restaurante del panel»"
+expect "Identificador de la sucursal (branch_id): $PANEL_BRANCH."
 expect "Solo se consultó"
+note "La consulta trae el branch_id de «Sur»; el simulador lo manda como expected_branch_id al vincular (contrato 1.1.1)."
 sim vincular-auto --carpeta "$SIM_D" --url "$API_URL"
 expect "Instalación vinculada con la sucursal «Sur»"
 sim historial --carpeta "$SIM_D" --cuentas 40 --por-lote "$BATCH_SIZE"

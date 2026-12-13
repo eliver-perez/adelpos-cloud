@@ -33,6 +33,7 @@
             "relink_too_soon",
             "auto_link_disabled",
             "replacement_pending_approval",
+            "branch_mismatch",
             "payload_too_large",
             "unsupported_media_type",
             "invalid_batch",

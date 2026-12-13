@@ -1,11 +1,12 @@
 # Contrato v1 entre AD-EL POS y ADEL POS Cloud
 
-**Versión `1.1.0`.** Etiqueta del repositorio: `v1.1.0`.
+**Versión `1.1.1`.** Etiqueta del repositorio: `v1.1.1`.
 
-Es la versión definitiva 1.1.0. A la `1.0.0` solo le **agrega** la conexión automática (sección 5 bis), con las
-reglas de la sección 17.1: nada de lo que ya existía cambia, y un punto de venta hecho para la `1.0.0` sigue
-funcionando igual sin tocar nada. Tuvo una candidata, que AD-EL POS revisó contra su código (sección 17.4). Lo que
-cambió de una versión a otra está, cambio por cambio, en [`CAMBIOS.md`](CAMBIOS.md).
+A la `1.0.0` solo le **agrega** la conexión automática (sección 5 bis), con las reglas de la sección 17.1: nada de
+lo que ya existía cambia, y un punto de venta hecho para la `1.0.0` sigue funcionando igual sin tocar nada. La
+conexión automática llegó en la `1.1.0`, que tuvo una candidata que AD-EL POS revisó contra su código (sección
+17.4); la `1.1.1` le agrega el identificador de la sucursal, para confirmar el destino (sección 17.5). Lo que cambió
+de una versión a otra está, cambio por cambio, en [`CAMBIOS.md`](CAMBIOS.md).
 
 Este documento es el contrato. Si otro archivo de esta carpeta (el OpenAPI, un esquema, el código de referencia o
 un vector de prueba) dice algo distinto, **manda este documento**.
@@ -545,6 +546,21 @@ El cuerpo es el de `POST /api/v1/links` (sección 5.2) **sin** `link_code`, con 
 - `proof` es la firma Ed25519 del mensaje de la sección 5 bis.4 que corresponde a la ruta.
 - Si llega un `link_code`, la nube lo ignora, como cualquier campo que no espera (sección 17.1).
 
+La vinculación (`POST /api/v1/links/auto`) acepta además un campo **opcional**, agregado en la versión `1.1.1`:
+
+```json
+  "expected_branch_id": "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
+```
+
+- Es el `link.branch_id` que dio la consulta (sección 5 bis.6): la sucursal que la persona vio y aceptó. Con él, la
+  nube comprueba que vincularía a esa misma sucursal (comprobación 6 bis, sección 5 bis.5).
+- Es un UUID en minúsculas, con guiones. Con otro formato, `400 invalid_request` con
+  `details.field: "expected_branch_id"`, como cualquier campo.
+- Que no venga, o que venga en `null`, es lo mismo: la nube no lo comprueba y todo sigue como en la `1.1.0`.
+- **No entra en el mensaje firmado** (sección 5 bis.4). Es una comprobación que pide el propio punto de venta para
+  no conectarse a otro destino: cambiarlo en el camino solo puede provocar un rechazo, nunca un acceso.
+- La consulta no lo lee: si llega, lo ignora, como cualquier campo que no espera.
+
 ### 5 bis.4 Los mensajes firmados
 
 Como el de la sección 5.3 pero **sin el renglón de la clave**: nueve renglones unidos con `\n`, sin `\n` al final.
@@ -587,7 +603,8 @@ la de una vinculación con clave (casos `check_signature_used_to_link`, `link_si
 
 ### 5 bis.5 Comprobaciones
 
-Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide el error:
+Las dos rutas hacen las mismas, **en este orden**, salvo la 6 bis, que solo hace la vinculación. La primera que
+falla decide el error:
 
 | # | Qué comprueba | Si falla |
 | --- | --- | --- |
@@ -597,6 +614,7 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
 | 4 | La licencia es válida para este par, con las reglas de la sección 15.2 | `422 license_invalid`, con `details.reason` |
 | 5 | La función `cloud` de esa licencia está activa: `cloud.reason` es `active` o `grace` (sección 15.3) | `403 cloud_inactive`, con los campos del objeto `cloud` en `details` (sección 7.3) |
 | 6 | Hay una sucursal con ese `license_id`, y ella y su cuenta están activas | Si no existe: `404 branch_not_ready`. Si existe, pero ella o su cuenta están suspendidas: `403 account_suspended` |
+| 6 bis | Solo en la vinculación, y solo si trae `expected_branch_id` (sección 5 bis.3): la sucursal de la comprobación 6 es la de ese `branch_id`. Agregada en la versión `1.1.1` | `409 branch_mismatch` |
 | 7 | La conexión automática está permitida en esa sucursal (sección 5 bis.9) | `409 auto_link_disabled` |
 | 8 | El par no tiene una vinculación activa en **otra** sucursal | `409 installation_linked_elsewhere` |
 | 9 | La sucursal no tiene vinculada **otra** instalación, o el propietario ya aprobó el reemplazo por **este** par (sección 5 bis.8) | `409 replacement_pending_approval` |
@@ -608,18 +626,26 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
   en la sección 15.2: una revisión menor, o la misma con otro contenido, da `license_invalid` con
   `reason: "stale_revision"`. Si ninguna sucursal tiene registrado ese `license_id`, no hay revisión guardada con
   qué compararla. Después de una transferencia, el servidor de licencias entrega una revisión mayor, y esa pasa.
-- `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval` traen `details` vacío, y solo los
-  responde la conexión automática. `account_suspended` es el mismo de las peticiones firmadas (sección 6.3), con su
-  texto y con `details` vacío.
+- **La comprobación 6 bis compara el identificador, nunca el nombre.** Si el propietario renombró la sucursal entre
+  la consulta y el botón, es la misma sucursal: vincula, y la respuesta trae el nombre nuevo. Si movió la licencia
+  a otra sucursal, la de la comprobación 6 ya es otra, y el `branch_id` lo detecta siempre.
+- `branch_not_ready`, `auto_link_disabled`, `replacement_pending_approval` y `branch_mismatch` traen `details`
+  vacío, y solo los responde la conexión automática (`branch_mismatch`, solo la vinculación). `branch_mismatch` no
+  dice cuál es la sucursal de ahora: eso lo dice la consulta. `account_suspended` es el mismo de las peticiones
+  firmadas (sección 6.3), con su texto y con `details` vacío.
 - Con esos tres, y con cualquier otro error, el punto de venta ofrece la clave de conexión (sección 5), salvo con
   tres códigos, porque con clave la nube haría las mismas comprobaciones y respondería otra vez un rechazo:
   - con `installation_linked_elsewhere`, el punto de venta recupera esa vinculación con `GET /api/v1/status`, que
     va firmado y responde a cualquier par vinculado, y ofrece «Desconectar»;
   - con `license_invalid`, ofrece buscar actualización de la licencia;
   - con `account_suspended`, muestra el `message` y nada que vincule.
+- Con `branch_mismatch`, el punto de venta vuelve a consultar y muestra el destino nuevo con su aviso. **Nunca
+  vincula sin que la persona vuelva a aceptar.**
 - En la vinculación, cada rechazo cuenta para el límite de vinculaciones rechazadas por dirección IP, igual que en
   `POST /api/v1/links`. La consulta no cuenta (sección 16.2).
-- Un rechazo no deja nada escrito, salvo la solicitud de reemplazo de la comprobación 9 (sección 5 bis.8).
+- Un rechazo no deja nada escrito, salvo la solicitud de reemplazo de la comprobación 9 (sección 5 bis.8). Como la
+  6 bis va antes, `branch_mismatch` nunca guarda una solicitud ni crea una alerta: gasta su desafío y, como
+  cualquier rechazo de la vinculación, cuenta para el límite por dirección IP.
 
 ### 5 bis.6 La consulta: respuesta `200`
 
@@ -630,6 +656,7 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
 {
   "result": "ready",
   "link": {
+    "branch_id": "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c",
     "account_name": "Restaurante de Pruebas, S.A. de C.V.",
     "branch_name": "Centro",
     "replaces_installation": false
@@ -651,7 +678,7 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
 | Campo | Qué es |
 | --- | --- |
 | `result` | `ready`: se puede vincular. `already_linked`: este par ya está vinculado a esa sucursal, y vincular conserva la vinculación. `rejected`: vincular respondería el error que trae `error` |
-| `link` | Con `ready` y `already_linked`, y también con `rejected` por `replacement_pending_approval`: el nombre de la cuenta y el de la sucursal, para mostrarlos antes de vincular. En ese último caso, `replaces_installation` es `true`. Con `ready`, `replaces_installation` es `true` cuando vincular cerraría la vinculación de otra computadora (solo pasa con un reemplazo aprobado para este par, sección 5 bis.8). Con los demás `rejected`, `null` |
+| `link` | Con `ready` y `already_linked`, y también con `rejected` por `replacement_pending_approval`: el identificador de la sucursal (`branch_id`, agregado en la versión `1.1.1`), el nombre de la cuenta y el de la sucursal, para mostrarlos antes de vincular. En ese último caso, `replaces_installation` es `true`. Con `ready`, `replaces_installation` es `true` cuando vincular cerraría la vinculación de otra computadora (solo pasa con un reemplazo aprobado para este par, sección 5 bis.8). Con los demás `rejected`, `null` |
 | `error` | Con `rejected`: el mismo objeto `error` que respondería la vinculación (sección 7.1), con su `code`, su `message`, su `retryable` y sus `details`, salvo el `message` de `replacement_pending_approval` (abajo). Si no, `null` |
 | `cloud` | El estado de la función `cloud` con la licencia presentada (sección 15.3). `null` si la licencia no es válida para el par |
 | `replacement` | Solo con `rejected` por `replacement_pending_approval`; con cualquier otro resultado o código, no viene. La última solicitud de reemplazo de **este** par en esa sucursal (sección 5 bis.8), o `null` si nunca la pidió. Agregado en la versión `1.1.0` |
@@ -665,6 +692,9 @@ Las dos rutas hacen las mismas, **en este orden**. La primera que falla decide e
 | `requested_at` | Cuándo la pidió: la vinculación que guardó la solicitud |
 | `decided_at` | Cuándo la aprobó o la rechazó el propietario. `null` con `pending` |
 
+- **`link.branch_id`** es el identificador de la sucursal. El punto de venta lo guarda, lo manda como
+  `expected_branch_id` al vincular (sección 5 bis.3) y confirma el destino por él, no por el nombre: con el mismo
+  `branch_id` y otro nombre, es la misma sucursal con su nombre nuevo.
 - **La última** es la solicitud que sigue abierta, si hay; si no, la más reciente.
 - Una solicitud que ya sirvió para vincular (el par quedó vinculado a la sucursal con ella, o con una clave de
   conexión) ya no dice nada de lo que pasa ahora: si es la última, `replacement` es `null`, como si nunca la hubiera
@@ -702,6 +732,7 @@ ejemplo, una que sigue pendiente:
 {
   "result": "rejected",
   "link": {
+    "branch_id": "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c",
     "account_name": "Restaurante de Pruebas, S.A. de C.V.",
     "branch_name": "Centro",
     "replaces_installation": true
@@ -753,7 +784,18 @@ ejemplo, una que sigue pendiente:
 - crea la vinculación o, si el mismo par ya estaba vinculado a esa sucursal, conserva la que tenía;
 - lo registra en su bitácora y crea la alerta `link_created`. Las dos dicen que fue automática.
 
-Responde `200` igual que la sección 5.6, y el punto de venta sigue la sección 5.7.
+Responde `200` igual que la sección 5.6, con un campo más en `link`: **`branch_id`**, el identificador de la
+sucursal (agregado en la versión `1.1.1`). El punto de venta sigue la sección 5.7.
+
+```json
+  "link": {
+    "link_id": "f6cd33f9-849f-4f11-884d-c4888a22492b",
+    "branch_id": "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c",
+    "branch_name": "Centro",
+    "account_name": "Restaurante de Pruebas, S.A. de C.V.",
+    "linked_at": "2026-12-01T18:01:00.000000Z"
+  }
+```
 
 ### 5 bis.8 Otra computadora: el reemplazo con aprobación
 
@@ -974,6 +1016,7 @@ Toda respuesta que no es `200` tiene esta forma:
 | 409 | `relink_too_soon` | `false` | Muestra el motivo y cuándo puede intentarlo otra vez (details.retry_after, en segundos). | Esta sucursal cambió de computadora hace poco. Intenta más tarde o contacta a soporte. |
 | 409 | `auto_link_disabled` | `false` | Solo en la conexión automática. Muestra el motivo y ofrece la clave de conexión. | Esta sucursal no admite la conexión automática. Pide una clave de conexión. |
 | 409 | `replacement_pending_approval` | `false` | Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar. En la consulta trae otro texto, porque la consulta no guarda la solicitud (sección 5 bis.6). | Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión. |
+| 409 | `branch_mismatch` | `false` | Solo en la vinculación automática con expected_branch_id (versión 1.1.1). Vuelve a consultar y muestra el destino nuevo con su aviso; nunca vincula sin que la persona vuelva a aceptar. | La sucursal cambió desde que revisaste. Vuelve a revisar antes de conectar. |
 | 413 | `payload_too_large` | `false` | Divide el lote. | El envío a ADEL POS Cloud es demasiado grande. Se dividirá y se enviará de nuevo. |
 | 415 | `unsupported_media_type` | `false` | No reintenta. | La solicitud a ADEL POS Cloud no tiene el formato correcto. Actualiza AD-EL POS o contacta a soporte. |
 | 422 | `invalid_batch` | `false` | No reintenta: es un error del programa. | ADEL POS Cloud no pudo leer el envío. Actualiza AD-EL POS o contacta a soporte. |
@@ -1016,7 +1059,7 @@ Reglas generales para el punto de venta:
 | `invalid_batch` | `field` (por ejemplo `sequence`, `history.complete` o `records[12].id`) y `problem` |
 | `license_invalid`, `license_rejected` | `reason` (sección 15.2) |
 | `relink_too_soon`, `rate_limited`, `unavailable` | `retry_after`: segundos de espera |
-| Los demás (entre ellos `branch_not_ready`, `auto_link_disabled` y `replacement_pending_approval`) | Vacío |
+| Los demás (entre ellos `branch_not_ready`, `auto_link_disabled`, `replacement_pending_approval` y `branch_mismatch`) | Vacío |
 
 Con `405 method_not_allowed`, la respuesta trae además el encabezado `Allow` con los métodos de la ruta.
 
@@ -2215,6 +2258,32 @@ Compatibilidad:
 - **Un punto de venta hecho con la candidata** sigue funcionando: lo que cambió son respuestas de la conexión
   automática (un campo más en la consulta, y `account_suspended` en lugar de `branch_not_ready` con la sucursal
   suspendida), que ya trata como cualquier error con su `retryable` (sección 17.1).
+
+### 17.5 La versión `1.1.1`: el identificador de la sucursal en la conexión automática
+
+La **versión `1.1.1`** solo **agrega**, a petición de AD-EL POS, y no tuvo candidata. AD-EL POS confirma el destino
+de la conexión automática con lo que le dio la consulta. Con los nombres de la cuenta y de la sucursal no basta: si
+el propietario renombra la sucursal entre la consulta y el botón, el punto de venta cancelaría sin necesidad; y si
+mueve la licencia a otra sucursal, el nombre no siempre lo delata. El identificador lo detecta siempre.
+
+| Qué agrega | Dónde |
+| --- | --- |
+| `branch_id` en el `link` de la consulta, con `ready`, `already_linked` y `rejected` por `replacement_pending_approval` | Sección 5 bis.6 |
+| `branch_id` en el `link` de la respuesta `200` de `POST /api/v1/links/auto` | Sección 5 bis.7 |
+| El campo opcional `expected_branch_id` de `POST /api/v1/links/auto`, y la comprobación 6 bis | Secciones 5 bis.3 y 5 bis.5 |
+| El código `409 branch_mismatch` | Secciones 5 bis.5 y 7.2 |
+
+- **Ningún mensaje firmado cambia:** `expected_branch_id` no entra en la firma. De los vectores solo cambian
+  `fixture_version` y `contract`; `auto_link_proofs` queda igual.
+- La respuesta de `POST /api/v1/links` y la de `GET /api/v1/status` no cambian.
+
+Compatibilidad:
+
+- **Un punto de venta hecho para la `1.0.0` o para la `1.1.0` sigue funcionando sin cambios.** No manda
+  `expected_branch_id`, así que nunca recibe `branch_mismatch`; y el `branch_id` de las respuestas es un campo
+  nuevo, que ignora (sección 17.1).
+- **Un punto de venta hecho para la `1.1.1` ante una nube `1.1.0`** no recibe `branch_id` en la consulta: no tiene
+  qué mandar en `expected_branch_id`, y vincula como en la `1.1.0`. Si lo mandara, esa nube lo ignoraría.
 
 De ahí en adelante este contrato cambia solo con las reglas de la sección 17.1.
 

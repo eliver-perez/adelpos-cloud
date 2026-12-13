@@ -193,12 +193,46 @@ type UnlinkResponse struct {
 // AutoLinkTarget es la sucursal a la que quedaría (o ya está) vinculada la instalación, en la
 // respuesta de la consulta de conexión automática.
 type AutoLinkTarget struct {
+	// BranchID es el identificador de la sucursal (versión 1.1.1). El punto de venta lo guarda,
+	// lo manda como expected_branch_id al vincular (Client.AutoLink) y confirma el destino por
+	// él, no por el nombre: con otro nombre y el mismo BranchID, es la misma sucursal.
+	BranchID    string `json:"branch_id"`
 	AccountName string `json:"account_name"`
 	BranchName  string `json:"branch_name"`
 	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora: con
 	// «ready», solo con una aprobación vigente del propietario para este par; con
 	// «replacement_pending_approval», siempre.
 	ReplacesInstallation bool `json:"replaces_installation"`
+}
+
+// AutoLinkInfo es el objeto «link» de la respuesta de POST /links/auto: el de LinkInfo y,
+// además, el identificador de la sucursal (versión 1.1.1).
+type AutoLinkInfo struct {
+	LinkInfo
+	// BranchID es el identificador de la sucursal a la que quedó vinculada la instalación.
+	BranchID string `json:"branch_id"`
+}
+
+// AutoLinkResponse es la respuesta 200 de POST /links/auto: la de POST /links, con el
+// branch_id en «link» (versión 1.1.1).
+type AutoLinkResponse struct {
+	Link       AutoLinkInfo `json:"link"`
+	Cloud      CloudState   `json:"cloud"`
+	Data       DataState    `json:"data"`
+	Clock      ClockState   `json:"clock"`
+	ServerTime string       `json:"server_time"`
+}
+
+// LinkResponse devuelve la respuesta en la forma de la de POST /links, sin el branch_id: lo
+// que se hace después de vincular es lo mismo con clave o en automático (sección 5.7).
+func (response *AutoLinkResponse) LinkResponse() *LinkResponse {
+	return &LinkResponse{
+		Link:       response.Link.LinkInfo,
+		Cloud:      response.Cloud,
+		Data:       response.Data,
+		Clock:      response.Clock,
+		ServerTime: response.ServerTime,
+	}
 }
 
 // AutoLinkReplacement es la última solicitud de reemplazo de este par en la sucursal, en la
@@ -401,7 +435,7 @@ func (client *Client) Link(ctx context.Context, linkCode string, licenseJWS stri
 // 1.1.0). Firma el mensaje «ADELPOS-CLOUD-V1-AUTOLINK-CHECK» con un desafío «link».
 func (client *Client) AutoLinkCheck(ctx context.Context, licenseJWS string, appVersion string) (*AutoLinkCheckResponse, error) {
 	var response AutoLinkCheckResponse
-	if err := client.autoLink(ctx, "/links/auto/check", AutoLinkCheckMessage, licenseJWS, appVersion, &response); err != nil {
+	if err := client.autoLink(ctx, "/links/auto/check", AutoLinkCheckMessage, licenseJWS, appVersion, "", &response); err != nil {
 		return nil, err
 	}
 	return &response, nil
@@ -410,10 +444,18 @@ func (client *Client) AutoLinkCheck(ctx context.Context, licenseJWS string, appV
 // AutoLink vincula la instalación sin clave de conexión, con la sucursal que el propietario
 // creó con el license_id de su licencia (versión 1.1.0). Solo se llama después de que una
 // persona aceptó el aviso de privacidad en el punto de venta. Firma el mensaje
-// «ADELPOS-CLOUD-V1-AUTOLINK» con un desafío «link». La respuesta es la misma que la de Link.
-func (client *Client) AutoLink(ctx context.Context, licenseJWS string, appVersion string) (*LinkResponse, error) {
-	var response LinkResponse
-	if err := client.autoLink(ctx, "/links/auto", AutoLinkMessage, licenseJWS, appVersion, &response); err != nil {
+// «ADELPOS-CLOUD-V1-AUTOLINK» con un desafío «link».
+//
+// expectedBranchID es el branch_id que dio la consulta (AutoLinkTarget.BranchID): la nube
+// responde 409 branch_mismatch si la sucursal de la licencia ya es otra, y así nunca se vincula
+// a un destino que la persona no vio. Vacío, no se manda (versión 1.1.1). No entra en el
+// mensaje firmado.
+//
+// La respuesta es la de Link con el branch_id en «link» (AutoLinkResponse.LinkResponse la
+// devuelve en la forma de Link).
+func (client *Client) AutoLink(ctx context.Context, licenseJWS string, appVersion string, expectedBranchID string) (*AutoLinkResponse, error) {
+	var response AutoLinkResponse
+	if err := client.autoLink(ctx, "/links/auto", AutoLinkMessage, licenseJWS, appVersion, expectedBranchID, &response); err != nil {
 		return nil, err
 	}
 	return &response, nil
@@ -421,9 +463,10 @@ func (client *Client) AutoLink(ctx context.Context, licenseJWS string, appVersio
 
 // autoLink hace una de las dos llamadas de la conexión automática: pide un desafío «link»,
 // firma el mensaje de esa ruta y envía la prueba en el cuerpo (los campos de POST /links sin
-// «link_code»).
+// «link_code»). Si expectedBranchID no está vacío, lo agrega al cuerpo como
+// «expected_branch_id», fuera del mensaje firmado (solo la vinculación lo manda).
 func (client *Client) autoLink(ctx context.Context, route string, message func(AutoLinkProof) []byte,
-	licenseJWS string, appVersion string, target any) error {
+	licenseJWS string, appVersion string, expectedBranchID string, target any) error {
 	host, err := client.signingHost()
 	if err != nil {
 		return err
@@ -446,7 +489,7 @@ func (client *Client) autoLink(ctx context.Context, route string, message func(A
 	if err != nil {
 		return err
 	}
-	body, err := json.Marshal(map[string]string{
+	fields := map[string]string{
 		"server_id":               client.ServerID,
 		"installation_public_key": client.PublicKey,
 		"license_jws":             licenseJWS,
@@ -454,7 +497,11 @@ func (client *Client) autoLink(ctx context.Context, route string, message func(A
 		"pos_time":                posTime,
 		"challenge_id":            challenge.ChallengeID,
 		"proof":                   EncodeBase64URL(signature),
-	})
+	}
+	if expectedBranchID != "" {
+		fields["expected_branch_id"] = expectedBranchID
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}

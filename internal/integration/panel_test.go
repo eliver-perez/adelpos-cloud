@@ -309,7 +309,7 @@ func TestPanelLoginAndSecondFactor(t *testing.T) {
 	session := site.call(http.MethodGet, "/api/admin/session", nil)
 	site.expect("sesión vacía", session, 200, "")
 	if session.step() != "login" || session.body["timezone"] != "America/Monterrey" || session.body["csrf_token"] != nil ||
-		session.body["version"] != "pruebas" || session.body["contract_version"] != "1.1.0" {
+		session.body["version"] != "pruebas" || session.body["contract_version"] != "1.1.1" {
 		t.Errorf("sesión vacía: %s", session.raw)
 	}
 
@@ -867,7 +867,7 @@ func TestPanelActions(t *testing.T) {
 	}
 	// Con la aprobación, A se conecta sola y reemplaza a B.
 	cloud.expectCheck(clientA, licenseA, "ready", "")
-	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0"); err != nil {
+	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0", ""); err != nil {
 		t.Fatalf("con la aprobación, A debía conectarse sola: %v", err)
 	}
 	detail = site.call(http.MethodGet, branchPath, nil)

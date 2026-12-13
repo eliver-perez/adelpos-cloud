@@ -267,7 +267,7 @@
     },
     "LinkResponse": {
       "title": "Respuesta de vincular",
-      "description": "La respuesta 200 de POST /api/v1/links (contrato, sección 5.6) y de POST /api/v1/links/auto (contrato, sección 5 bis.7).",
+      "description": "La respuesta 200 de POST /api/v1/links (contrato, sección 5.6). La de POST /api/v1/links/auto es AutoLinkResponse: la misma, con branch_id en «link» (desde la versión 1.1.1).",
       "type": "object",
       "required": ["link", "cloud", "data", "clock", "server_time"],
       "properties": {
@@ -290,12 +290,70 @@
       },
       "additionalProperties": true
     },
+    "AutoLink": {
+      "title": "Vinculación automática",
+      "description": "El objeto «link» de la respuesta 200 de POST /api/v1/links/auto (contrato, sección 5 bis.7): el de Link y, además, branch_id. Desde la versión 1.1.1.",
+      "type": "object",
+      "required": ["link_id", "branch_id", "branch_name", "account_name", "linked_at"],
+      "properties": {
+        "link_id": {
+          "description": "El identificador de la vinculación.",
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_id": {
+          "description": "El identificador de la sucursal a la que quedó vinculada la instalación: el mismo que dio la consulta en link.branch_id. Desde la versión 1.1.1.",
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_name": {
+          "description": "El nombre de la sucursal, para mostrarlo en la pantalla «Reportes en línea».",
+          "type": "string"
+        },
+        "account_name": {
+          "description": "El nombre de la cuenta, para mostrarlo en la pantalla «Reportes en línea».",
+          "type": "string"
+        },
+        "linked_at": {
+          "description": "Cuándo se creó la vinculación.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
+    "AutoLinkResponse": {
+      "title": "Respuesta de la vinculación automática",
+      "description": "La respuesta 200 de POST /api/v1/links/auto (contrato, sección 5 bis.7): la de POST /api/v1/links (LinkResponse), con branch_id en «link». Desde la versión 1.1.1; en la 1.1.0 era LinkResponse.",
+      "type": "object",
+      "required": ["link", "cloud", "data", "clock", "server_time"],
+      "properties": {
+        "link": {
+          "$ref": "#/$defs/AutoLink"
+        },
+        "cloud": {
+          "$ref": "#/$defs/Cloud"
+        },
+        "data": {
+          "$ref": "#/$defs/Data"
+        },
+        "clock": {
+          "$ref": "#/$defs/Clock"
+        },
+        "server_time": {
+          "description": "La hora de la nube.",
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": true
+    },
     "AutoLinkTarget": {
       "title": "Sucursal de la conexión automática",
       "description": "El objeto «link» de la consulta de conexión automática: la sucursal a la que quedaría (o ya está) vinculada la instalación (contrato, sección 5 bis.6). Viene con «ready», con «already_linked» y con «rejected» por «replacement_pending_approval».",
       "type": "object",
-      "required": ["account_name", "branch_name", "replaces_installation"],
+      "required": ["branch_id", "account_name", "branch_name", "replaces_installation"],
       "properties": {
+        "branch_id": {
+          "description": "El identificador de la sucursal. El punto de venta lo guarda, lo manda como expected_branch_id al vincular y confirma el destino por él, no por el nombre (contrato, sección 5 bis.6). Desde la versión 1.1.1.",
+          "$ref": "#/$defs/uuid"
+        },
         "account_name": {
           "description": "El nombre de la cuenta, para mostrarlo antes de vincular.",
           "type": "string"

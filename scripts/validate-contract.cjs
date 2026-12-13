@@ -293,12 +293,14 @@ function checkRequests(ajv, vectors) {
 			proof: testCase.proof,
 		}, true);
 	}
-	// La conexión automática (contrato, sección 5 bis.3): el mismo cuerpo, sin la clave.
+	// La conexión automática (contrato, sección 5 bis.3): el mismo cuerpo, sin la clave. Cada
+	// ruta con su esquema (desde la 1.1.1). La vinculación admite además «expected_branch_id»,
+	// que no entra en el mensaje firmado: con un UUID o con null cumple; con otra cosa, no.
 	for (const testCase of vectors.auto_link_proofs) {
 		if (!testCase.valid || !licenses[testCase.license]) {
 			continue;
 		}
-		expect(`conexión automática «${testCase.name}»`, "requests.schema.json#/$defs/AutoLinkRequest", {
+		const body = {
 			server_id: testCase.server_id,
 			installation_public_key: testCase.installation_public_key,
 			license_jws: licenses[testCase.license],
@@ -306,7 +308,19 @@ function checkRequests(ajv, vectors) {
 			pos_time: testCase.pos_time,
 			challenge_id: testCase.challenge_id,
 			proof: testCase.proof,
-		}, true);
+		};
+		if (testCase.route === "check") {
+			expect(`consulta automática «${testCase.name}»`, "requests.schema.json#/$defs/AutoLinkCheckRequest", body, true);
+			continue;
+		}
+		const schema = "requests.schema.json#/$defs/AutoLinkRequest";
+		expect(`conexión automática «${testCase.name}»`, schema, body, true);
+		expect(`conexión automática «${testCase.name}» con expected_branch_id`, schema,
+			{ ...body, expected_branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c" }, true);
+		expect(`conexión automática «${testCase.name}» con expected_branch_id en null`, schema,
+			{ ...body, expected_branch_id: null }, true);
+		expect(`conexión automática «${testCase.name}» con expected_branch_id en mayúsculas`, schema,
+			{ ...body, expected_branch_id: "B7E3C1A2-5D4F-4E6A-9B8C-0D1E2F3A4B5C" }, false);
 	}
 	return checked;
 }
@@ -396,8 +410,9 @@ function checkError(section, where, validateError, table, status, value) {
 // checkErrorExamples compara los ejemplos de error de openapi.yaml con la tabla del contrato.
 function checkErrorExamples(ajv) {
 	const table = contractErrorTable();
-	if (table.size !== 28) {
-		report("errores", `la tabla de la sección 7.2 del contrato debe traer 28 códigos y se leyeron ${table.size}`);
+	// 29 códigos desde la 1.1.1 (branch_mismatch). Si la tabla crece, este número crece con ella.
+	if (table.size !== 29) {
+		report("errores", `la tabla de la sección 7.2 del contrato debe traer 29 códigos y se leyeron ${table.size}`);
 	}
 	const openapi = loadOpenAPI();
 	const validateError = validatorFor(ajv, "error.schema.json");
@@ -439,7 +454,7 @@ const responseSchemas = {
 	"POST /api/v1/challenges": "responses.schema.json#/$defs/Challenge",
 	"POST /api/v1/links": "responses.schema.json#/$defs/LinkResponse",
 	"POST /api/v1/links/auto/check": "responses.schema.json#/$defs/AutoLinkCheckResponse",
-	"POST /api/v1/links/auto": "responses.schema.json#/$defs/LinkResponse",
+	"POST /api/v1/links/auto": "responses.schema.json#/$defs/AutoLinkResponse",
 	"GET /api/v1/status": "responses.schema.json#/$defs/StatusResponse",
 	"PUT /api/v1/license": "responses.schema.json#/$defs/LicenseResponse",
 	"POST /api/v1/batches": "responses.schema.json#/$defs/BatchResponse",

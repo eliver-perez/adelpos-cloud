@@ -32,7 +32,7 @@ const (
 	recordSchemasDir = "contracts/v1/schemas/records"
 	generatedGoPath  = "contracts/v1/reference/recordtypes_gen.go"
 	schemaIDBase     = "https://adelpos.example/cloud-contract/v1/schemas/"
-	contractVersion  = "1.1.0"
+	contractVersion  = "1.1.1"
 	// posSchemaVersion es el esquema de AD-EL POS contra el que se comprobaron las columnas.
 	// annexSchemaVersion es el esquema del que se extrajo el anexo A. Son distintos porque el
 	// anexo no se volvió a extraer: AD-EL POS comparó sus columnas del esquema 32 con

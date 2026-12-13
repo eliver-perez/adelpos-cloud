@@ -1,7 +1,7 @@
 {
   "name": "adelpos-cloud-panel",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Panel de administración de ADEL POS Cloud (cloud-admin.sicrat.com).",
   "type": "module",
   "scripts": {

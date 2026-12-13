@@ -21,8 +21,8 @@ import (
 
 // Version es la versión del programa: la que dice «adelcloud version». La versión del contrato
 // con AD-EL POS va aparte (contracts/v1, ContractVersion): desde la 1.1.0-rc.2 pueden ser
-// distintas (D-137). En la 1.1.0 vuelven a coincidir.
-const Version = "1.1.0"
+// distintas (D-137). En la 1.1.0 vuelven a coincidir, y en la 1.1.1 siguen juntas (D-150).
+const Version = "1.1.1"
 
 // Códigos de salida del programa.
 const (

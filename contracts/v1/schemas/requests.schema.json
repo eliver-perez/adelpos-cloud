@@ -69,9 +69,9 @@
       },
       "additionalProperties": true
     },
-    "AutoLinkRequest": {
-      "title": "Conexión automática",
-      "description": "El cuerpo de POST /api/v1/links/auto/check y de POST /api/v1/links/auto (contrato, sección 5 bis.3): el de POST /api/v1/links sin «link_code». No lleva encabezados de firma: la prueba de posesión va en «proof». Si llega un «link_code», se ignora.",
+    "AutoLinkCheckRequest": {
+      "title": "Consulta de conexión automática",
+      "description": "El cuerpo de POST /api/v1/links/auto/check (contrato, sección 5 bis.3): el de POST /api/v1/links sin «link_code». No lleva encabezados de firma: la prueba de posesión va en «proof». Si llega un «link_code» o un «expected_branch_id», se ignoran. Desde la versión 1.1.1; hasta la 1.1.0, AutoLinkRequest describía el cuerpo de las dos rutas.",
       "type": "object",
       "required": [
         "server_id",
@@ -104,8 +104,60 @@
           "$ref": "#/$defs/uuid"
         },
         "proof": {
-          "description": "La prueba de posesión: la firma Ed25519 del mensaje ADELPOS-CLOUD-V1-AUTOLINK-CHECK (para consultar) o ADELPOS-CLOUD-V1-AUTOLINK (para vincular), según la ruta (contrato, sección 5 bis.4).",
+          "description": "La prueba de posesión: la firma Ed25519 del mensaje ADELPOS-CLOUD-V1-AUTOLINK-CHECK (contrato, sección 5 bis.4).",
           "$ref": "#/$defs/signature"
+        }
+      },
+      "additionalProperties": true
+    },
+    "AutoLinkRequest": {
+      "title": "Conexión automática",
+      "description": "El cuerpo de POST /api/v1/links/auto (contrato, sección 5 bis.3): el de la consulta (AutoLinkCheckRequest) y, de forma opcional, «expected_branch_id» (desde la versión 1.1.1). No lleva encabezados de firma: la prueba de posesión va en «proof». Si llega un «link_code», se ignora.",
+      "type": "object",
+      "required": [
+        "server_id",
+        "installation_public_key",
+        "license_jws",
+        "app_version",
+        "pos_time",
+        "challenge_id",
+        "proof"
+      ],
+      "properties": {
+        "server_id": {
+          "$ref": "#/$defs/serverId"
+        },
+        "installation_public_key": {
+          "$ref": "#/$defs/publicKey"
+        },
+        "license_jws": {
+          "$ref": "#/$defs/licenseJws"
+        },
+        "app_version": {
+          "$ref": "#/$defs/appVersion"
+        },
+        "pos_time": {
+          "description": "La hora del punto de venta al firmar. Entra en el mensaje firmado tal como viaja aquí.",
+          "$ref": "#/$defs/instant"
+        },
+        "challenge_id": {
+          "description": "El challenge_id de un desafío con purpose «link», pedido para este par. Cada llamada usa el suyo.",
+          "$ref": "#/$defs/uuid"
+        },
+        "proof": {
+          "description": "La prueba de posesión: la firma Ed25519 del mensaje ADELPOS-CLOUD-V1-AUTOLINK (contrato, sección 5 bis.4).",
+          "$ref": "#/$defs/signature"
+        },
+        "expected_branch_id": {
+          "description": "Opcional. El link.branch_id que dio la consulta: la sucursal que la persona vio y aceptó. Si la sucursal de la licencia ya es otra, la nube responde 409 branch_mismatch sin escribir nada (contrato, sección 5 bis.5, comprobación 6 bis). No entra en el mensaje firmado. Que no venga, o que venga en null, es lo mismo: no se comprueba. Desde la versión 1.1.1.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": true

@@ -24,12 +24,13 @@ de tres documentos:
 sin cambios. Trae el contrato, `openapi.yaml`, los esquemas, los vectores de prueba y una implementación de
 referencia en Go, con un cliente que ya hace todo el recorrido.
 
-**El contrato es la versión `1.1.0`:** la `1.0.0` más la **conexión automática** (sección 1 bis de esta guía), que
-solo agrega y es opcional. AD-EL POS revisó las dos candidatas de la `1.0.0` y la candidata de la `1.1.0` contra su
-código, y esta guía ya trae lo que salió de ahí. Lo más importante: **la tabla de salida no usa ningún candado** (4.2) y, en la carga inicial,
+**El contrato es la versión `1.1.1`:** la `1.0.0` más la **conexión automática** (sección 1 bis de esta guía), que
+solo agrega y es opcional, con el identificador de la sucursal que pidió AD-EL POS en la `1.1.1` (16.5). AD-EL POS
+revisó las dos candidatas de la `1.0.0` y la candidata de la `1.1.0` contra su código, y esta guía ya trae lo que
+salió de ahí. Lo más importante: **la tabla de salida no usa ningún candado** (4.2) y, en la carga inicial,
 **las tablas que cambian se leen por su llave primaria** (sección 5 de esta guía). La sección 16 de esta guía dice
 cómo quedó cada punto y qué falta por comprobar al programar. El resumen de lo que cambió de una candidata a otra,
-de la candidata 2 a la `1.0.0`, de la `1.0.0` a la `1.1.0-rc.1` y de ahí a la `1.1.0`, está en
+de la candidata 2 a la `1.0.0`, de la `1.0.0` a la `1.1.0-rc.1`, de ahí a la `1.1.0` y a la `1.1.1`, está en
 [`contracts/v1/CAMBIOS.md`](../contracts/v1/CAMBIOS.md).
 
 Donde esta guía agregó un cuidado que no venía de las respuestas de AD-EL POS, lo marca como **«Sugerencia de la
@@ -158,7 +159,8 @@ aceptación. Con la conexión automática, el aviso lleva una frase más y el bo
 ## 1 bis. La conexión automática
 
 Agregada en el contrato **`1.1.0`** (sección 5 bis), con las seis correcciones de la revisión de su candidata
-(16.4). Es **opcional**: un punto de venta que solo usa la clave
+(16.4) y, desde la **`1.1.1`**, con el identificador de la sucursal para confirmar el destino (16.5). Es
+**opcional**: un punto de venta que solo usa la clave
 de conexión sigue funcionando igual. Lo que cambia para el dueño: si su licencia trae la función `cloud` y el
 propietario ya creó su sucursal en la nube, la pantalla «Reportes en línea» le ofrece conectarse **sin pegar
 ninguna clave**. Solo tiene que leer el aviso y aceptar.
@@ -207,16 +209,21 @@ dirección. Fuera de esos tres momentos, a lo más una vez por hora, y solo mien
    de AD-EL POS, la hora, el desafío y la prueba (sección 5 bis.3). En la referencia: `Client.AutoLinkCheck`.
 3. **Mostrar lo que diga la consulta** (1 bis.3). Con `ready` o `already_linked`, la pantalla muestra a qué cuenta y
    a qué sucursal quedaría conectada, el aviso de 1.4 y el botón **«Aceptar y conectar»** (1 bis.4). Con
-   `replacement_pending_approval`, también el destino y el aviso, con **«Pedir el cambio»**.
+   `replacement_pending_approval`, también el destino y el aviso, con **«Pedir el cambio»**. **Guardar
+   `link.branch_id`** junto con lo que se muestra: es el destino que la persona va a aceptar (1 bis.4).
 4. **Vincular, solo cuando la persona presiona el botón:** pedir **otro** desafío `link` (el de la consulta ya se
-   usó), firmar `ADELPOS-CLOUD-V1-AUTOLINK` y llamar a `POST /api/v1/links/auto`, con el mismo cuerpo. En la
-   referencia: `Client.AutoLink`.
-5. **Con `200`**, todo sigue igual que con la clave: es la misma respuesta (sección 5.6). Guardar el nombre de la
-   cuenta y el de la sucursal, y seguir como en 1.2, paso 6 (sección 5.7 del contrato).
+   usó), firmar `ADELPOS-CLOUD-V1-AUTOLINK` y llamar a `POST /api/v1/links/auto`, con el mismo cuerpo **y
+   `expected_branch_id`**: el `link.branch_id` guardado en el paso 3. No entra en el mensaje firmado. En la
+   referencia: `Client.AutoLink(ctx, licencia, versión, branchID)`.
+5. **Con `200`**, todo sigue igual que con la clave: es la misma respuesta (sección 5.6), con `link.branch_id`
+   además, que es el que se mandó. Guardar el nombre de la cuenta y el de la sucursal, y seguir como en 1.2, paso 6
+   (sección 5.7 del contrato).
 6. **Con un error**, mostrar su `message` y lo que dice 1 bis.5.
 
 La vinculación **vuelve a hacer todas las comprobaciones**: entre la consulta y el botón, el propietario pudo
-cambiar algo. Que la consulta dijera `ready` no garantiza el `200`.
+cambiar algo. Que la consulta dijera `ready` no garantiza el `200`. Con `expected_branch_id`, además, la nube nunca
+vincula a otra sucursal que la que se mostró: si el propietario movió la licencia, responde `409 branch_mismatch`
+sin escribir nada (1 bis.5).
 
 **La firma de la consulta no sirve para vincular**, ni al revés, ni la de una vinculación con clave: cada una lleva
 su primer renglón (sección 5 bis.4). Los vectores lo prueban en la sección `auto_link_proofs`.
@@ -225,7 +232,8 @@ su primer renglón (sección 5 bis.4). Los vectores lo prueban en la sección `a
 
 La consulta responde `200` desde la comprobación 4 en adelante, y en `result` dice qué pasaría (sección 5 bis.6).
 Los textos son **sugeridos**: la redacción final es de AD-EL POS. *Cuenta* y *Sucursal* salen de
-`link.account_name` y `link.branch_name`.
+`link.account_name` y `link.branch_name`; el destino se identifica por `link.branch_id` (1 bis.4), por ejemplo
+`"b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"`.
 
 | Respuesta | Texto sugerido | Botones |
 | --- | --- | --- |
@@ -273,13 +281,21 @@ autorización del propietario.
   Así el dueño ve a dónde irán sus datos antes de aceptar.
 - **Aceptar el aviso y conectar es un solo botón.** AD-EL POS pide el aviso **en cada intento**: los tres botones
   mandan la aceptación con su versión, y se audita (RESPUESTA 1.1 §4, pregunta 2).
+- **El destino se confirma por el identificador, no por el nombre** (contrato 1.1.1). Los tres botones mandan como
+  `expected_branch_id` el `link.branch_id` de la consulta cuyo destino se mostró con el aviso.
+  - Si una consulta posterior («Volver a revisar», o la de abrir la pantalla otra vez) trae **el mismo
+    `branch_id` con otro nombre**, es la misma sucursal, renombrada por el propietario: mostrar el nombre nuevo y
+    seguir. No se cancela nada.
+  - Si trae **otro `branch_id`**, es otro destino: mostrar el nuevo con su aviso y pedir que la persona acepte otra
+    vez. La aceptación de antes era para otra sucursal.
 - Mientras la vinculación está en curso, el botón se apaga y dice «Conectando…».
 
 ### 1 bis.5 Qué hacer con la respuesta de vincular
 
 | Respuesta de `POST /api/v1/links/auto` | Qué hacer y qué mostrar |
 | --- | --- |
-| `200` | Igual que con la clave (1.2, paso 6). La pantalla pasa a «Conectado a *Cuenta — Sucursal*» (1.3) |
+| `200` | Igual que con la clave (1.2, paso 6). La pantalla pasa a «Conectado a *Cuenta — Sucursal*» (1.3), con los nombres de esta respuesta: si el propietario renombró la sucursal, ya vienen los nuevos. `link.branch_id` es el que se mandó |
+| `409 branch_mismatch` | La sucursal de la licencia **ya no es la que se mostró**: el propietario movió la licencia a otra sucursal entre la consulta y el botón. La nube **no escribió nada**: ni vinculación, ni solicitud de reemplazo, ni alerta. Mostrar `error.message`: «La sucursal cambió desde que revisaste. Vuelve a revisar antes de conectar.», **volver a consultar** y mostrar el destino nuevo con su aviso, como en 1 bis.3. **Nunca vincular sin que la persona vuelva a aceptar**: no se reintenta solo con el `branch_id` nuevo. `details` viene vacío: el destino nuevo lo dice la consulta. Cuenta para los 5 rechazos por hora |
 | `409 replacement_pending_approval` | La nube **guardó la solicitud** y avisó al propietario (sección 5 bis.8). Mostrar `error.message`: «Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión.» No hace falta anotar nada: la siguiente consulta trae la solicitud en `replacement` (`pending`, con `requested_at`), y de ahí sale «Pediste el cambio el *fecha*». «Pedir el cambio» se apaga: cada intento cuenta para los 5 rechazos por hora. Botones: **«Volver a revisar»** y **«Usar una clave de conexión»** |
 | `challenge_invalid` | Pedir otro desafío y repetir una vez. La persona no vuelve a presionar |
 | `rate_limited` | Esperar `Retry-After` y decirlo: «Demasiados intentos. Espera unos minutos.» |
@@ -318,7 +334,7 @@ Mientras el propietario decide, la otra computadora sigue conectada y enviando c
 ### 1 bis.7 Cómo probarla
 
 Contra una nube local, el simulador ya lo hace (15.2): `vincular-auto --solo-consultar` consulta sin vincular, y
-`vincular-auto` hace los pasos de 1 bis.2. `scripts/e2e-local.sh` recorre el caso completo, con un cambio de
+`vincular-auto` hace los pasos de 1 bis.2, con el `branch_id` de la consulta en `expected_branch_id`. `scripts/e2e-local.sh` recorre el caso completo, con un cambio de
 computadora aprobado en el panel. Lo que conviene probar desde AD-EL POS está en 15.3.
 
 ---
@@ -918,6 +934,7 @@ hacer:
 | **No reintentar: es un error del programa.** Registrarlo | `invalid_request`, `invalid_batch`, `unsupported_media_type`, `method_not_allowed`, `not_found`, `signature_invalid` |
 | **Al vincular: mostrar el motivo** | `link_code_invalid`, `license_invalid`, `license_not_assigned`, `installation_linked_elsewhere`, `relink_too_soon` |
 | **En la conexión automática: mostrar el motivo y ofrecer la clave** | `branch_not_ready`, `auto_link_disabled`, `replacement_pending_approval` (solo los responde la conexión automática), y cualquier otro error de esas dos rutas, salvo tres: con `installation_linked_elsewhere`, recuperar la vinculación con `GET /api/v1/status` y ofrecer «Desconectar»; con `license_invalid`, buscar actualización de la licencia; con `account_suspended`, el `message` y nada que vincule. Qué mostrar con cada uno: 1 bis.3 y 1 bis.5 |
+| **En la conexión automática: volver a consultar y pedir otra vez el aviso** | `branch_mismatch` (solo lo responde la vinculación automática con `expected_branch_id`): el destino cambió desde la consulta. Nunca se vincula sin que la persona vuelva a aceptar (1 bis.5) |
 | **Conservar la licencia y registrarlo** | `license_rejected` |
 
 Reglas generales:
@@ -1447,3 +1464,20 @@ caso, 30 consultas por hora, la mitad del límite.
   contrato). El riesgo ya existía con la clave.
 
 AD-EL POS ya puede hacer su etapa de la conexión automática contra la `1.1.0`.
+
+### 16.5 La `1.1.1`: el identificador de la sucursal
+
+A petición de AD-EL POS, la `1.1.1` agrega el identificador de la sucursal a la conexión automática, para confirmar
+el destino por él y no por el nombre. Solo agrega y no tuvo candidata: un punto de venta que no lo use funciona
+igual. Los mensajes firmados y `auto_link_proofs` no cambian.
+
+| Qué | Dónde |
+| --- | --- |
+| La consulta trae `link.branch_id` con `ready`, `already_linked` y `replacement_pending_approval` | Contrato, sección 5 bis.6; 1 bis.2 y 1 bis.3 |
+| `POST /api/v1/links/auto` acepta `expected_branch_id`, opcional y fuera de la firma; si la sucursal ya es otra, `409 branch_mismatch` sin escribir nada | Contrato, secciones 5 bis.3 y 5 bis.5 (comprobación 6 bis); 1 bis.2, 1 bis.4 y 1 bis.5 |
+| La respuesta `200` de vincular trae `link.branch_id` | Contrato, sección 5 bis.7; 1 bis.5 |
+| En la referencia, `Client.AutoLink` recibe `expectedBranchID` y devuelve `AutoLinkResponse` | `contracts/v1/CAMBIOS.md`, sección 10 |
+
+Lo que cambia en la etapa N3 de AD-EL POS: guardar el `link.branch_id` de la consulta, mandarlo como
+`expected_branch_id` en los tres botones, confirmar el destino por él (1 bis.4) y tratar `branch_mismatch`
+(1 bis.5).

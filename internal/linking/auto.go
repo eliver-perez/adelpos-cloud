@@ -64,6 +64,10 @@ type AutoRequest struct {
 	// ClientIP es la dirección de la petición, la misma que usa el límite de intentos. Solo
 	// se guarda en las solicitudes de reemplazo (D-141).
 	ClientIP string
+	// ExpectedBranchID es el branch_id que el punto de venta recibió en la consulta y espera
+	// encontrar al vincular (contrato 1.1.1, comprobación 6 bis). Vacío si no lo mandó. Solo lo
+	// usa la vinculación; la consulta lo ignora (D-147).
+	ExpectedBranchID string
 }
 
 // AutoCheckResult es lo que respondería la vinculación automática, para la consulta.
@@ -99,7 +103,7 @@ var errReadOnly = errors.New("consulta de conexión automática: solo lectura")
 // autoOutcome es el resultado de las comprobaciones 4 a 9 dentro de la cuenta.
 type autoOutcome struct {
 	// response es la respuesta de la vinculación (solo en modeLink, si todo cuadró).
-	response *wire.LinkResponse
+	response *wire.AutoLinkResponse
 	// target es la sucursal (solo en modeCheck, si todo cuadró).
 	target *wire.AutoLinkTarget
 	// alreadyLinked dice si este mismo par ya estaba vinculado a la sucursal.
@@ -150,9 +154,10 @@ func (service *Service) AutoCheck(ctx context.Context, request AutoRequest, now 
 }
 
 // AutoLink atiende la vinculación automática. Aplica las comprobaciones 2 a 9 del contrato,
-// en orden; la primera que falla decide el rechazo. Si todo cuadra hace lo mismo que la
-// vinculación con clave (sección 5.5) y responde igual.
-func (service *Service) AutoLink(ctx context.Context, request AutoRequest, now time.Time) (*wire.LinkResponse, *apierr.Error, error) {
+// en orden (con la 6 bis si llega expected_branch_id); la primera que falla decide el
+// rechazo. Si todo cuadra hace lo mismo que la vinculación con clave (sección 5.5) y responde
+// igual, con el branch_id de la sucursal en «link» (contrato 1.1.1).
+func (service *Service) AutoLink(ctx context.Context, request AutoRequest, now time.Time) (*wire.AutoLinkResponse, *apierr.Error, error) {
 	if rejection, err := service.verifyAutoProof(ctx, request, cloudcontract.AutoLinkMessage, now); err != nil || rejection != nil {
 		return nil, rejection, err
 	}
@@ -256,8 +261,9 @@ type autoBranch struct {
 	currentPair string
 }
 
-// autoInAccount hace las comprobaciones 4 (con la revisión guardada) a 9 dentro de la
-// transacción de la cuenta de la sucursal y, en modeLink, la vinculación o la solicitud.
+// autoInAccount hace las comprobaciones 4 (con la revisión guardada) a 9, con la 6 bis,
+// dentro de la transacción de la cuenta de la sucursal y, en modeLink, la vinculación o la
+// solicitud.
 func (service *Service) autoInAccount(ctx context.Context, tx pgx.Tx, request AutoRequest, branchID string,
 	pairLink *state.FoundLink, mode autoMode, now time.Time) (*autoOutcome, *wire.Cloud, *apierr.Error, error) {
 	outcome := &autoOutcome{}
@@ -305,6 +311,13 @@ func (service *Service) autoInAccount(ctx context.Context, tx pgx.Tx, request Au
 		return outcome, &cloud, apierr.New(cloudcontract.CodeAccountSuspended), nil
 	}
 
+	// 6 bis. Si el punto de venta dijo qué sucursal espera (la que le dio la consulta), es
+	//        esta (contrato 1.1.1, D-148). Solo la vinculación lo manda. El rechazo no deja nada
+	//        escrito: la transacción se revierte, como con cualquier rechazo sin solicitud.
+	if mode == modeLink && request.ExpectedBranchID != "" && request.ExpectedBranchID != branchID {
+		return outcome, &cloud, apierr.New(cloudcontract.CodeBranchMismatch), nil
+	}
+
 	// La vinculación activa de la sucursal, si tiene.
 	err = tx.QueryRow(ctx, `
 		SELECT id::text, server_id::text || '.' || installation_public_key
@@ -347,6 +360,7 @@ func (service *Service) autoInAccount(ctx context.Context, tx pgx.Tx, request Au
 				// «Pedir el cambio» también puede vincular, si la otra computadora se desconecta
 				// antes, así que la persona debe ver el destino antes de presionarlo.
 				outcome.target = &wire.AutoLinkTarget{
+					BranchID:             branchID,
 					AccountName:          link.AccountName,
 					BranchName:           link.BranchName,
 					ReplacesInstallation: true,
@@ -364,6 +378,7 @@ func (service *Service) autoInAccount(ctx context.Context, tx pgx.Tx, request Au
 	if mode == modeCheck {
 		outcome.alreadyLinked = samePair
 		outcome.target = &wire.AutoLinkTarget{
+			BranchID:             branchID,
 			AccountName:          link.AccountName,
 			BranchName:           link.BranchName,
 			ReplacesInstallation: branch.hasCurrent && !samePair,
@@ -382,7 +397,7 @@ func (service *Service) autoInAccount(ctx context.Context, tx pgx.Tx, request Au
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	outcome.response = response
+	outcome.response = wire.AutoLinkResponseFrom(response, branchID)
 	return outcome, &cloud, nil, nil
 }
 

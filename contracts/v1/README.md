@@ -3,16 +3,17 @@
 Esta carpeta es **todo lo que AD-EL POS necesita** para enviar sus datos a ADEL POS Cloud: qué manda, cómo lo firma
 y qué responde la nube. AD-EL POS la copia **sin cambios**.
 
-**Versión `1.1.0`.** Etiqueta del repositorio: `v1.1.0`. Es la versión definitiva 1.1.0: a la `1.0.0` solo le
-agrega la conexión automática (secciones 5 bis y 17.4 del contrato), con las seis correcciones de la revisión que
-AD-EL POS hizo de la candidata `1.1.0-rc.1`. Un punto de venta hecho para la `1.0.0` sigue funcionando igual.
+**Versión `1.1.1`.** Etiqueta del repositorio: `v1.1.1`. A la `1.0.0` solo le agrega la conexión automática
+(secciones 5 bis y 17.4 del contrato, desde la `1.1.0`) y, en la `1.1.1`, el identificador de la sucursal para
+confirmar su destino (sección 17.5). Un punto de venta hecho para la `1.0.0` o para la `1.1.0` sigue funcionando
+igual.
 
 ## Qué hay aquí
 
 | Archivo | Qué es | Cómo se mantiene |
 | --- | --- | --- |
 | [`CONTRATO_NUBE_ADEL_POS.md`](CONTRATO_NUBE_ADEL_POS.md) | **El contrato**, en español. Si otro archivo difiere, **manda este** | A mano |
-| [`CAMBIOS.md`](CAMBIOS.md) | Lo que cambió de una versión a la siguiente, cambio por cambio: qué secciones del contrato, qué esquemas, qué parte de la referencia y qué vectores. De la candidata 1 a la candidata 2 (secciones 1 a 6), de la candidata 2 a la `1.0.0` (sección 7), de la `1.0.0` a la `1.1.0-rc.1` (sección 8) y de la `1.1.0-rc.1` a la `1.1.0` (sección 9) | A mano |
+| [`CAMBIOS.md`](CAMBIOS.md) | Lo que cambió de una versión a la siguiente, cambio por cambio: qué secciones del contrato, qué esquemas, qué parte de la referencia y qué vectores. De la candidata 1 a la candidata 2 (secciones 1 a 6), de la candidata 2 a la `1.0.0` (sección 7), de la `1.0.0` a la `1.1.0-rc.1` (sección 8), de la `1.1.0-rc.1` a la `1.1.0` (sección 9) y de la `1.1.0` a la `1.1.1` (sección 10) | A mano |
 | [`openapi.yaml`](openapi.yaml) | OpenAPI 3.1: las rutas, los encabezados, los cuerpos, las respuestas y los errores, con ejemplos | A mano |
 | [`schemas/batch.schema.json`](schemas/batch.schema.json) | El sobre de un lote y la envoltura de cada registro | A mano |
 | [`schemas/record.schema.json`](schemas/record.schema.json) | La envoltura de un registro suelto. Apunta a la definición que está en el esquema del lote | A mano |

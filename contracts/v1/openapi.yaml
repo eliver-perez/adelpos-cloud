@@ -14,11 +14,12 @@ openapi: 3.1.0
 
 info:
   title: ADEL POS Cloud. Contrato v1 con AD-EL POS
-  version: 1.1.0
+  version: 1.1.1
   summary: Lo que AD-EL POS envía a ADEL POS Cloud y lo que la nube responde.
   description: |
-    API del contrato v1, **versión `1.1.0`**: la `1.0.0` más la conexión automática (contrato, secciones 5 bis
-    y 17.4). Un punto de venta hecho para la `1.0.0` sigue funcionando igual.
+    API del contrato v1, **versión `1.1.1`**: la `1.0.0` más la conexión automática (contrato, secciones 5 bis
+    y 17.4), con el identificador de la sucursal para confirmar su destino (secciones 5 bis.5, 5 bis.6 y 17.5).
+    Un punto de venta hecho para la `1.0.0` o para la `1.1.0` sigue funcionando igual.
 
     El contrato completo es `CONTRATO_NUBE_ADEL_POS.md`, en esta misma carpeta. Este archivo describe las rutas,
     los encabezados, los cuerpos, las respuestas y los errores. El contrato explica además cómo se arman los
@@ -291,7 +292,8 @@ paths:
         el desafío (`401`) o la prueba de posesión (`401`). Desde ahí responde `200` con `result`:
 
         - `ready`: se puede vincular. `link` trae el nombre de la cuenta y el de la sucursal, para mostrarlos
-          antes de vincular, y `replaces_installation`;
+          antes de vincular, `replaces_installation` y, desde la `1.1.1`, `branch_id`: el identificador de la
+          sucursal, que el punto de venta manda como `expected_branch_id` al vincular;
         - `already_linked`: este par ya está vinculado a esa sucursal;
         - `rejected`: vincular respondería el error que trae `error` (`license_invalid`, `cloud_inactive`,
           `branch_not_ready`, `account_suspended`, `auto_link_disabled`, `installation_linked_elsewhere` o
@@ -307,13 +309,14 @@ paths:
         solicitud pendiente y otro con una pendiente (contrato, sección 5 bis.6).
 
         La consulta no escribe nada: su único efecto es consumir el desafío. Tiene su propio límite por
-        dirección IP, y un `rejected` no cuenta como vinculación rechazada (contrato, sección 16.2).
+        dirección IP, y un `rejected` no cuenta como vinculación rechazada (contrato, sección 16.2). No lee
+        `expected_branch_id`: si llega, lo ignora, como cualquier campo que no espera.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AutoLinkRequest'
+              $ref: '#/components/schemas/AutoLinkCheckRequest'
             examples:
               check:
                 $ref: '#/components/examples/autoLinkCheckRequest'
@@ -380,13 +383,19 @@ paths:
         La nube comprueba, en este orden: el formato de los campos (`400`), el desafío (`401`), la prueba de
         posesión (`401`), la licencia (`422 license_invalid`), que su función `cloud` esté activa
         (`403 cloud_inactive`), que haya una sucursal con ese `license_id` (`404 branch_not_ready`) y que ella y
-        su cuenta estén activas (`403 account_suspended`), que la sucursal admita la conexión automática
+        su cuenta estén activas (`403 account_suspended`), que esa sucursal sea la de `expected_branch_id`, si
+        viene (`409 branch_mismatch`, desde la `1.1.1`), que la sucursal admita la conexión automática
         (`409 auto_link_disabled`), que el par no esté vinculado a otra sucursal
         (`409 installation_linked_elsewhere`) y que la sucursal no tenga otra instalación, salvo que el
         propietario haya aprobado el reemplazo por este par (`409 replacement_pending_approval`). La primera que
         falla decide el error.
 
-        - Si todo cuadra, hace lo mismo que `POST /api/v1/links` y responde igual.
+        - Si todo cuadra, hace lo mismo que `POST /api/v1/links` y responde igual, con el `branch_id` de la
+          sucursal en `link` (desde la `1.1.1`).
+        - `expected_branch_id` es opcional y no entra en el mensaje firmado: es el `link.branch_id` que dio la
+          consulta. Si la sucursal de la licencia ya es otra (el propietario movió la licencia entre la consulta y
+          el botón), responde `409 branch_mismatch` sin escribir nada; con el mismo `branch_id` y otro nombre,
+          vincula. Sin él, o en `null`, no se comprueba.
         - El mismo par, ya vinculado a esa sucursal, conserva su vinculación.
         - `replacement_pending_approval` deja guardada una solicitud de reemplazo, que el propietario aprueba o
           rechaza. Aprobada, vale 7 días para este par.
@@ -404,16 +413,18 @@ paths:
             examples:
               link:
                 $ref: '#/components/examples/autoLinkRequest'
+              linkExpectingBranch:
+                $ref: '#/components/examples/autoLinkRequestExpectingBranch'
       responses:
         '200':
           description: La instalación quedó vinculada (o conservó la vinculación que ya tenía con esa sucursal).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LinkResponse'
+                $ref: '#/components/schemas/AutoLinkResponse'
               examples:
                 linked:
-                  $ref: '#/components/examples/linkResponse'
+                  $ref: '#/components/examples/autoLinkResponse'
         '400':
           description: El cuerpo no es un objeto JSON, o un campo falta o no tiene el formato correcto.
           content:
@@ -448,12 +459,14 @@ paths:
                 branchNotReady:
                   $ref: '#/components/examples/errorBranchNotReady'
         '409':
-          description: La sucursal no admite la conexión automática, el par ya está vinculado a otra sucursal, o la sucursal ya está conectada desde otra computadora y falta la aprobación del propietario.
+          description: La sucursal de la licencia no es la de `expected_branch_id`, la sucursal no admite la conexión automática, el par ya está vinculado a otra sucursal, o la sucursal ya está conectada desde otra computadora y falta la aprobación del propietario.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
+                branchMismatch:
+                  $ref: '#/components/examples/errorBranchMismatch'
                 autoLinkDisabled:
                   $ref: '#/components/examples/errorAutoLinkDisabled'
                 linkedElsewhere:
@@ -898,8 +911,12 @@ components:
       $ref: './schemas/requests.schema.json#/$defs/LinkRequest'
     LinkResponse:
       $ref: './schemas/responses.schema.json#/$defs/LinkResponse'
+    AutoLinkCheckRequest:
+      $ref: './schemas/requests.schema.json#/$defs/AutoLinkCheckRequest'
     AutoLinkRequest:
       $ref: './schemas/requests.schema.json#/$defs/AutoLinkRequest'
+    AutoLinkResponse:
+      $ref: './schemas/responses.schema.json#/$defs/AutoLinkResponse'
     AutoLinkCheckResponse:
       $ref: './schemas/responses.schema.json#/$defs/AutoLinkCheckResponse'
     StatusResponse:
@@ -1053,6 +1070,17 @@ components:
         pos_time: "2026-12-01T18:00:00.000000Z"
         challenge_id: "74b1aa45-ef34-45d4-9ae2-554abe9bb79b"
         proof: "Gycod_1wul6YeyuW-otiRxHGbiNcQHRnI3wWdPpHlhw7dhyfuQ2c_bdMSc4Z9LsyrAcQ-i1mW79Xe-lTMGyjAQ"
+    autoLinkRequestExpectingBranch:
+      summary: "La misma vinculación, con el branch_id que dio la consulta en expected_branch_id (desde la 1.1.1). No entra en el mensaje firmado: la prueba es la misma"
+      value:
+        server_id: "22222222-2222-4222-8222-222222222222"
+        installation_public_key: "QBDclj1ZjqhgQl7bGqAcZppsXkiD6Da4oeGCVepMWYw"
+        license_jws: "eyJhbGciOiJFZERTQSIsImtpZCI6ImFkZWxwb3MtdGVzdC1maXh0dXJlLWEiLCJ0eXAiOiJhZGVscG9zLWxpYytqd3MifQ.eyJzY2hlbWFfdmVyc2lvbiI6IjEuMSIsInByb2R1Y3RfaWQiOiJhZGVsX3BvcyIsImVudmlyb25tZW50IjoidGVzdCIsImxpY2Vuc2VfaWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDEiLCJhY3RpdmF0aW9uX2lkIjoiMzAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTAxIiwic2VydmVyX2lkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiaW5zdGFsbGF0aW9uX3B1YmxpY19rZXkiOiJRQkRjbGoxWmpxaGdRbDdiR3FBY1pwcHNYa2lENkRhNG9lR0NWZXBNV1l3IiwibGljZW5zZWVfbmFtZSI6IlJlc3RhdXJhbnRlIGRlIFBydWViYXMsIFMuQS4gZGUgQy5WLiIsImxpY2Vuc2VfdHlwZSI6InN1YnNjcmlwdGlvbiIsImJpbGxpbmdfcGVyaW9kIjoibW9udGhseSIsImxpY2Vuc2Vfc3RhdHVzIjoiYWN0aXZlIiwic3RhdHVzX3JlYXNvbiI6bnVsbCwibGljZW5zZV9yZXZpc2lvbiI6MSwiaXNzdWVkX2F0IjoiMjAyNi0xMS0xNlQwNjozMDowMC4wMDAwMDBaIiwicGVyaW9kX3N0YXJ0c19hdCI6IjIwMjYtMTEtMTZUMDY6MzA6MDAuMDAwMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTEyLTE2VDA2OjMwOjAwLjAwMDAwMFoiLCJncmFjZV9kYXlzIjo1LCJ1cGRhdGVzX3VudGlsIjoiMjAyNi0xMi0xNlQwNjozMDowMC4wMDAwMDBaIiwicGxhbiI6eyJwbGFuX2lkIjoiZWxlbWVudGFsIiwibmFtZSI6IlBsYW4gZWxlbWVudGFsIiwiY3VzdG9tIjpmYWxzZX0sImxpbWl0cyI6eyJjYXNoX3JlZ2lzdGVycyI6Mywib3JkZXJfdGFrZXJzIjozLCJraXRjaGVuX2Rpc3BsYXlzIjozfSwiZmVhdHVyZXMiOnsiY2xvdWQiOnRydWV9LCJmZWF0dXJlX3Rlcm1zIjp7ImNsb3VkIjp7InNvdXJjZSI6InBsYW4iLCJ1bnRpbCI6IjIwMjYtMTItMTZUMDY6MzA6MDAuMDAwMDAwWiIsImdyYWNlX2RheXMiOjV9fX0.NyOQ145B6-SQmjiVteK9xON89NA4IZvfbOZFf4K30oXJ16j8x-83K_xb-vZUzEJixSqZGuDL_XQMK6disGuBCg"
+        app_version: "0.19.0"
+        pos_time: "2026-12-01T18:00:00.000000Z"
+        challenge_id: "74b1aa45-ef34-45d4-9ae2-554abe9bb79b"
+        proof: "Gycod_1wul6YeyuW-otiRxHGbiNcQHRnI3wWdPpHlhw7dhyfuQ2c_bdMSc4Z9LsyrAcQ-i1mW79Xe-lTMGyjAQ"
+        expected_branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
     licenseRequest:
       summary: "Entregar la revisión 2 de la licencia de prueba (caso license_delivery de request_signatures, en los vectores)"
       value:
@@ -1163,11 +1191,50 @@ components:
           skew_seconds: 0
           warning: false
         server_time: "2026-12-01T18:01:00.000000Z"
+    autoLinkResponse:
+      summary: "Una vinculación automática nueva: la de vincular con clave, con el branch_id de la sucursal en link"
+      value:
+        link:
+          link_id: "f6cd33f9-849f-4f11-884d-c4888a22492b"
+          branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
+          branch_name: "Centro"
+          account_name: "Restaurante de Pruebas, S.A. de C.V."
+          linked_at: "2026-12-01T18:01:00.000000Z"
+        cloud:
+          active: true
+          reason: "active"
+          license_id: "10000000-0000-4000-8000-000000000101"
+          license_revision: 1
+          until: "2026-12-16T06:30:00.000000Z"
+          grace_ends_at: "2026-12-21T06:30:00.000000Z"
+          evaluated_at: "2026-12-01T18:01:00.000000Z"
+        data:
+          epoch: null
+          streams:
+            live:
+              last_sequence: 0
+              last_batch_at: null
+            history:
+              last_sequence: 0
+              last_batch_at: null
+              complete: false
+              sent_records: 0
+              total_records: 0
+          legacy_batches_complete: []
+          quarantined_records: 0
+          missing_after_restore: 0
+        clock:
+          pos_time: "2026-12-01T18:01:00.000000Z"
+          server_time: "2026-12-01T18:01:00.000000Z"
+          skew_seconds: 0
+          warning: false
+        server_time: "2026-12-01T18:01:00.000000Z"
     autoLinkCheckReady:
       summary: "Se puede vincular: la sucursal existe, admite la conexión automática y no tiene otra computadora"
       value:
         result: "ready"
         link:
+          branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
           account_name: "Restaurante de Pruebas, S.A. de C.V."
           branch_name: "Centro"
           replaces_installation: false
@@ -1186,6 +1253,7 @@ components:
       value:
         result: "ready"
         link:
+          branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
           account_name: "Restaurante de Pruebas, S.A. de C.V."
           branch_name: "Centro"
           replaces_installation: true
@@ -1204,6 +1272,7 @@ components:
       value:
         result: "already_linked"
         link:
+          branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
           account_name: "Restaurante de Pruebas, S.A. de C.V."
           branch_name: "Centro"
           replaces_installation: false
@@ -1241,6 +1310,7 @@ components:
       value:
         result: "rejected"
         link:
+          branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
           account_name: "Restaurante de Pruebas, S.A. de C.V."
           branch_name: "Centro"
           replaces_installation: true
@@ -1264,6 +1334,7 @@ components:
       value:
         result: "rejected"
         link:
+          branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
           account_name: "Restaurante de Pruebas, S.A. de C.V."
           branch_name: "Centro"
           replaces_installation: true
@@ -1290,6 +1361,7 @@ components:
       value:
         result: "rejected"
         link:
+          branch_id: "b7e3c1a2-5d4f-4e6a-9b8c-0d1e2f3a4b5c"
           account_name: "Restaurante de Pruebas, S.A. de C.V."
           branch_name: "Centro"
           replaces_installation: true
@@ -1751,6 +1823,15 @@ components:
         error:
           code: "replacement_pending_approval"
           message: "Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión."
+          retryable: false
+          details: {}
+        server_time: "2026-12-01T18:00:00.000000Z"
+    errorBranchMismatch:
+      summary: "La sucursal de la licencia ya no es la de expected_branch_id: cambió desde la consulta. No se escribió nada"
+      value:
+        error:
+          code: "branch_mismatch"
+          message: "La sucursal cambió desde que revisaste. Vuelve a revisar antes de conectar."
           retryable: false
           details: {}
         server_time: "2026-12-01T18:00:00.000000Z"

@@ -25,9 +25,11 @@ ejecutar. Por eso importa respetar cada «Debes ver».
 [paso 14](#14-actualizar-de-100-rc1-a-100-rc2), que corrige el respaldo y actualiza el programa. **Si ya tiene la
 `1.0.0-rc.2`**, ve al [paso 15](#15-actualizar-de-100-rc2-a-100), que solo cambia el programa. **Si ya tiene la
 `1.0.0`**, ve al [paso 16](#16-actualizar-de-100-a-110-rc1-y-poner-el-panel), que actualiza el programa y pone el
-panel de administración; hazlo con el programa `1.1.0`, y en 16.3 verás `adelcloud 1.1.0` y dos migraciones
+panel de administración; hazlo con el programa `1.1.1`, y en 16.3 verás `adelcloud 1.1.1` y dos migraciones
 aplicadas, la `0003` y la `0004`. **Si ya tiene la `1.1.0-rc.1` o la `1.1.0-rc.2`**, ve al
-[paso 17](#17-actualizar-de-110-rc2-a-110), que actualiza el programa y aplica una migración corta.
+[paso 17](#17-actualizar-de-110-rc2-a-110), que actualiza el programa y aplica una migración corta; hazlo con el
+programa `1.1.1`, y donde dice `1.1.0` verás `1.1.1`. **Si ya tiene la `1.1.0`**, ve al
+[paso 18](#18-actualizar-de-110-a-111), que solo cambia el programa.
 
 **En una instalación nueva**, sigue los pasos 0 a 12 y después el 16, desde 16.1 (sin 16.3: el programa que
 instalaste en el paso 5 ya es la versión nueva y el paso 7 ya aplicó todas las migraciones).
@@ -1210,7 +1212,8 @@ La cuenta de prueba puede quedarse. Para dejar libre la sucursal:
    systemd: `sudo systemctl daemon-reload` y reiniciar el servicio.
 
 Si la versión nueva trae pasos propios, tiene su apartado: el de la `1.0.0-rc.2` es el paso 14, el de la
-`1.0.0`, el paso 15, el de la `1.1.0-rc.1`, el paso 16, y el de la `1.1.0`, el paso 17.
+`1.0.0`, el paso 15, el de la `1.1.0-rc.1`, el paso 16, el de la `1.1.0`, el paso 17, y el de la `1.1.1`, el
+paso 18.
 
 **Desde la `1.1.0-rc.1` hay dos servicios.** Al actualizar, el panel también se detiene y se arranca con el
 programa nuevo: `sudo systemctl restart adelcloud-test-panel.service` después de arrancar la API, y
@@ -2103,6 +2106,144 @@ curl -s https://cloud.sicrat.com/api/health; echo
 **Regresar también la base** solo si algo la dañó: primero la base, al respaldo de 17.1 (paso 11.4, poniendo en
 `ULTIMO` ese respaldo), y después el programa, con los comandos de arriba. Se pierde lo que la nube recibió entre
 la actualización y el regreso; los puntos de venta lo vuelven a subir (paso 11.4).
+
+---
+
+## 18. Actualizar de 1.1.0 a 1.1.1
+
+Para el VPS que ya tiene la `1.1.0` (el paso 17), con el panel puesto. **No hay migración: es solo cambiar el
+programa y reiniciar la API y el panel.**
+
+Qué trae la `1.1.1`: el contrato `1.1.1` con AD-EL POS, que solo agrega a la conexión automática el identificador
+de la sucursal, para que el punto de venta confirme el destino por él y no por el nombre:
+
+- **la consulta y la vinculación automáticas** responden también el `branch_id` de la sucursal;
+- **la vinculación automática** acepta el campo `expected_branch_id`: si la licencia ya es de otra sucursal que la
+  que vio la persona, responde `409 branch_mismatch` y no escribe nada.
+
+Un punto de venta que no manda `expected_branch_id` funciona igual que con la `1.1.0`.
+
+Qué cambia en el VPS: **solo el programa**, que pasa a la `1.1.1`. Trae el panel dentro; a la vista solo cambia la
+versión.
+
+No cambian:
+
+- **la base:** no hay migración. No ejecutes `migrate` (si lo ejecutas, dirá que la base ya estaba al día);
+- **los archivos de `deploy/`:** ninguno cambió. No hay que copiar la carpeta otra vez ni volver a instalar el
+  guion del respaldo, las unidades de systemd ni la configuración de Nginx;
+- la configuración (`config.env` y `owner.env`): **no hay variables nuevas**;
+- las llaves de licencias, los certificados, el registro DNS y el usuario del panel.
+
+### 18.1 Cambiar el programa y reiniciar
+
+**En la Mac**, desde la raíz del repositorio, ya con la versión `1.1.1` (la etiqueta `v1.1.1`). Compila para el
+procesador del VPS y copia, como en los pasos 5.1 y 5.2. Si el procesador era `x86_64` (si era `aarch64`, con
+`GOARCH=arm64`):
+
+```bash
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/adelcloud-linux ./cmd/adelcloud
+shasum -a 256 dist/adelcloud-linux
+scp dist/adelcloud-linux USUARIO@IP_DEL_VPS:adelcloud-nuevo
+```
+
+**Debes ver** la huella SHA-256 del programa. **Apúntala.**
+
+**En el VPS.** Compara la huella y haz un respaldo, como en cada actualización:
+
+```bash
+sha256sum ~/adelcloud-nuevo
+sudo systemctl start adelcloud-test-backup.service
+sudo journalctl -u adelcloud-test-backup.service -n 4 --no-pager
+```
+
+**Debes ver** la misma huella que en la Mac, letra por letra, y `Respaldo terminado`. **Si no ves `Respaldo
+terminado`, detente aquí** (anexo B).
+
+Guarda el programa actual, instala el nuevo y reinicia la API y el panel:
+
+```bash
+sudo cp -p /srv/adelpos-cloud/test/bin/adelcloud /srv/adelpos-cloud/test/bin/adelcloud.anterior
+sudo systemctl stop adelcloud-test-api.service
+sudo install -o root -g root -m 0755 ~/adelcloud-nuevo /srv/adelpos-cloud/test/bin/adelcloud
+rm ~/adelcloud-nuevo
+adelcloud-test version
+sudo systemctl start adelcloud-test-api.service
+sudo systemctl restart adelcloud-test-panel.service
+sleep 2
+systemctl is-active adelcloud-test-api.service adelcloud-test-panel.service
+curl -s https://cloud.sicrat.com/api/health; echo
+curl -s https://cloud-admin.sicrat.com/api/health; echo
+sudo journalctl -u adelcloud-test-panel.service -n 1 --no-pager -o cat
+```
+
+**Debes ver**, en ese orden:
+
+```
+adelcloud 1.1.1
+active
+active
+{"status":"ok","environment":"test"}
+{"service":"panel","status":"ok"}
+time=… level=INFO msg="panel de ADEL POS Cloud escuchando" version=1.1.1 address=127.0.0.1:8711 environment=test timezone=America/Monterrey license_keys=…
+```
+
+### 18.2 Comprobar
+
+**En el navegador**, abre `https://cloud-admin.sicrat.com` y entra. Si ves el panel anterior, recarga la página.
+
+1. **Más › Versión** dice «adelcloud 1.1.1» y, en «Contrato con AD-EL POS», `1.1.1`.
+2. **Inicio** muestra «Centro» como antes de actualizar.
+
+**En la Mac**, desde la raíz del repositorio, con la carpeta del simulador que ya está vinculada
+(`$HOME/adelcloud-sim-prueba`):
+
+```bash
+go build -o dist/pos-simulator ./tools/pos-simulator
+SIM="$HOME/adelcloud-sim-prueba"
+dist/pos-simulator vincular-auto --carpeta "$SIM" --url https://cloud.sicrat.com --solo-consultar
+dist/pos-simulator operar --carpeta "$SIM" --cuentas 3
+dist/pos-simulator corte-control --carpeta "$SIM"
+```
+
+**Debes ver**, en ese orden:
+
+- de `vincular-auto`: `Esta instalación ya está vinculada con la sucursal «Centro» de la cuenta «Restaurante de
+  prueba»: vincular conserva la vinculación.`, después `Identificador de la sucursal (branch_id): …` con el
+  identificador de «Centro» (el mismo que aparece al final de la dirección de su pantalla en el panel,
+  `…/sucursales/<identificador>`) y
+  `Solo se consultó: no se vinculó. …`. Si en lugar del identificador dice `La consulta no trae el identificador
+  de la sucursal`, la API sigue con el programa anterior: revisa 18.1;
+- de `operar`: un lote `live` con `en cuarentena 0`;
+- de `corte-control`: `El corte de control cuadra: la nube tiene lo mismo que esta base.`
+
+**En el VPS:**
+
+```bash
+sudo adelcloud-test admin alertas
+```
+
+**Debes ver** las mismas alertas que había antes de actualizar: **ninguna nueva**.
+
+Con esto el VPS queda en la `1.1.1`.
+
+### 18.3 Volver atrás
+
+Como no hay migración, **basta con regresar el programa**: la `1.1.0` funciona con la misma base, y no se pierde
+nada de lo recibido.
+
+```bash
+sudo systemctl stop adelcloud-test-api.service
+sudo install -o root -g root -m 0755 /srv/adelpos-cloud/test/bin/adelcloud.anterior /srv/adelpos-cloud/test/bin/adelcloud
+sudo systemctl start adelcloud-test-api.service
+sudo systemctl restart adelcloud-test-panel.service
+sleep 2
+adelcloud-test version
+systemctl is-active adelcloud-test-api.service adelcloud-test-panel.service
+curl -s https://cloud.sicrat.com/api/health; echo
+```
+
+**Debes ver** `adelcloud 1.1.0`, `active` dos veces y `{"status":"ok","environment":"test"}`. Para volver a la
+`1.1.1`, se instala otra vez el programa (18.1).
 
 ---
 

@@ -2,7 +2,8 @@ package integration
 
 // La conexión automática (contrato 1.1.0): cada comprobación de la tabla, la consulta en cada
 // caso, el reemplazo de computadora con aprobación, la bandera «Conexión automática», que la
-// firma de una ruta no sirva en la otra y los límites de intentos.
+// firma de una ruta no sirva en la otra y los límites de intentos. Y lo que agrega la 1.1.1: el
+// branch_id de la sucursal y la comprobación 6 bis con «expected_branch_id».
 
 import (
 	"bytes"
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,7 +220,7 @@ func (cloud *testCloud) checkFields(client *installationClient, licenseJWS strin
 // expectAutoError vincula en automático con el cliente de referencia y espera un error.
 func (cloud *testCloud) expectAutoError(client *installationClient, licenseJWS string, status int, code string) *cloudcontract.APIError {
 	cloud.t.Helper()
-	_, err := client.AutoLink(testContext(cloud.t), licenseJWS, "0.20.0")
+	_, err := client.AutoLink(testContext(cloud.t), licenseJWS, "0.20.0", "")
 	rejected := apiError(err)
 	if rejected == nil || rejected.Status != status || rejected.Code != code {
 		cloud.t.Fatalf("vincular en automático debía responder %d %s y dio: %v", status, code, err)
@@ -414,7 +416,7 @@ func TestAutoLinkSuccess(t *testing.T) {
 	}
 	audited := cloud.count("SELECT count(*) FROM ops.audit")
 
-	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0")
+	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0", "")
 	if err != nil {
 		t.Fatalf("la vinculación automática falló: %v", err)
 	}
@@ -437,7 +439,7 @@ func TestAutoLinkSuccess(t *testing.T) {
 	if _, err := clientA.SendBatch(ctx, body, false); err != nil {
 		t.Fatalf("el lote se rechazó: %v", err)
 	}
-	again, err := clientA.AutoLink(ctx, licenseA, "0.20.1")
+	again, err := clientA.AutoLink(ctx, licenseA, "0.20.1", "")
 	if err != nil {
 		t.Fatalf("la segunda vinculación falló: %v", err)
 	}
@@ -573,7 +575,7 @@ func TestAutoLinkReplacement(t *testing.T) {
 	if _, present := cloud.checkFields(clientA, licenseA)["replacement"]; present {
 		t.Error("con ready, «replacement» no debía viajar")
 	}
-	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0")
+	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0", "")
 	if err != nil {
 		t.Fatalf("con la aprobación vigente, vincular debía reemplazar: %v", err)
 	}
@@ -653,7 +655,7 @@ func TestAutoLinkReplacementCheckShowsTarget(t *testing.T) {
 	if _, err := clientB.Unlink(ctx); err != nil {
 		t.Fatal(err)
 	}
-	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0")
+	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0", "")
 	if err != nil {
 		t.Fatalf("sin la otra computadora, «Pedir el cambio» debía vincular: %v", err)
 	}
@@ -672,7 +674,7 @@ func TestAutoLinkFlag(t *testing.T) {
 	cloud, owner, clientA, licenseA := autoCloud(t, httpapi.Limits{})
 	ctx := testContext(t)
 
-	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0"); err != nil {
+	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0", ""); err != nil {
 		t.Fatal(err)
 	}
 	// La instalación se desvincula a sí misma: la bandera sigue encendida y puede volver.
@@ -682,7 +684,7 @@ func TestAutoLinkFlag(t *testing.T) {
 	if on := cloud.count("SELECT count(*) FROM core.branches WHERE id = $1 AND auto_link", owner.BranchID); on != 1 {
 		t.Fatal("by_installation no debía apagar la conexión automática")
 	}
-	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0"); err != nil {
+	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0", ""); err != nil {
 		t.Fatalf("después de desvincularse sola, debía poder volver en automático: %v", err)
 	}
 
@@ -700,7 +702,7 @@ func TestAutoLinkFlag(t *testing.T) {
 	if _, err := cloud.admin.SetAutoLink(ctx, owner.BranchID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0"); err != nil {
+	if _, err := clientA.AutoLink(ctx, licenseA, "0.20.0", ""); err != nil {
 		t.Fatalf("con la bandera encendida debía entrar: %v", err)
 	}
 }
@@ -771,5 +773,171 @@ func TestAutoLinkLimits(t *testing.T) {
 	}
 	if _, err := client.AutoLinkCheck(testContext(t), unknown, "0.20.0"); apiError(err) == nil || apiError(err).Code != cloudcontract.CodeRateLimited {
 		t.Errorf("la segunda consulta debía responder rate_limited: %v", err)
+	}
+}
+
+// autoLinkExpecting vincula a mano con «expected_branch_id» en el cuerpo (un valor cualquiera,
+// para probar también los mal formados) y devuelve el estado HTTP y la respuesta.
+func (cloud *testCloud) autoLinkExpecting(client *installationClient, licenseJWS string, expected any) (int, map[string]any) {
+	cloud.t.Helper()
+	return cloud.autoCall(client, routeLink, routeLink, licenseJWS, func(body map[string]any) {
+		body["expected_branch_id"] = expected
+	})
+}
+
+// writtenByLinking cuenta todo lo que una vinculación automática puede dejar escrito:
+// vinculaciones, licencias, solicitudes de reemplazo, alertas y bitácora.
+func (cloud *testCloud) writtenByLinking() int64 {
+	cloud.t.Helper()
+	return cloud.count("SELECT count(*) FROM core.links") + cloud.count("SELECT count(*) FROM core.licenses") +
+		cloud.count("SELECT count(*) FROM core.link_replacements") + cloud.count("SELECT count(*) FROM ops.alerts") +
+		cloud.count("SELECT count(*) FROM ops.audit")
+}
+
+// expectBranchMismatch vincula con un expected_branch_id que no es el de la sucursal y espera
+// 409 branch_mismatch, con su texto, sin reintento, con details vacío y sin escribir nada.
+func (cloud *testCloud) expectBranchMismatch(client *installationClient, licenseJWS string, expected string, what string) {
+	cloud.t.Helper()
+	before := cloud.writtenByLinking()
+	status, body := cloud.autoLinkExpecting(client, licenseJWS, expected)
+	catalogue, _ := cloudcontract.LookupErrorCode(cloudcontract.CodeBranchMismatch)
+	detail, _ := body["error"].(map[string]any)
+	details, _ := detail["details"].(map[string]any)
+	if status != 409 || autoErrorCode(body) != cloudcontract.CodeBranchMismatch || detail["message"] != catalogue.Message ||
+		detail["retryable"] != false || details == nil || len(details) != 0 {
+		cloud.t.Errorf("%s: debía responder 409 branch_mismatch con su texto y details vacío: %d %v", what, status, body)
+	}
+	if after := cloud.writtenByLinking(); after != before {
+		cloud.t.Errorf("%s: branch_mismatch no debía escribir nada (%d renglones antes, %d después)", what, before, after)
+	}
+}
+
+// TestAutoLinkExpectedBranch comprueba lo que agrega la 1.1.1 (D-146 a D-148): el branch_id
+// en la consulta (ready, already_linked y replacement_pending_approval) y en la respuesta de
+// vincular; y «expected_branch_id» en la vinculación: sin él, todo sigue igual; con el
+// correcto, vincula aunque la sucursal cambie de nombre; con otro, branch_mismatch sin escribir
+// nada; mal formado, invalid_request. La consulta lo ignora.
+func TestAutoLinkExpectedBranch(t *testing.T) {
+	cloud, owner, clientA, licenseA := autoCloud(t, httpapi.Limits{})
+	ctx := testContext(t)
+	// Otra sucursal que existe de verdad, en otra cuenta: su branch_id es válido, pero no es el
+	// de la licencia de A.
+	other := cloud.createTenant("Otra Cuenta", autoLicenseOther)
+
+	// La consulta trae el branch_id con «ready».
+	check := cloud.expectCheck(clientA, licenseA, cloudcontract.AutoLinkReady, "")
+	if check.Link.BranchID != owner.BranchID {
+		t.Errorf("ready debía traer el branch_id de la sucursal (%s): %+v", owner.BranchID, check.Link)
+	}
+
+	// La consulta ignora «expected_branch_id», con cualquier valor, como cualquier campo de más.
+	for _, value := range []any{other.BranchID, "CENTRO", 7} {
+		status, body := cloud.autoCall(clientA, routeCheck, routeCheck, licenseA, func(body map[string]any) {
+			body["expected_branch_id"] = value
+		})
+		if status != 200 || body["result"] != cloudcontract.AutoLinkReady {
+			t.Errorf("la consulta con expected_branch_id %v debía ignorarlo: %d %v", value, status, body)
+		}
+	}
+
+	// Mal formado: 400 invalid_request en ese campo, sin escribir nada. Un UUID en mayúsculas
+	// tampoco: el contrato los escribe en minúsculas.
+	before := cloud.writtenByLinking()
+	for _, value := range []any{"", "CENTRO", strings.ToUpper(owner.BranchID), owner.BranchID + " ", 7, true, map[string]any{}} {
+		status, body := cloud.autoLinkExpecting(clientA, licenseA, value)
+		detail, _ := body["error"].(map[string]any)
+		details, _ := detail["details"].(map[string]any)
+		if status != 400 || autoErrorCode(body) != cloudcontract.CodeInvalidRequest || details["field"] != "expected_branch_id" {
+			t.Errorf("expected_branch_id %#v debía responder 400 invalid_request en ese campo: %d %v", value, status, body)
+		}
+	}
+	if after := cloud.writtenByLinking(); after != before {
+		t.Errorf("un expected_branch_id mal formado no debía escribir nada (%d, %d)", before, after)
+	}
+
+	// Otro branch_id: el de otra sucursal, o uno que no es de ninguna.
+	cloud.expectBranchMismatch(clientA, licenseA, other.BranchID, "con el branch_id de otra sucursal")
+	cloud.expectBranchMismatch(clientA, licenseA, "0f0f0f0f-0000-4000-8000-00000000b0b0", "con un branch_id que no existe")
+
+	// El orden: la 6 bis va después de la 6 (sucursal suspendida) y antes de la 7 (conexión
+	// automática apagada).
+	cloud.exec("UPDATE core.branches SET status = 'suspended' WHERE id = $1", owner.BranchID)
+	if status, body := cloud.autoLinkExpecting(clientA, licenseA, other.BranchID); status != 403 ||
+		autoErrorCode(body) != cloudcontract.CodeAccountSuspended {
+		t.Errorf("con la sucursal suspendida, la comprobación 6 va antes que la 6 bis: %d %v", status, body)
+	}
+	cloud.exec("UPDATE core.branches SET status = 'active' WHERE id = $1", owner.BranchID)
+	if _, err := cloud.admin.SetAutoLink(ctx, owner.BranchID, false); err != nil {
+		t.Fatal(err)
+	}
+	cloud.expectBranchMismatch(clientA, licenseA, other.BranchID, "con la conexión automática apagada")
+	if _, err := cloud.admin.SetAutoLink(ctx, owner.BranchID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// La sucursal cambia de nombre entre la consulta y el botón: el mismo branch_id vincula, y
+	// la respuesta trae el nombre nuevo con su branch_id.
+	cloud.exec("UPDATE core.branches SET name = 'Centro Histórico' WHERE id = $1", owner.BranchID)
+	response, err := clientA.AutoLink(ctx, licenseA, "0.20.0", check.Link.BranchID)
+	if err != nil {
+		t.Fatalf("con el branch_id de la consulta y la sucursal renombrada, debía vincular: %v", err)
+	}
+	if response.Link.BranchID != owner.BranchID || response.Link.BranchName != "Centro Histórico" || response.Link.LinkID == "" {
+		t.Errorf("la respuesta de vincular debía traer el branch_id y el nombre nuevo: %+v", response.Link)
+	}
+	// Tal como viaja: «link» trae branch_id, y lo demás es lo de siempre.
+	status, body := cloud.autoLinkExpecting(clientA, licenseA, owner.BranchID)
+	link, _ := body["link"].(map[string]any)
+	if status != 200 || link["branch_id"] != owner.BranchID || link["link_id"] != response.Link.LinkID {
+		t.Errorf("vincular otra vez con el branch_id correcto debía conservar la vinculación y traer branch_id: %d %v", status, body)
+	}
+
+	// already_linked también trae el branch_id. Sin expected_branch_id, o con null, vincular
+	// sigue igual que en la 1.1.0; con otro, branch_mismatch, y la vinculación sigue como estaba.
+	check = cloud.expectCheck(clientA, licenseA, cloudcontract.AutoLinkAlreadyLinked, "")
+	if check.Link.BranchID != owner.BranchID || check.Link.BranchName != "Centro Histórico" {
+		t.Errorf("already_linked debía traer el branch_id y el nombre nuevo: %+v", check.Link)
+	}
+	if again, err := clientA.AutoLink(ctx, licenseA, "0.20.0", ""); err != nil || again.Link.LinkID != response.Link.LinkID {
+		t.Errorf("sin expected_branch_id debía conservar la vinculación: %v %+v", err, again)
+	}
+	if status, body := cloud.autoLinkExpecting(clientA, licenseA, nil); status != 200 {
+		t.Errorf("expected_branch_id en null es lo mismo que no mandarlo: %d %v", status, body)
+	}
+	cloud.expectBranchMismatch(clientA, licenseA, other.BranchID, "ya vinculada, con otro branch_id")
+	if active := cloud.count("SELECT count(*) FROM core.links WHERE id = $1 AND unlinked_at IS NULL", response.Link.LinkID); active != 1 {
+		t.Error("branch_mismatch no debía tocar la vinculación que ya estaba")
+	}
+
+	// replacement_pending_approval: la consulta trae el branch_id. Con otro branch_id, la
+	// vinculación no guarda la solicitud ni crea la alerta; con el correcto, sí.
+	clientB := cloud.client("installation-fixture-b")
+	licenseB := cloud.devLicense(clientB, autoLicenseMain, true, 2)
+	check = cloud.expectCheck(clientB, licenseB, cloudcontract.AutoLinkRejected, cloudcontract.CodeReplacementPendingApproval)
+	if check.Link == nil || check.Link.BranchID != owner.BranchID {
+		t.Errorf("replacement_pending_approval debía traer el branch_id: %+v", check.Link)
+	}
+	cloud.expectBranchMismatch(clientB, licenseB, other.BranchID, "pidiendo el cambio, con otro branch_id")
+	rejected := func() *cloudcontract.APIError {
+		_, err := clientB.AutoLink(ctx, licenseB, "0.20.0", check.Link.BranchID)
+		return apiError(err)
+	}()
+	if rejected == nil || rejected.Code != cloudcontract.CodeReplacementPendingApproval {
+		t.Fatalf("pidiendo el cambio con el branch_id correcto debía guardar la solicitud: %+v", rejected)
+	}
+	if requests := cloud.count("SELECT count(*) FROM core.link_replacements WHERE server_id = $1 AND status = 'pending'", clientB.ServerID); requests != 1 {
+		t.Errorf("debía quedar una solicitud pendiente de B y hay %d", requests)
+	}
+	if alerts := cloud.count("SELECT count(*) FROM ops.alerts WHERE type = 'link_replacement_requested'"); alerts != 1 {
+		t.Errorf("debía quedar una alerta de la solicitud y hay %d", alerts)
+	}
+
+	// branch_mismatch cuenta para el límite de vinculaciones rechazadas por IP, como cualquier
+	// rechazo.
+	limited, limitedOwner, limitedClient, limitedLicense := autoCloud(t, httpapi.Limits{LinkFailuresPerHourPerIP: 1})
+	limited.expectBranchMismatch(limitedClient, limitedLicense, "0f0f0f0f-0000-4000-8000-00000000b0b0", "con el límite en 1")
+	if _, err := limitedClient.AutoLink(ctx, limitedLicense, "0.20.0", limitedOwner.BranchID); apiError(err) == nil ||
+		apiError(err).Code != cloudcontract.CodeRateLimited {
+		t.Errorf("después de un branch_mismatch, con el límite en 1, debía responder rate_limited: %v", err)
 	}
 }

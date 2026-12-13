@@ -46,6 +46,7 @@ const (
 	CodeBranchNotReady              = "branch_not_ready"
 	CodeAutoLinkDisabled            = "auto_link_disabled"
 	CodeReplacementPendingApproval  = "replacement_pending_approval"
+	CodeBranchMismatch              = "branch_mismatch"
 	CodeRateLimited                 = "rate_limited"
 	CodeInternalError               = "internal_error"
 	CodeUnavailable                 = "unavailable"
@@ -142,6 +143,11 @@ var errorCodes = []ErrorCode{
 		Code: CodeReplacementPendingApproval, Status: 409, Retryable: false,
 		Message: "Esta sucursal ya está conectada desde otra computadora. Pedimos la aprobación del administrador para cambiarla; intenta de nuevo cuando la apruebe o usa una clave de conexión.",
 		Action:  "Solo en la conexión automática. Muestra el motivo, ofrece la clave de conexión y deja volver a intentar. En la consulta trae otro texto, porque la consulta no guarda la solicitud (sección 5 bis.6).",
+	},
+	{
+		Code: CodeBranchMismatch, Status: 409, Retryable: false,
+		Message: "La sucursal cambió desde que revisaste. Vuelve a revisar antes de conectar.",
+		Action:  "Solo en la vinculación automática con expected_branch_id (versión 1.1.1). Vuelve a consultar y muestra el destino nuevo con su aviso; nunca vincula sin que la persona vuelva a aceptar.",
 	},
 	{
 		Code: CodePayloadTooLarge, Status: 413, Retryable: false,

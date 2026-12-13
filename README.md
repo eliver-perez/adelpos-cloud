@@ -2,11 +2,12 @@
 
 El servicio en la nube que recibe los datos de los restaurantes que usan AD-EL POS, para sus reportes en línea.
 
-**Estado: etapa 3 terminada; programa y contrato `1.1.0`.** La nube ya recibe, verifica y guarda los datos de un
+**Estado: etapa 3 terminada; programa y contrato `1.1.1`.** La nube ya recibe, verifica y guarda los datos de un
 punto de venta, en un entorno de **pruebas** (`cloud.sicrat.com`), y el propietario la administra desde un
 **panel** (`cloud-admin.sicrat.com`), con el logo y los colores de AD-EL POS y tema claro u oscuro. El contrato con
-AD-EL POS es la **versión definitiva `1.1.0`**: la `1.0.0` más la **conexión automática**, con las seis
-correcciones que AD-EL POS hizo al revisar su candidata. Todavía no hay portal ni reportes: son las etapas que
+AD-EL POS es la **versión `1.1.1`**: la `1.0.0` más la **conexión automática**, con las seis
+correcciones que AD-EL POS hizo al revisar su candidata y, en la `1.1.1`, el identificador de la sucursal para
+confirmar su destino. Todavía no hay portal ni reportes: son las etapas que
 siguen. El detalle de lo hecho y lo que falta está en [`AVANCE.md`](AVANCE.md).
 
 ## Qué hace hoy
@@ -32,7 +33,7 @@ siguen. El detalle de lo hecho y lo que falta está en [`AVANCE.md`](AVANCE.md).
 | Saber qué se hizo y qué falta | [`AVANCE.md`](AVANCE.md) |
 | **Integrar AD-EL POS con la nube** | [`docs/INTEGRACION_ADEL_POS.md`](docs/INTEGRACION_ADEL_POS.md) y el contrato |
 | Las reglas exactas: mensajes, firmas, errores, límites | [`contracts/v1/CONTRATO_NUBE_ADEL_POS.md`](contracts/v1/CONTRATO_NUBE_ADEL_POS.md) (la carpeta: [`contracts/v1/`](contracts/v1/README.md)) |
-| Qué cambió en el contrato de una versión a otra (la última: de la `1.1.0-rc.1` a la `1.1.0`) | [`contracts/v1/CAMBIOS.md`](contracts/v1/CAMBIOS.md) |
+| Qué cambió en el contrato de una versión a otra (la última: de la `1.1.0` a la `1.1.1`) | [`contracts/v1/CAMBIOS.md`](contracts/v1/CAMBIOS.md) |
 | **Instalar el entorno de pruebas** en el VPS | [`docs/DEPLOY_TEST_UBUNTU_24_04.md`](docs/DEPLOY_TEST_UBUNTU_24_04.md) (los archivos: [`deploy/`](deploy/README.md)) |
 | Entender cómo está hecho | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) |
 | Las amenazas, las limitaciones y la privacidad | [`docs/SECURITY.md`](docs/SECURITY.md) |
@@ -113,7 +114,7 @@ Sin `ADELCLOUD_REQUIRE_DB=1`, las pruebas de integración se saltan si el clúst
 ## Lo que sigue
 
 1. **AD-EL POS programa su parte,** con la guía de integración y la carpeta `contracts/v1/` de la etiqueta
-   `v1.1.0`, copiada sin cambios: su etapa de la conexión automática.
+   `v1.1.1`, copiada sin cambios: su etapa de la conexión automática.
 2. **El portal:** cuentas con contraseña, y que el dueño vincule y desvincule sus sucursales.
 3. **Los reportes en línea,** con el día comercial de cada restaurante.
 4. **El entorno de producción.**

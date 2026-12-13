@@ -96,9 +96,51 @@ type LinkResponse struct {
 	ServerTime string `json:"server_time"`
 }
 
+// AutoLinkResponse es la respuesta 200 de POST /api/v1/links/auto: la de POST /api/v1/links,
+// con el branch_id de la sucursal en «link» (contrato 1.1.1, D-146).
+type AutoLinkResponse struct {
+	Link       AutoLink `json:"link"`
+	Cloud      Cloud    `json:"cloud"`
+	Data       Data     `json:"data"`
+	Clock      Clock    `json:"clock"`
+	ServerTime string   `json:"server_time"`
+}
+
+// AutoLink es el objeto «link» de la vinculación automática: el de Link y, además, el
+// identificador de la sucursal, para que el punto de venta confirme el destino por él y no
+// por el nombre (contrato 1.1.1).
+type AutoLink struct {
+	LinkID      string `json:"link_id"`
+	BranchID    string `json:"branch_id"`
+	BranchName  string `json:"branch_name"`
+	AccountName string `json:"account_name"`
+	LinkedAt    string `json:"linked_at"`
+}
+
+// AutoLinkResponseFrom arma la respuesta de la vinculación automática a partir de la de
+// vincular con clave, que es la misma salvo por el branch_id.
+func AutoLinkResponseFrom(response *LinkResponse, branchID string) *AutoLinkResponse {
+	return &AutoLinkResponse{
+		Link: AutoLink{
+			LinkID:      response.Link.LinkID,
+			BranchID:    branchID,
+			BranchName:  response.Link.BranchName,
+			AccountName: response.Link.AccountName,
+			LinkedAt:    response.Link.LinkedAt,
+		},
+		Cloud:      response.Cloud,
+		Data:       response.Data,
+		Clock:      response.Clock,
+		ServerTime: response.ServerTime,
+	}
+}
+
 // AutoLinkTarget es la sucursal a la que quedaría (o ya está) vinculada la instalación, en la
 // consulta de conexión automática (contrato 1.1.0).
 type AutoLinkTarget struct {
+	// BranchID es el identificador de la sucursal (contrato 1.1.1): el punto de venta lo manda
+	// como expected_branch_id al vincular, y confirma el destino por él, no por el nombre.
+	BranchID    string `json:"branch_id"`
 	AccountName string `json:"account_name"`
 	BranchName  string `json:"branch_name"`
 	// ReplacesInstallation es verdadero si vincular reemplazaría a otra computadora: con

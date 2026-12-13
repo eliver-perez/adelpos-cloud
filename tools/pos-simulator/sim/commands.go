@@ -126,8 +126,9 @@ línea. Los datos siguen guardados en el restaurante.`
 
 // autoLink vincula la instalación sin clave de conexión (contrato, sección 5 bis). Hace lo que
 // hará AD-EL POS: consulta el entorno, consulta qué pasaría (POST /links/auto/check), muestra la
-// cuenta y la sucursal y el aviso, y vincula (POST /links/auto). Con --solo-consultar se
-// detiene después de la consulta.
+// cuenta y la sucursal y el aviso, y vincula (POST /links/auto) con el branch_id de la consulta
+// en expected_branch_id (contrato 1.1.1): así nunca se vincula a una sucursal que no se mostró.
+// Con --solo-consultar se detiene después de la consulta.
 func autoLink(ctx context.Context, environment *Environment, arguments []string) error {
 	flags := newOptions("vincular-auto")
 	address := flags.set.String("url", "", "dirección de la nube")
@@ -182,15 +183,23 @@ func autoLink(ctx context.Context, environment *Environment, arguments []string)
 	if check.Cloud != nil {
 		session.printCloud(*check.Cloud)
 	}
+	// El destino que se muestra es el que se confirma al vincular: AD-EL POS lo compara por su
+	// branch_id, no por el nombre (contrato 1.1.1).
+	expectedBranchID := ""
+	if check.Link != nil {
+		expectedBranchID = check.Link.BranchID
+	}
 	switch check.Result {
 	case cloudcontract.AutoLinkReady:
 		session.printf("La nube encontró la sucursal «%s» de la cuenta «%s».", check.Link.BranchName, check.Link.AccountName)
+		session.printBranchID(check.Link)
 		if check.Link.ReplacesInstallation {
 			session.printf("Al vincular, esta computadora reemplazará a la que está conectada ahora: el propietario lo aprobó.")
 		}
 	case cloudcontract.AutoLinkAlreadyLinked:
 		session.printf("Esta instalación ya está vinculada con la sucursal «%s» de la cuenta «%s»: vincular conserva la vinculación.",
 			check.Link.BranchName, check.Link.AccountName)
+		session.printBranchID(check.Link)
 	case cloudcontract.AutoLinkRejected:
 		rejection := check.Error
 		if rejection == nil {
@@ -204,6 +213,7 @@ func autoLink(ctx context.Context, environment *Environment, arguments []string)
 			if check.Link != nil {
 				session.printf("Destino: la sucursal «%s» de la cuenta «%s», en lugar de la computadora conectada ahora.",
 					check.Link.BranchName, check.Link.AccountName)
+				session.printBranchID(check.Link)
 			}
 			session.printReplacement(check.Replacement)
 		}
@@ -226,17 +236,28 @@ func autoLink(ctx context.Context, environment *Environment, arguments []string)
 	session.printf("%s", privacyNotice)
 	session.printf("(El simulador da el aviso por aceptado).")
 
-	// 3. La vinculación, con su propio desafío.
-	var response *cloudcontract.LinkResponse
+	// 3. La vinculación, con su propio desafío y la sucursal que se mostró.
+	var response *cloudcontract.AutoLinkResponse
 	err = session.call(ctx, func() error {
 		var linkErr error
-		response, linkErr = client.AutoLink(ctx, license, appVersion)
+		response, linkErr = client.AutoLink(ctx, license, appVersion, expectedBranchID)
 		return linkErr
 	})
 	if err != nil {
 		return explainAutoLink(err)
 	}
-	return session.linked(response)
+	return session.linked(response.LinkResponse())
+}
+
+// printBranchID muestra el identificador de la sucursal que trae la consulta (contrato 1.1.1):
+// es el que el simulador manda como expected_branch_id al vincular. Una nube anterior a la
+// 1.1.1 no lo trae, y entonces el simulador vincula sin él, como en la 1.1.0.
+func (session *Session) printBranchID(target *cloudcontract.AutoLinkTarget) {
+	if target.BranchID == "" {
+		session.printf("La consulta no trae el identificador de la sucursal: la nube es anterior a la versión 1.1.1 del contrato.")
+		return
+	}
+	session.printf("Identificador de la sucursal (branch_id): %s.", target.BranchID)
 }
 
 // printReplacement muestra en qué va la última solicitud de reemplazo de esta computadora,
@@ -314,6 +335,8 @@ func autoRejectionHint(code string, checkOnly bool) string {
 		return "Esta computadora ya está vinculada con otra sucursal: «pos-simulator estado» la recupera, y «desvincular» la desconecta"
 	case cloudcontract.CodeLicenseInvalid:
 		return "La nube no aceptó la licencia: busca una actualización de la licencia (con «licencia-dev», en una nube local). Una clave de conexión lleva al mismo error"
+	case cloudcontract.CodeBranchMismatch:
+		return "La sucursal de esta licencia cambió desde la consulta: no se vinculó. Vuelve a ejecutar «vincular-auto» para ver el destino nuevo y aceptar otra vez"
 	}
 	return ""
 }

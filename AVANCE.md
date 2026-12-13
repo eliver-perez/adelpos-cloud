@@ -1468,11 +1468,154 @@ sucursal con el `license_id` de tu instalación de prueba.
 
 ---
 
+## Contrato `1.1.1` — El identificador de la sucursal en la conexión automática (`1.1.1`)
+
+**Estado: terminado** el 13 de diciembre de 2026. Programa y contrato en **`1.1.1`**, sin candidata; etiqueta
+propuesta `v1.1.1`. Lo que falta es lo que le toca al propietario (abajo).
+
+**Prompt:** `docs/ETAPAS/CONTRATO_V1_1_1_BRANCH_ID.md`. Empieza sobre el commit `01a39b7` (`1.1.0`). Decisiones:
+D-146 a D-150.
+
+### Resultado
+
+- **Solo agrega.** La consulta de conexión automática trae `link.branch_id` (con `ready`, `already_linked` y
+  `replacement_pending_approval`), y la respuesta `200` de `POST /api/v1/links/auto` también.
+- **`POST /api/v1/links/auto` acepta `expected_branch_id`**, opcional. Si la sucursal de la licencia ya es otra,
+  responde `409 branch_mismatch` (comprobación 6 bis, entre la 6 y la 7) sin escribir nada: ni vinculación, ni
+  licencia, ni solicitud de reemplazo, ni alerta, ni bitácora. Gasta su desafío y cuenta para el límite por IP.
+  `null` es lo mismo que no mandarlo; un formato inválido da `400`. La consulta lo ignora.
+- **Los mensajes firmados y `auto_link_proofs` no cambian:** en `vectors.json` solo cambiaron `fixture_version` y
+  `contract` (comprobado campo por campo contra el commit anterior).
+- **No hay migración.** En el VPS es solo cambiar el programa y reiniciar la API y el panel (paso 18).
+- `POST /api/v1/links` y `GET /api/v1/status` no cambian (D-146).
+- El simulador manda `expected_branch_id` y muestra el `branch_id`; la prueba de punta a punta lo revisa.
+
+El detalle, pieza por pieza: `contracts/v1/CAMBIOS.md`, sección 10.
+
+### Cómo se probó
+
+Corrida completa el 13 de diciembre de 2026, todo bien:
+
+| Comprobación | Resultado |
+| --- | --- |
+| `gofmt -l .`, `go build ./...`, `go vet ./...` | Sin avisos |
+| `ADELCLOUD_REQUIRE_DB=1 go test -count=1 ./...` | Pasan todas |
+| Integración con `-race` | Pasa (123 s) |
+| La referencia (`cd contracts/v1/reference && go test ./...`) | Pasa |
+| `scripts/validate-contract.sh --with-service` | Válido: 60 esquemas, 63 formatos de peticiones, 114 ejemplos de error y 1,575 respuestas reales del servicio (60 combinaciones de ruta, estado y código) |
+| El panel (`scripts/build-panel.sh` y `go test ./web/admin/`) | Compila y pasa; lo compilado no cambió |
+| `scripts/e2e-local.sh` | Todo bien: 31 pasos, 58 s |
+
+La prueba nueva, `TestAutoLinkExpectedBranch` (`internal/integration/autolink_test.go`), cubre: `branch_id` en la
+consulta en los tres casos y en la respuesta de vincular; sin `expected_branch_id` (y con `null`) vincula como en la
+`1.1.0`; con el correcto, vincula; con otro (de otra sucursal o inexistente), `branch_mismatch` sin escribir nada,
+también ya vinculada y al pedir el cambio de computadora (no guarda la solicitud ni crea la alerta); siete formatos
+inválidos dan `400` en ese campo; la sucursal renombrada con el mismo `branch_id` vincula y responde el nombre
+nuevo; el orden (después de la 6, antes de la 7); y que cuenta para el límite por IP. Se comprobó que la prueba
+falla si se quita la comprobación 6 bis.
+
+### Lo que conviene que el propietario sepa
+
+- **El cliente de referencia cambió de firma** (no el contrato): `Client.AutoLink` recibe `expectedBranchID` y
+  devuelve `AutoLinkResponse`. Va en `CAMBIOS.md` y en el mensaje para AD-EL POS (D-149).
+- **En los esquemas**, la consulta tiene su propio cuerpo, `AutoLinkCheckRequest`; `AutoLinkRequest` queda como el
+  de la vinculación (D-147).
+- Fuera de lo que pedía el prompt, solo se tocaron dos cosas necesarias para que las comprobaciones pasen:
+  `scripts/validate-contract.cjs` (cada ruta automática con su esquema; la tabla 7.2 pasa de 28 a 29 códigos) y el
+  número de versión en los README.
+
+### Lo que le toca al propietario
+
+1. **Revisar y subir el código,** con la etiqueta **anotada** `v1.1.1`. Entra también el prompt nuevo
+   (`docs/ETAPAS/CONTRATO_V1_1_1_BRANCH_ID.md`). Por ejemplo:
+
+   ```bash
+   git add -A
+   git status
+   git commit -F mensaje.txt
+   git tag -a v1.1.1 -m "Contrato v1 y programa 1.1.1"
+   git push origin main v1.1.1
+   ```
+
+   (`mensaje.txt` es el mensaje de abajo, guardado fuera del proyecto.)
+2. **Sacar el commit de la etiqueta** para el mensaje de AD-EL POS: `git rev-parse v1.1.1^{commit}`.
+3. **Actualizar el VPS** con el paso 18 de `docs/DEPLOY_TEST_UBUNTU_24_04.md`, «Actualizar de 1.1.0 a 1.1.1»:
+   compilar y copiar, respaldo, cambiar el programa y reiniciar la API y el panel (18.1); comprobar en el panel y
+   con el simulador, que ya muestra el `branch_id` (18.2). Para volver atrás basta con regresar el programa (18.3).
+4. **Llevar a AD-EL POS** el mensaje de abajo, después de subir la etiqueta.
+
+### Textos de la entrega
+
+**El SHA-256 del contrato** (`shasum -a 256 contracts/v1/CONTRATO_NUBE_ADEL_POS.md`):
+
+```text
+431519116899bde24acb97e002a16d277e62d30d7360e3d2396428be44588efb
+```
+
+**El mensaje de commit propuesto** (la etiqueta es `v1.1.1`, anotada):
+
+```text
+Contrato v1.1.1: el identificador de la sucursal en la conexión automática
+
+- La consulta de conexión automática trae link.branch_id con ready, already_linked y
+  replacement_pending_approval, y la respuesta 200 de POST /api/v1/links/auto también.
+- POST /api/v1/links/auto acepta expected_branch_id, opcional y fuera del mensaje
+  firmado. Si la sucursal de la licencia ya es otra, 409 branch_mismatch (comprobación
+  6 bis) sin escribir nada. Los mensajes firmados y auto_link_proofs no cambian.
+- Esquemas (AutoLinkCheckRequest, AutoLink, AutoLinkResponse), openapi.yaml, referencia
+  (Client.AutoLink con expectedBranchID) y contracts/v1/CAMBIOS.md, sección 10.
+- Simulador: manda expected_branch_id y muestra el branch_id; la prueba de punta a punta
+  lo revisa.
+- Guía de integración: 1 bis, 9 y 16.5. Guía de instalación: paso 18, sin migración.
+- Decisiones D-146 a D-150.
+```
+
+**El mensaje para AD-EL POS,** listo para pegar (falta poner el commit):
+
+```text
+Tu petición del identificador de la sucursal entró en la versión 1.1.1 del contrato v1:
+etiqueta `v1.1.1` del repositorio de ADEL POS Cloud, carpeta `contracts/v1/`.
+
+- Commit de la etiqueta: <pegar aquí el resultado de `git rev-parse v1.1.1^{commit}`>
+- SHA-256 de `contracts/v1/CONTRATO_NUBE_ADEL_POS.md`:
+  431519116899bde24acb97e002a16d277e62d30d7360e3d2396428be44588efb
+
+Qué cambió (solo agrega; los mensajes firmados y `auto_link_proofs` no cambian):
+
+- La consulta trae `link.branch_id` con `ready`, `already_linked` y `rejected` por
+  `replacement_pending_approval`. La respuesta 200 de `POST /api/v1/links/auto`, también.
+- `POST /api/v1/links/auto` acepta `expected_branch_id` (UUID en minúsculas, opcional,
+  fuera de la firma; `null` es lo mismo que no mandarlo). Si la sucursal de la licencia ya
+  es otra: `409 branch_mismatch`, `retryable: false`, `details` vacío, sin escribir nada.
+  Es la comprobación 6 bis: después de la 6 y antes de la 7.
+- `POST /api/v1/links` y `GET /api/v1/status` no cambian.
+
+Dónde leerlo: `contracts/v1/CAMBIOS.md`, sección 10; contrato 5 bis.3, 5 bis.5, 5 bis.6,
+5 bis.7, 7.2 y 17.5; guía de integración 1 bis.2 a 1 bis.5 y 16.5.
+
+Qué ajustar en tu N3:
+
+1. Guardar el `link.branch_id` de la consulta cuyo destino muestras.
+2. Mandarlo como `expected_branch_id` en «Aceptar y conectar», «Recuperar la conexión» y
+   «Pedir el cambio».
+3. Confirmar el destino por el `branch_id`, no por el nombre: con el mismo `branch_id` y
+   otro nombre, mostrar el nombre nuevo y seguir.
+4. Con `branch_mismatch`: volver a consultar, mostrar el destino nuevo con su aviso y no
+   vincular sin que la persona acepte otra vez.
+5. En la referencia, `Client.AutoLink` recibe `expectedBranchID` y devuelve
+   `AutoLinkResponse`.
+
+Copia `contracts/v1/` sin cambios en `v1.1.1` y corre `cd contracts/v1/reference && go test
+./...`. El cambio exacto: `git diff v1.1.0 v1.1.1 -- contracts/v1/`.
+```
+
+---
+
 ## Lo que sigue
 
 | Etapa | Qué |
 | --- | --- |
-| En AD-EL POS | Su etapa N3: la conexión automática contra la `1.1.0`, con la guía 1 bis y la lista de 15.3, y su prueba contra `cloud.sicrat.com`. Además, lo que ya tenía en curso: la tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea» (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
+| En AD-EL POS | Su etapa N3: la conexión automática contra la `1.1.1`, con la guía 1 bis y la lista de 15.3, y su prueba contra `cloud.sicrat.com`. Además, lo que ya tenía en curso: la tabla de salida, el envío en segundo plano y la pantalla «Reportes en línea» (`docs/referencia/RESPUESTAS_CONTRATO_NUBE.md`, sección 5) |
 | Portal | Cuentas con contraseña; que el dueño vincule y desvincule sus sucursales; avisos por correo |
 | Reportes | Los reportes en línea, con el día comercial de cada restaurante |
 | Producción | Otro entorno, con las llaves de licencias de producción y respaldos fuera del servidor |
